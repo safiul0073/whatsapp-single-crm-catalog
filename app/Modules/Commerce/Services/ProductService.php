@@ -291,7 +291,7 @@ class ProductService
         }
 
         return collect($combinations)->map(function (array $attributes, int $index) use ($product): array {
-            $existing = $product->variants->first(fn (ProductVariant $variant): bool => $this->attributeKey($variant->attributes ?? []) === $this->attributeKey($attributes));
+            $existing = $product->variants->sortBy(fn (ProductVariant $variant): int => $variant->status === 'archived' ? 1 : 0)->first(fn (ProductVariant $variant): bool => $this->attributeKey($variant->attributes ?? []) === $this->attributeKey($attributes));
             $suffix = collect($attributes)->map(fn (string $value): string => Str::upper(Str::slug($value, '')))->filter()->implode('-');
             $generated = Str::upper(Str::slug($product->slug, '-')).($suffix ? '-'.$suffix : '-'.($index + 1));
 
