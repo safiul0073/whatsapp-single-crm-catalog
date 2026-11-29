@@ -86,3 +86,26 @@ it('rejects negative matrix quantities', function (): void {
         'stock_matrix' => [[-1]],
     ])->assertSessionHasErrors('stock_matrix.0.0');
 });
+
+it('updates and shows stock when the variant attribute differs from the option value by whitespace', function (): void {
+    $product = stockMatrixProduct(['Black', 'KHAKI/ TOUPI'], ['S']);
+    $product->variants()->create([
+        'workspace_id' => $product->workspace_id, 'sku' => 'KIDS-KHAKI', 'meta_retailer_id' => 'KIDS-KHAKI', 'price' => 20, 'stock_quantity' => 1,
+        'attributes' => ['color' => "KHAKI/  TOUPI\u{00A0}", 'size' => 'S'], 'size' => 'S', 'status' => 'active',
+    ]);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Black', 'KHAKI/ TOUPI'],
+        'stock_matrix_sizes' => ['S'],
+        'stock_matrix' => [[3], [8]],
+    ])->assertSessionHasNoErrors();
+
+    $khaki = $product->variants()->get()->first(fn ($variant): bool => str_starts_with($variant->attributes['color'], 'KHAKI'));
+    expect($khaki->stock_quantity)->toBe(8)
+        ->and($product->variants()->count())->toBe(2);
+
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 5]))
+        ->assertOk()
+        ->assertSee('name="stock_matrix[1][0]"', false);
+});

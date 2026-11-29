@@ -978,8 +978,10 @@
                     if ($matrixHasGrid) {
                         foreach ($matrixColors as $ci => $mColor) {
                             foreach ($matrixSizes as $si => $mSize) {
-                                $mColorModel = $product->colors->first(fn ($c) => strtolower((string) $c->hex_code) === strtolower($mColor) || strtolower((string) $c->name) === strtolower($mColor));
-                                $existingVariant = $product->variants->first(fn ($v) => ($mColorModel && $v->color_id === $mColorModel->id || strtolower((string) ($v->attributes['color'] ?? '')) === strtolower($mColor)) && (string) ($v->attributes['size'] ?? $v->size) === (string) $mSize);
+                                $mColorKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mColor));
+                                $mSizeKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mSize));
+                                $mColorModel = $product->colors->first(fn ($c) => \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->hex_code)) === $mColorKey || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->name)) === $mColorKey);
+                                $existingVariant = $product->variants->first(fn ($v) => (($mColorModel && $v->color_id === $mColorModel->id) || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['color'] ?? ''))) === $mColorKey) && \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['size'] ?? $v->size))) === $mSizeKey);
                                 $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}", $existingVariant?->stock_quantity ?? 0);
                             }
                         }

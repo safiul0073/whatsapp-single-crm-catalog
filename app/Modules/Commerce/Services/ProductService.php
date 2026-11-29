@@ -299,7 +299,7 @@ class ProductService
             $colorId = null;
             $colorMediaId = null;
             if (isset($attributes['color']) && $product->colors->isNotEmpty()) {
-                $colorMatch = $product->colors->first(fn (ProductColor $c) => (filled($c->hex_code) && Str::lower($c->hex_code) === Str::lower($attributes['color'])) || (filled($c->name) && Str::lower($c->name) === Str::lower($attributes['color'])));
+                $colorMatch = $product->colors->first(fn (ProductColor $c) => (filled($c->hex_code) && Str::lower(Str::squish($c->hex_code)) === Str::lower(Str::squish($attributes['color']))) || (filled($c->name) && Str::lower(Str::squish($c->name)) === Str::lower(Str::squish($attributes['color']))));
                 $colorId = $colorMatch?->id;
                 $colorMediaId = $colorMatch?->swatch_media_id;
             }
@@ -622,6 +622,8 @@ class ProductService
 
     protected function attributeKey(array $attributes): string
     {
+        // Ignore case and stray/non-breaking whitespace so edited option values still match their variants.
+        $attributes = array_map(fn (mixed $value): string => Str::lower(Str::squish((string) $value)), $attributes);
         ksort($attributes);
 
         return hash('sha256', json_encode($attributes, JSON_THROW_ON_ERROR));
