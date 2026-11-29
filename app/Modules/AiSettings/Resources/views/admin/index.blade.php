@@ -129,7 +129,7 @@
                                                                         name="settings[{{ $key }}]"
                                                                         :type="$setting['type']"
                                                                         :value="$setting['value']"
-                                                                        :placeholder="$setting['hint'] ?? __('Enter') . ' ' . strtolower(__($setting['label']))" />
+                                                                        :placeholder="!empty($setting['has_value']) ? __('Saved — leave blank to keep current key') : $setting['hint'] ?? __('Enter') . ' ' . strtolower(__($setting['label']))" />
                                                                 @endif
                                                             </div>
                                                         @endforeach
@@ -202,7 +202,7 @@
                                                                     <x-forms.input name="settings[{{ $key }}]"
                                                                         :type="$setting['type']"
                                                                         :value="$setting['value']"
-                                                                        :placeholder="__('Enter') . ' ' . strtolower(__($setting['label']))" />
+                                                                        :placeholder="!empty($setting['has_value']) ? __('Saved — leave blank to keep current key') : __('Enter') . ' ' . strtolower(__($setting['label']))" />
                                                                 @endif
                                                             </div>
                                                         </div>
@@ -242,7 +242,7 @@
                                                                 name="settings[{{ $key }}]"
                                                                 :type="$setting['type']"
                                                                 :value="$setting['value']"
-                                                                :placeholder="__('Enter') . ' ' . strtolower(__($setting['label']))" />
+                                                                :placeholder="!empty($setting['has_value']) ? __('Saved — leave blank to keep current key') : __('Enter') . ' ' . strtolower(__($setting['label']))" />
                                                         </div>
                                                     @endforeach
                                                 </div>

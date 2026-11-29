@@ -854,6 +854,14 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'payments methods bank mobile money',
                             ],
                             [
+                                'label' => __('Payment receivers'),
+                                'route' => 'user.commerce.receivers.index',
+                                'active' => 'user.commerce.receivers.*',
+                                'icon' => 'ph-hand-coins',
+                                'permission' => 'commerce.orders.payments.view',
+                                'keywords' => 'receivers zelle venmo cash app chime remitly western union moneygram ledger balance settlement',
+                            ],
+                            [
                                 'label' => __('Order settings'),
                                 'route' => 'user.commerce.orders.settings',
                                 'active' => 'user.commerce.orders.settings*',

@@ -256,6 +256,31 @@
                         </div>
                         @endif
 
+                        {{-- Referral Commission --}}
+                        @if($referralCommissionEnabled ?? false)
+                        @php
+                            $commissionType = old('referral_commission_type', $product?->referral_commission_type ?? '');
+                        @endphp
+                        <div class="rounded-md border border-amber-500/30 bg-amber-50/40 p-4" data-referral-commission>
+                            <label class="form-label text-xs font-bold uppercase tracking-wider text-amber-800" for="referral_commission_type">{{ __('Referral Commission') }}</label>
+                            <p class="text-[11px] text-neutral-500">{{ __('What a referrer earns per item when a referred customer buys this product. Leave on store default to use the referral program rule.') }}</p>
+                            <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                                <select id="referral_commission_type" name="referral_commission_type" class="form-input text-sm cursor-pointer @error('referral_commission_type') border-red-500 ring-1 ring-red-500 @enderror">
+                                    <option value="" @selected($commissionType === '')>{{ __('Use store default') }}</option>
+                                    <option value="fixed" @selected($commissionType === 'fixed')>{{ __('Fixed amount per item') }}</option>
+                                    <option value="percent" @selected($commissionType === 'percent')>{{ __('% of item price') }}</option>
+                                </select>
+                                <input id="referral_commission_value" type="number" step="0.01" min="0" class="form-input @error('referral_commission_value') border-red-500 ring-1 ring-red-500 @enderror" name="referral_commission_value" value="{{ old('referral_commission_value', $product?->referral_commission_value !== null ? (float) $product->referral_commission_value : '') }}" placeholder="{{ __('Amount or %') }}" aria-label="{{ __('Commission value') }}">
+                            </div>
+                            @error('referral_commission_type')
+                                <p class="text-xs font-semibold text-red-600 mt-1">{{ $message }}</p>
+                            @enderror
+                            @error('referral_commission_value')
+                                <p class="text-xs font-semibold text-red-600 mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        @endif
+
                         {{-- Retail Price --}}
                         <div class="rounded-md border border-border/80 bg-neutral-50/50 p-4">
                             <label class="form-label text-xs font-bold uppercase tracking-wider text-neutral-700" for="single_piece_price">{{ __('Retail Price') }}</label>
@@ -955,7 +980,7 @@
                             foreach ($matrixSizes as $si => $mSize) {
                                 $mColorModel = $product->colors->first(fn ($c) => strtolower((string) $c->hex_code) === strtolower($mColor) || strtolower((string) $c->name) === strtolower($mColor));
                                 $existingVariant = $product->variants->first(fn ($v) => ($mColorModel && $v->color_id === $mColorModel->id || strtolower((string) ($v->attributes['color'] ?? '')) === strtolower($mColor)) && (string) ($v->attributes['size'] ?? $v->size) === (string) $mSize);
-                                $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}.qty", $existingVariant?->stock_quantity ?? 0);
+                                $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}", $existingVariant?->stock_quantity ?? 0);
                             }
                         }
                     }
@@ -1009,8 +1034,11 @@
                                     <thead class="bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-600">
                                         <tr>
                                             <th class="px-3 py-2 text-left">{{ __('Color') }}</th>
-                                            @foreach($matrixSizes as $mSize)
-                                                <th class="px-2 py-2 text-center">{{ $mSize }}</th>
+                                            @foreach($matrixSizes as $si => $mSize)
+                                                <th class="px-2 py-2 text-center">
+                                                    <input type="hidden" name="stock_matrix_sizes[{{ $si }}]" value="{{ $mSize }}">
+                                                    {{ $mSize }}
+                                                </th>
                                             @endforeach
                                             <th class="px-3 py-2 text-right">{{ __('Total') }}</th>
                                         </tr>
@@ -1023,12 +1051,11 @@
                                                         <span class="h-3.5 w-3.5 rounded-full border border-neutral-300" style="background-color: {{ $matrixColorHex[strtolower($mColor)] ?? $mColor }}"></span>
                                                         {{ $mColor }}
                                                     </span>
+                                                    <input type="hidden" name="stock_matrix_colors[{{ $ci }}]" value="{{ $mColor }}">
                                                 </td>
                                                 @foreach($matrixSizes as $si => $mSize)
                                                     <td class="px-1.5 py-1.5">
-                                                        <input type="hidden" name="stock_matrix[{{ $ci }}][{{ $si }}][color]" value="{{ $mColor }}">
-                                                        <input type="hidden" name="stock_matrix[{{ $ci }}][{{ $si }}][size]" value="{{ $mSize }}">
-                                                        <input type="number" min="0" class="form-input h-9 w-full min-w-16 text-center text-sm font-bold" name="stock_matrix[{{ $ci }}][{{ $si }}][qty]" x-model.number="stockGrid[{{ $ci }}][{{ $si }}]" placeholder="0">
+                                                        <input type="number" min="0" class="form-input h-9 w-full min-w-16 text-center text-sm font-bold" name="stock_matrix[{{ $ci }}][{{ $si }}]" x-model.number="stockGrid[{{ $ci }}][{{ $si }}]" placeholder="0">
                                                     </td>
                                                 @endforeach
                                                 <td class="px-3 py-2 text-right font-black text-neutral-900" x-text="rowTotal({{ $ci }})"></td>

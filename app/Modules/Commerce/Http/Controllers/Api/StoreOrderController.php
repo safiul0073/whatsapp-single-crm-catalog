@@ -9,6 +9,7 @@ use App\Modules\Commerce\Http\Requests\PaymentEvidenceRequest;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderWorkflowService;
+use App\Modules\Commerce\Services\ReceiverLedgerService;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,7 +80,7 @@ class StoreOrderController extends Controller
                 }
                 $order->update(['payment_state' => 'submitted', 'payment_evidence' => [
                     'method' => $method, 'transaction_id' => $data['transaction_id'], 'fields' => array_intersect_key($data['fields'] ?? [], array_flip(array_column($method['fields'] ?? [], 'name'))),
-                    'note' => $data['note'] ?? null, 'receipts' => $receipts,
+                    'note' => $data['note'] ?? null, 'receipts' => $receipts, 'receiver_name' => filled($data['receiver_name'] ?? null) ? trim($data['receiver_name']) : null, 'amount' => $data['amount'] ?? null,
                 ]]);
             } catch (\Throwable $exception) {
                 foreach ($receipts as $receipt) {
@@ -87,6 +88,7 @@ class StoreOrderController extends Controller
                 }
                 throw $exception;
             }
+            app(ReceiverLedgerService::class)->recordEvidence($order, $method, $data);
             $holdUntil = now()->addHours(StoreOrderSetting::forWorkspace($order->workspace_id)->reservation_hours);
             $order->reservations()->where('state', 'reserved')->where('expires_at', '<', $holdUntil)->update(['expires_at' => $holdUntil]);
             app(UnifiedOrderService::class)->event($order, 'payment_submitted', 'Payment evidence submitted');

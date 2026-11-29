@@ -3,8 +3,10 @@
 namespace App\Modules\Commerce\Storefront\Services;
 
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderMoney;
+use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\Referral;
 use App\Modules\Commerce\Storefront\Models\ReferralCode;
@@ -108,6 +110,45 @@ class ReferralService
     }
 
     /**
+     * What a referrer earns for one item of this product at the given price, for the storefront's "Earn" badge.
+     * Null when the store doesn't run referral commerce, the program is off or rewards only signups, or the
+     * product has no commission of its own and the store's default is a fixed per-order amount.
+     *
+     * @return array{source: string, type: string, value: string, amount: string}|null
+     */
+    public function productCommission(Product $product, string $price): ?array
+    {
+        $workspace = (int) $product->workspace_id;
+        if (! StoreFeatures::typeHas($workspace, 'referral')) {
+            return null;
+        }
+        $settings = once(fn (): ReferralSetting => $this->settings($workspace));
+        if (! $settings->enabled || $settings->reward_trigger === 'signup') {
+            return null;
+        }
+        $precision = once(fn (): int => StoreOrderSetting::forWorkspace($workspace)->precision());
+        $priceMinor = OrderMoney::minor($price, $precision);
+
+        if (in_array($product->referral_commission_type, ['fixed', 'percent'], true) && $product->referral_commission_value !== null) {
+            $type = $product->referral_commission_type;
+            $value = (string) $product->referral_commission_value;
+            $amountMinor = $type === 'fixed' ? OrderMoney::minor($value, $precision) : intdiv($priceMinor * (int) round((float) $value * 100), 10000);
+
+            return ['source' => 'product', 'type' => $type, 'value' => $value, 'amount' => OrderMoney::decimal($amountMinor, $precision)];
+        }
+        if ($settings->reward_type === 'fixed' || $priceMinor <= 0) {
+            return null;
+        }
+
+        return [
+            'source' => 'store',
+            'type' => 'percent',
+            'value' => (string) $settings->reward_value,
+            'amount' => OrderMoney::decimal($this->reward($settings, null, $priceMinor, $precision), $precision),
+        ];
+    }
+
+    /**
      * Record a pending referrer reward for an order placed by a referred customer.
      */
     public function orderPlaced(Order $order, Customer $customer): ?ReferralTransaction
@@ -128,10 +169,13 @@ class ReferralService
             return null;
         }
 
+        $commission = $this->orderCommission($order, $settings, $rule, $amount, $precision);
+
         return ReferralTransaction::query()->firstOrCreate(['referral_id' => $referral->id, 'order_id' => $order->id], [
             'workspace_id' => $customer->workspace_id,
             'order_amount_minor' => $amount,
-            'reward_minor' => $this->reward($settings, $rule, $amount, $precision),
+            'reward_minor' => $commission['reward_minor'],
+            'breakdown' => $commission['breakdown'],
             'currency' => $store->currency,
             'status' => 'pending',
         ]);
@@ -200,6 +244,64 @@ class ReferralService
     public function rule(int $customer, int $workspace): ?ReferralCustomerRule
     {
         return ReferralCustomerRule::query()->where('workspace_id', $workspace)->where('customer_id', $customer)->where('active', true)->first();
+    }
+
+    /**
+     * Commission for one order: items whose product has its own commission earn it per item, and the rest of the
+     * order earns the default rule (the referrer's own rule, else the store setting). The breakdown snapshots the
+     * rule behind every amount, so later changes to products or settings never rewrite this earning.
+     *
+     * @return array{reward_minor: int, breakdown: array{lines: list<array<string, mixed>>, default: array<string, mixed>|null}}
+     */
+    private function orderCommission(Order $order, ReferralSetting $settings, ?ReferralCustomerRule $rule, int $subtotalMinor, int $precision): array
+    {
+        $lines = [];
+        $productLinesMinor = 0;
+        $productRewardMinor = 0;
+        foreach ($order->items()->with('variant.product:id,referral_commission_type,referral_commission_value')->get() as $item) {
+            $product = $item->variant?->product;
+            $type = $product?->referral_commission_type;
+            if (! in_array($type, ['fixed', 'percent'], true) || $product->referral_commission_value === null) {
+                continue;
+            }
+            $lineMinor = OrderMoney::minor($item->line_total, $precision);
+            $quantity = (int) $item->quantity;
+            $amountMinor = $type === 'fixed'
+                ? OrderMoney::minor($product->referral_commission_value, $precision) * $quantity
+                : intdiv($lineMinor * (int) round((float) $product->referral_commission_value * 100), 10000);
+            $productLinesMinor += $lineMinor;
+            $productRewardMinor += $amountMinor;
+            $lines[] = [
+                'product_id' => $product->id,
+                'sku' => $item->sku,
+                'name' => $item->product_name,
+                'quantity' => $quantity,
+                'line_total_minor' => $lineMinor,
+                'type' => $type,
+                'value' => (string) $product->referral_commission_value,
+                'commission_minor' => $amountMinor,
+            ];
+        }
+
+        $restMinor = max(0, $subtotalMinor - $productLinesMinor);
+        $default = null;
+        $defaultRewardMinor = 0;
+        if ($restMinor > 0) {
+            $defaultRewardMinor = $this->reward($settings, $rule, $restMinor, $precision);
+            $default = [
+                'source' => $rule ? 'referrer_rule' : 'store',
+                'type' => $rule?->reward_type ?? $settings->reward_type,
+                'value' => (string) ($rule?->reward_value ?? $settings->reward_value),
+                'cap' => ($rule ? $rule->reward_cap : $settings->reward_cap) === null ? null : (string) ($rule ? $rule->reward_cap : $settings->reward_cap),
+                'base_minor' => $restMinor,
+                'commission_minor' => $defaultRewardMinor,
+            ];
+        }
+
+        return [
+            'reward_minor' => $productRewardMinor + $defaultRewardMinor,
+            'breakdown' => ['lines' => $lines, 'default' => $default],
+        ];
     }
 
     private function reward(ReferralSetting $settings, ?ReferralCustomerRule $rule, int $orderMinor, int $precision): int

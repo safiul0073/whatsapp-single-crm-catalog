@@ -77,6 +77,7 @@ class AdminController extends Controller
             'settings' => $settings,
             'businessType' => StoreFeatures::type($w),
             'businessTypes' => (array) config('business_types.types'),
+            'businessTypeLocked' => filled(data_get(Workspace::query()->whereKey($w)->value('settings'), 'business_type')),
             'featureIcons' => app(FeatureIconCatalog::class)->presets($w),
             'featureIconDefaults' => FeatureIconCatalog::DEFAULTS,
             'tracking' => app(TrackingSettingsService::class)->admin($w),
@@ -275,8 +276,8 @@ class AdminController extends Controller
         }
 
         StorefrontSetting::query()->updateOrCreate(['workspace_id' => $w], ['config' => $newConfig]);
-        if ($r->filled('business_type')) {
-            $workspace = Workspace::query()->findOrFail($w);
+        $workspace = Workspace::query()->findOrFail($w);
+        if ($r->filled('business_type') && blank(data_get($workspace->settings, 'business_type'))) {
             $workspace->update(['settings' => [...(array) $workspace->settings, 'business_type' => $r->validated('business_type')]]);
         }
         StoreFeatures::flush();

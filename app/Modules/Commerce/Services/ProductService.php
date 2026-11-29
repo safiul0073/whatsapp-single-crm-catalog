@@ -109,17 +109,24 @@ class ProductService
                 $this->syncTierPrices($product, $data['tier_prices']);
             }
             if (! empty($data['stock_matrix']) && is_array($data['stock_matrix'])) {
+                // Keys ignore case and surrounding/repeated whitespace: posted values are trimmed by
+                // the TrimStrings middleware while stored option values may not be.
+                $matrixKey = fn (mixed $color, mixed $size): string => Str::lower(Str::squish((string) $color)).'|'.Str::lower(Str::squish((string) $size));
+                $matrixColors = (array) ($data['stock_matrix_colors'] ?? []);
+                $matrixSizes = (array) ($data['stock_matrix_sizes'] ?? []);
                 $matrix = [];
-                foreach ($data['stock_matrix'] as $row) {
-                    foreach ((array) $row as $cell) {
-                        $key = Str::lower((string) ($cell['color'] ?? '')).'|'.(string) ($cell['size'] ?? '');
-                        $matrix[$key] = (int) ($cell['qty'] ?? 0);
+                foreach ($data['stock_matrix'] as $ci => $row) {
+                    foreach ((array) $row as $si => $qty) {
+                        if (! array_key_exists($ci, $matrixColors) || ! array_key_exists($si, $matrixSizes)) {
+                            continue;
+                        }
+                        $matrix[$matrixKey($matrixColors[$ci], $matrixSizes[$si])] = (int) ($qty ?? 0);
                     }
                 }
                 $variants = $this->variantPreview($product);
                 if (! empty($variants)) {
                     foreach ($variants as &$v) {
-                        $key = Str::lower((string) ($v['attributes']['color'] ?? '')).'|'.(string) ($v['attributes']['size'] ?? '');
+                        $key = $matrixKey($v['attributes']['color'] ?? '', $v['attributes']['size'] ?? '');
                         $v['stock_quantity'] = $matrix[$key] ?? ($v['stock_quantity'] ?? 0);
                     }
                     unset($v);
@@ -554,6 +561,8 @@ class ProductService
             'default_unit_weight_kg' => array_key_exists('default_unit_weight_kg', $data) ? $data['default_unit_weight_kg'] : ($product?->default_unit_weight_kg ?? 0.030),
             'single_piece_price' => array_key_exists('single_piece_price', $data) ? $data['single_piece_price'] : $product?->single_piece_price,
             'wholesale_price' => array_key_exists('wholesale_price', $data) ? $data['wholesale_price'] : $product?->wholesale_price,
+            'referral_commission_type' => array_key_exists('referral_commission_type', $data) ? ($data['referral_commission_type'] ?: null) : $product?->referral_commission_type,
+            'referral_commission_value' => array_key_exists('referral_commission_type', $data) ? (($data['referral_commission_type'] ?? null) ? ($data['referral_commission_value'] ?? null) : null) : $product?->referral_commission_value,
             'selling_mode' => array_key_exists('selling_mode', $data) ? $data['selling_mode'] : ($product?->selling_mode ?? 'both'),
             'ws_enabled' => array_key_exists('ws_enabled', $data) ? (bool) $data['ws_enabled'] : ($product?->ws_enabled ?? false),
             'ws_min_sizes' => array_key_exists('ws_min_sizes', $data) ? ($data['ws_min_sizes'] !== null ? (int) $data['ws_min_sizes'] : null) : $product?->ws_min_sizes,

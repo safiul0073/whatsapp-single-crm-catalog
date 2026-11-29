@@ -9,6 +9,7 @@ use App\Modules\Commerce\Services\ProductTypeService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Services\CatalogService;
+use App\Modules\Commerce\Storefront\Services\ReferralService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -83,6 +84,7 @@ class ProductResource extends JsonResource
             'single_piece_price' => $singlePrice,
             'wholesale_price' => $wholesalePrice,
             'selling_mode' => $sellingMode,
+            'referral_commission' => app(ReferralService::class)->productCommission($this->resource, $singlePrice),
             'moq' => $itemMoq,
             'ws_main_moq' => $itemMoq,
             'ws_color_moq' => (int) ($this->ws_color_moq ?: 1),

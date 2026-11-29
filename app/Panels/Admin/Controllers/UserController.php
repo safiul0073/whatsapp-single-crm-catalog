@@ -4,8 +4,12 @@ namespace App\Panels\Admin\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
+use App\Modules\Workspaces\Models\Workspace;
 use App\Panels\Admin\Requests\StoreUserRequest;
 use App\Panels\Admin\Requests\UpdateUserRequest;
+use App\Panels\Admin\Requests\UpdateWorkspaceBusinessTypeRequest;
 use App\Panels\Admin\Tables\UsersTable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,7 +27,7 @@ class UserController extends Controller implements HasMiddleware
         return [
             new Middleware('permission:users.view', only: ['index', 'show']),
             new Middleware('permission:users.create', only: ['create', 'store']),
-            new Middleware('permission:users.edit', only: ['edit', 'update']),
+            new Middleware('permission:users.edit', only: ['edit', 'update', 'updateBusinessType']),
             new Middleware('permission:users.delete', only: ['destroy']),
         ];
     }
@@ -174,5 +178,21 @@ class UserController extends Controller implements HasMiddleware
         $status = $user->is_active ? 'activated' : 'deactivated';
 
         return back()->with('success', "User {$status} successfully.");
+    }
+
+    /**
+     * Store owners pick their store type once; afterwards only an admin can change it here.
+     */
+    public function updateBusinessType(UpdateWorkspaceBusinessTypeRequest $request, User $user, Workspace $workspace): RedirectResponse
+    {
+        abort_unless($workspace->owner_id === $user->id, 404);
+
+        $type = $request->validated('business_type');
+
+        $workspace->update(['settings' => [...(array) $workspace->settings, 'business_type' => $type]]);
+        StoreFeatures::flush();
+        RevalidateStorefront::dispatch($workspace->id, ['all']);
+
+        return back()->with('success', __('Store type updated.'));
     }
 }

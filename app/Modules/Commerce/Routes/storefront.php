@@ -15,12 +15,14 @@ use App\Modules\Commerce\Storefront\Http\Controllers\OrderEditController;
 use App\Modules\Commerce\Storefront\Http\Controllers\PackController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ProfileController;
 use App\Modules\Commerce\Storefront\Http\Controllers\PushController;
+use App\Modules\Commerce\Storefront\Http\Controllers\ReceiverPortalController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundRequestController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrackingController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalController;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticatePlatform;
+use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateReceiver;
 use App\Modules\Commerce\Storefront\Http\Middleware\OptionalCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\ResolveStore;
 use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontLocale;
@@ -60,6 +62,7 @@ $storefrontRoutes = function (): void {
         Route::post('auth/whatsapp/challenges/{id}/verify', [AuthController::class, 'verify']);
         Route::post('auth/whatsapp/register', [AuthController::class, 'register']);
         Route::post('auth/password/login', [AuthController::class, 'passwordLogin']);
+        Route::post('receiver/login', [ReceiverPortalController::class, 'login']);
         Route::get('orders/track', [OrderController::class, 'track']);
         Route::post('contact', [EngagementController::class, 'contact']);
         Route::post('newsletter', [EngagementController::class, 'newsletter']);
@@ -85,6 +88,15 @@ $storefrontRoutes = function (): void {
     Route::get('blogs/{slug}', [EngagementController::class, 'blog']);
     Route::get('faqs', [EngagementController::class, 'faqs']);
     Route::get('catalog/products/{slug}/reviews', [EngagementController::class, 'reviews']);
+    Route::middleware(AuthenticateReceiver::class)->prefix('receiver')->group(function (): void {
+        Route::post('logout', [ReceiverPortalController::class, 'logout']);
+        Route::get('me', [ReceiverPortalController::class, 'me']);
+        Route::get('entries', [ReceiverPortalController::class, 'entries']);
+        Route::post('entries/{id}/decision', [ReceiverPortalController::class, 'decide'])->whereNumber('id');
+        Route::get('entries/{id}/receipts/{index}', [ReceiverPortalController::class, 'receipt'])->whereNumber(['id', 'index']);
+        Route::get('settlements', [ReceiverPortalController::class, 'settlements']);
+        Route::post('settlements', [ReceiverPortalController::class, 'storeSettlement']);
+    });
     Route::middleware(AuthenticateCustomer::class)->group(function (): void {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::put('auth/password', [AuthController::class, 'password']);
