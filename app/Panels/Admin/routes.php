@@ -55,6 +55,7 @@ Route::post('impersonation/stop', [ImpersonationController::class, 'stop'])->nam
 // User Management (users table — regular website users)
 Route::resource('users', UserController::class);
 Route::post('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
+Route::put('users/{user}/workspaces/{workspace}/business-type', [UserController::class, 'updateBusinessType'])->name('users.workspaces.business-type');
 
 // Profile
 Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');

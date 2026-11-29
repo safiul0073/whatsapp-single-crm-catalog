@@ -14,7 +14,7 @@ class ReferralTransaction extends Model
 
     protected function casts(): array
     {
-        return ['order_amount_minor' => 'integer', 'reward_minor' => 'integer', 'credited_at' => 'datetime'];
+        return ['order_amount_minor' => 'integer', 'reward_minor' => 'integer', 'credited_at' => 'datetime', 'breakdown' => 'array'];
     }
 
     public function referral(): BelongsTo

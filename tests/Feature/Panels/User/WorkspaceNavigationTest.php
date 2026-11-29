@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Modules\Commerce\Storefront\Services\LiveStreamService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\Workspaces\Models\Workspace;
 use App\Modules\Workspaces\Models\WorkspaceRole;
@@ -209,7 +210,7 @@ it('serves dedicated Live Streams, Videos, and Live Settings pages under Storefr
     $this->actingAs($owner)
         ->get(route('user.commerce.storefront.live-settings'))
         ->assertOk()
-        ->assertSee('Save Live &amp; Facebook Settings', false);
+        ->assertSee('Save changes');
 
     $this->actingAs($owner)
         ->post(route('user.commerce.storefront.lives.store'), [
@@ -225,4 +226,45 @@ it('serves dedicated Live Streams, Videos, and Live Settings pages under Storefr
         ->assertOk()
         ->assertSee('New Arrivals Showcase')
         ->assertSee('YouTube Video');
+});
+
+it('groups Live Settings into sections and saves switched-off toggles as false', function (): void {
+    $owner = User::factory()->create();
+    $workspace = createNavigationWorkspace($owner);
+
+    $this->actingAs($owner)
+        ->get(route('user.commerce.storefront.live-settings'))
+        ->assertOk()
+        ->assertSeeInOrder(['General', 'Broadcasting', 'Recordings &amp; Hero Slider', 'Facebook Live', 'Advanced: streaming servers', 'Save changes'], false)
+        ->assertSee('form="facebookLiveVerifyForm"', false)
+        ->assertSee('id="facebookLiveVerifyForm"', false)
+        ->assertSee('name="allow_guest_chat"', false)
+        ->assertSee('name="facebook[sync_facebook_comments]"', false)
+        ->assertSee('name="turn_credential"', false);
+
+    $this->actingAs($owner)
+        ->put(route('user.commerce.storefront.live.settings'), [
+            '_return' => 'live-settings',
+            'enabled' => '0',
+            'show_header_live_badge' => '0',
+            'allow_guest_chat' => '0',
+            'auto_save_recording' => '0',
+            'auto_publish_to_slider' => '1',
+            'default_platforms' => ['storefront'],
+            'stun_url' => 'stun:stun.example.com:3478',
+            'facebook' => ['enabled' => '0', 'sync_facebook_comments' => '0'],
+        ])
+        ->assertRedirect(route('user.commerce.storefront.live-settings'));
+
+    $settings = app(LiveStreamService::class)->settings($workspace->id);
+
+    expect($settings['enabled'])->toBeFalse()
+        ->and($settings['show_header_live_badge'])->toBeFalse()
+        ->and($settings['allow_guest_chat'])->toBeFalse()
+        ->and($settings['auto_save_recording'])->toBeFalse()
+        ->and($settings['auto_publish_to_slider'])->toBeTrue()
+        ->and($settings['default_platforms'])->toBe(['storefront'])
+        ->and($settings['stun_url'])->toBe('stun:stun.example.com:3478')
+        ->and($settings['facebook']['enabled'])->toBeFalse()
+        ->and($settings['facebook']['sync_facebook_comments'])->toBeFalse();
 });

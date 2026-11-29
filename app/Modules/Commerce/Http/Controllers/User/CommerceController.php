@@ -1223,6 +1223,7 @@ class CommerceController extends Controller
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'step' => $step,
             'wholesaleEnabled' => $wholesaleEnabled,
+            'referralCommissionEnabled' => StoreFeatures::typeHas($workspace->id, 'referral'),
             'categories' => $categories->sortBy('path'),
             'brands' => Brand::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),
             'audiences' => Audience::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),

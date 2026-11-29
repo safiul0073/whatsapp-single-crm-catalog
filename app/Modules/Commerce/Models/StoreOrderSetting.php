@@ -64,7 +64,7 @@ class StoreOrderSetting extends Model
         $workspace = Workspace::findOrFail($workspaceId);
         $methods = $workspace->settings['commerce']['payment_methods'] ?? self::defaultPaymentMethods();
 
-        return collect($methods)->filter(fn ($method) => ! $activeOnly || (! empty($method['active']) && filled($method['recipient_details'] ?? null)))
+        return collect($methods)->filter(fn ($method) => ! $activeOnly || ! empty($method['active']))
             ->sortBy('sort_order')->map(fn ($method) => array_replace($method, ['icon_url' => self::paymentIconUrl($workspaceId, $method), 'qr_url' => self::paymentQrUrl($workspaceId, $method), 'video_embed_url' => self::videoEmbedUrl($method['video_url'] ?? null), 'active' => ! empty($method['active']) ? '1' : '0', 'fields' => array_map(fn ($field) => array_replace($field, ['required' => ! empty($field['required']) ? '1' : '0']), $method['fields'] ?? [])]))->values()->all();
     }
 

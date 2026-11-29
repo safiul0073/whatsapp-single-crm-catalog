@@ -54,9 +54,6 @@ class StorePaymentServicesRequest extends FormRequest
                 if (! is_array($method)) {
                     continue;
                 }
-                if (! empty($method['active']) && blank($method['recipient_details'] ?? null)) {
-                    $validator->errors()->add("payment_methods.$index.recipient_details", 'Enter receiving details before enabling this method.');
-                }
                 $names = array_column((array) ($method['fields'] ?? []), 'name');
                 if (count($names) !== count(array_unique($names))) {
                     $validator->errors()->add("payment_methods.$index.fields", 'Additional field names must be unique per method.');

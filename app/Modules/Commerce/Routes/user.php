@@ -6,6 +6,7 @@ use App\Modules\Commerce\Http\Controllers\User\CustomInvoiceController;
 use App\Modules\Commerce\Http\Controllers\User\FeatureIconController;
 use App\Modules\Commerce\Http\Controllers\User\InventoryController;
 use App\Modules\Commerce\Http\Controllers\User\OrderManagementController;
+use App\Modules\Commerce\Http\Controllers\User\PaymentReceiverController;
 use App\Modules\Commerce\Http\Controllers\User\PosController;
 use App\Modules\Commerce\Http\Controllers\User\VisitorController;
 use App\Modules\Commerce\Storefront\Http\Controllers\AdminController;
@@ -281,5 +282,23 @@ Route::prefix('commerce/withdrawals')->name('commerce.withdrawals.')->group(func
     Route::middleware('permission:commerce.referrals.manage')->group(function () use ($c): void {
         Route::put('schedule', [$c, 'saveSchedule'])->name('schedule');
         Route::put('{id}', [$c, 'update'])->whereNumber('id')->name('update');
+    });
+});
+
+Route::prefix('commerce/receivers')->name('commerce.receivers.')->group(function (): void {
+    $c = PaymentReceiverController::class;
+    Route::middleware('permission:commerce.orders.payments.view')->group(function () use ($c): void {
+        Route::get('/', [$c, 'index'])->name('index');
+        Route::get('settlements/{settlement}/proof', [$c, 'settlementProof'])->name('settlements.proof');
+    });
+    Route::middleware('permission:commerce.orders.payments.manage')->group(function () use ($c): void {
+        Route::post('/', [$c, 'store'])->name('store');
+        Route::put('{receiver}', [$c, 'update'])->whereNumber('receiver')->name('update');
+        Route::delete('{receiver}', [$c, 'destroy'])->whereNumber('receiver')->name('destroy');
+        Route::put('entries/{entry}', [$c, 'decide'])->name('entries.decide');
+        Route::put('entries/{entry}/assign', [$c, 'assign'])->name('entries.assign');
+        Route::post('{receiver}/accounts', [$c, 'storeAccount'])->whereNumber('receiver')->name('accounts.store');
+        Route::delete('{receiver}/accounts/{account}', [$c, 'destroyAccount'])->whereNumber(['receiver', 'account'])->name('accounts.destroy');
+        Route::put('settlements/{settlement}/received', [$c, 'received'])->name('settlements.received');
     });
 });

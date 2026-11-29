@@ -17,6 +17,8 @@ class PaymentEvidenceRequest extends FormRequest
         $rules = [
             'payment_method_id' => ['required', 'string', 'max:60'],
             'transaction_id' => ['required', 'string', 'max:150'],
+            'receiver_name' => ['nullable', 'string', 'max:120'],
+            'amount' => ['nullable', 'string', 'regex:/^\d{1,10}(\.\d{1,3})?$/'],
             'note' => ['nullable', 'string', 'max:2000'],
             'receipts' => ['required', 'array', 'min:1', 'max:5'],
             'receipts.*' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],

@@ -562,7 +562,8 @@ it('lists only enabled configured methods and saves methods in workspace setting
     $this->actingAs($c['user'])->put(route('user.commerce.orders.settings.update'), ['currency' => 'USD', 'reservation_hours' => 24, 'payment_methods' => $methods])->assertSessionHasNoErrors();
     $this->getJson('/api/commerce/store/settings')->assertJsonPath('payment_methods.0.name', 'Remitly');
     $methods[0]['recipient_details'] = '';
-    $this->put(route('user.commerce.orders.settings.update'), ['currency' => 'USD', 'reservation_hours' => 24, 'payment_methods' => $methods])->assertSessionHasErrors('payment_methods.0.recipient_details');
+    $this->put(route('user.commerce.orders.settings.update'), ['currency' => 'USD', 'reservation_hours' => 24, 'payment_methods' => $methods])->assertSessionHasNoErrors();
+    $this->getJson('/api/commerce/store/settings')->assertJsonPath('payment_methods.0.name', 'Remitly')->assertJsonPath('payment_methods.0.recipient_details', null);
 });
 
 it('saves payment help links and exposes a safe video embed url', function () {

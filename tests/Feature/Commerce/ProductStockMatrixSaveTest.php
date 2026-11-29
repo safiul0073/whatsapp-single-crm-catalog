@@ -1,0 +1,88 @@
+<?php
+
+use App\Models\User;
+use App\Modules\Commerce\Models\Product;
+use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\Models\Permission;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    Permission::findOrCreate('commerce.manage', 'web');
+    Permission::findOrCreate('commerce.view', 'web');
+    $this->merchant = User::factory()->create();
+    app(WorkspaceResolver::class)->current($this->merchant);
+    $this->merchant->givePermissionTo(['commerce.manage', 'commerce.view']);
+    $this->actingAs($this->merchant);
+});
+
+/**
+ * @param  list<string>  $colors
+ * @param  list<string>  $sizes
+ */
+function stockMatrixProduct(array $colors, array $sizes): Product
+{
+    test()->post(route('user.commerce.products.store'), [
+        'name' => 'Kids Set', 'status' => 'active', 'single_piece_price' => 20, 'wholesale_price' => 12,
+        'selling_mode' => 'both', 'country_of_origin' => 'BD', 'short_description' => 'Set',
+    ])->assertSessionHasNoErrors();
+
+    $product = Product::query()->sole();
+    foreach (['color' => $colors, 'size' => $sizes] as $position => $values) {
+        $option = $product->options()->create(['workspace_id' => $product->workspace_id, 'name' => ucfirst($position), 'code' => $position, 'position' => $position === 'color' ? 1 : 2]);
+        foreach ($values as $valuePosition => $value) {
+            $option->values()->create(['workspace_id' => $product->workspace_id, 'value' => $value, 'position' => $valuePosition]);
+        }
+    }
+
+    return $product;
+}
+
+/**
+ * @return array<string, int>
+ */
+function stockByColorAndSize(Product $product): array
+{
+    return $product->variants()->get()
+        ->mapWithKeys(fn ($variant): array => [$variant->attributes['color'].'|'.$variant->attributes['size'] => $variant->stock_quantity])
+        ->all();
+}
+
+it('saves matrix stock for a color with a slash and stray whitespace in its stored value', function (): void {
+    $product = stockMatrixProduct(['Black', "KHAKI/ TOUPI \u{00A0}"], ['S', 'M']);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Black', 'KHAKI/ TOUPI'],
+        'stock_matrix_sizes' => ['S', 'M'],
+        'stock_matrix' => [[3, 2], [5, 7]],
+    ])->assertSessionHasNoErrors();
+
+    expect(stockByColorAndSize($product))->toBe([
+        'Black|S' => 3, 'Black|M' => 2,
+        "KHAKI/ TOUPI \u{00A0}|S" => 5, "KHAKI/ TOUPI \u{00A0}|M" => 7,
+    ]);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Black', 'KHAKI/ TOUPI'],
+        'stock_matrix_sizes' => ['S', 'M'],
+        'stock_matrix' => [[3, 2], [9, 4]],
+    ])->assertSessionHasNoErrors();
+
+    expect(stockByColorAndSize($product))->toMatchArray([
+        "KHAKI/ TOUPI \u{00A0}|S" => 9, "KHAKI/ TOUPI \u{00A0}|M" => 4,
+    ]);
+});
+
+it('rejects negative matrix quantities', function (): void {
+    $product = stockMatrixProduct(['Black'], ['S']);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Black'],
+        'stock_matrix_sizes' => ['S'],
+        'stock_matrix' => [[-1]],
+    ])->assertSessionHasErrors('stock_matrix.0.0');
+});

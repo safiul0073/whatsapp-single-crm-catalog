@@ -37,7 +37,7 @@ it('treats every store as traditional until the owner picks another type', funct
     $this->actingAs($this->owner)->get(route('user.commerce.withdrawals.index'))->assertNotFound();
 });
 
-it('lets the owner switch the store type from storefront settings without losing other settings', function (): void {
+it('lets the owner pick the store type from storefront settings without losing other settings', function (): void {
     $this->workspace->update(['settings' => ['commerce' => ['currency' => 'BDT']]]);
     $config = ['name' => 'Shop', 'primary' => '#0866FF', 'hover' => '#0055D4', 'footer_color' => '#0A2540'];
 

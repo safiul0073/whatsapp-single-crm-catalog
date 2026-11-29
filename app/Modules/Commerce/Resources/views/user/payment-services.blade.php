@@ -530,7 +530,7 @@
                                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                                     <div>
                                         <div class="flex items-center justify-between mb-1">
-                                            <label class="form-label text-xs mb-0 font-medium text-neutral-800">{{ __('Recipient Details') }} <span class="text-error">*</span></label>
+                                            <label class="form-label text-xs mb-0 font-medium text-neutral-800">{{ __('Recipient Details') }} <span class="text-neutral-400 font-normal">({{ __('optional — leave empty to share accounts privately') }})</span></label>
                                             <button
                                                 type="button"
                                                 @click="applyDefaults(methods[editingIndex])"
@@ -546,6 +546,7 @@
                                             placeholder="Account Name: ...&#10;Bank: ...&#10;Account Number: ..."
                                         ></textarea>
                                     </div>
+
 
                                     <div>
                                         <label class="form-label text-xs mb-1 font-medium text-neutral-800">{{ __('Payment Instructions') }}</label>

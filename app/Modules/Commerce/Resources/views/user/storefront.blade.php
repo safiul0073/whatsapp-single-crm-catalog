@@ -1303,18 +1303,35 @@
                         </span>
                         <div>
                             <h2 class="heading-4 text-title text-base font-semibold">{{ __('Store Type') }}</h2>
-                            <p class="text-xs text-body">{{ __('Choose how this business runs. Changing the type never deletes orders, wallets or requests.') }}</p>
+                            <p class="text-xs text-body">
+                                @if ($businessTypeLocked)
+                                    {{ __('Store type is set. Contact the platform admin to change it.') }}
+                                @else
+                                    {{ __('Choose how this business runs. You can choose this only once; after that only the platform admin can change it.') }}
+                                @endif
+                            </p>
                         </div>
                     </div>
                     <div class="mt-4 grid gap-3 sm:grid-cols-2">
                         @foreach ($businessTypes as $typeKey => $type)
-                            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 p-4 has-[:checked]:border-primary has-[:checked]:bg-primary/5 dark:border-neutral-800">
-                                <input type="radio" name="business_type" value="{{ $typeKey }}" class="mt-1" @checked(old('business_type', $businessType) === $typeKey)>
-                                <span>
-                                    <span class="block text-sm font-semibold text-title">{{ __($type['label']) }}</span>
-                                    <span class="mt-0.5 block text-xs text-body">{{ __($type['description']) }}</span>
-                                </span>
-                            </label>
+                            @if ($businessTypeLocked)
+                                @continue($businessType !== $typeKey)
+                                <div class="flex items-start gap-3 rounded-xl border border-primary bg-primary/5 p-4" data-store-type-locked>
+                                    <i class="ph ph-lock-simple mt-0.5 text-primary"></i>
+                                    <span>
+                                        <span class="block text-sm font-semibold text-title">{{ __($type['label']) }}</span>
+                                        <span class="mt-0.5 block text-xs text-body">{{ __($type['description']) }}</span>
+                                    </span>
+                                </div>
+                            @else
+                                <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 p-4 has-[:checked]:border-primary has-[:checked]:bg-primary/5 dark:border-neutral-800">
+                                    <input type="radio" name="business_type" value="{{ $typeKey }}" class="mt-1" @checked(old('business_type', $businessType) === $typeKey)>
+                                    <span>
+                                        <span class="block text-sm font-semibold text-title">{{ __($type['label']) }}</span>
+                                        <span class="mt-0.5 block text-xs text-body">{{ __($type['description']) }}</span>
+                                    </span>
+                                </label>
+                            @endif
                         @endforeach
                     </div>
                     @error('business_type')

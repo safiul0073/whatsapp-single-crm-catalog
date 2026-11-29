@@ -289,6 +289,7 @@
                                                 <th class="py-2">{{ __('Workspace Name') }}</th>
                                                 <th class="py-2">{{ __('Status') }}</th>
                                                 <th class="py-2">{{ __('Timezone') }}</th>
+                                                <th class="py-2">{{ __('Store Type') }}</th>
                                                 <th class="py-2 text-right">{{ __('Created') }}</th>
                                             </tr>
                                         </thead>
@@ -302,6 +303,22 @@
                                                         </span>
                                                     </td>
                                                     <td class="py-3 text-neutral-500">{{ $workspace->timezone }}</td>
+                                                    <td class="py-3">
+                                                        @can('users.edit')
+                                                            <form method="POST" action="{{ route('admin.users.workspaces.business-type', [$user, $workspace]) }}" class="flex items-center gap-2">
+                                                                @csrf
+                                                                @method('PUT')
+                                                                <select name="business_type" class="rounded-md border border-neutral-200 bg-white px-2 py-1 text-xs" aria-label="{{ __('Store Type') }}">
+                                                                    @foreach ((array) config('business_types.types') as $typeKey => $type)
+                                                                        <option value="{{ $typeKey }}" @selected((data_get($workspace->settings, 'business_type') ?? config('business_types.default')) === $typeKey)>{{ __($type['label']) }}</option>
+                                                                    @endforeach
+                                                                </select>
+                                                                <button type="submit" class="rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-white hover:bg-primary/90">{{ __('Save') }}</button>
+                                                            </form>
+                                                        @else
+                                                            <span class="text-neutral-500">{{ __((string) config('business_types.types.'.(data_get($workspace->settings, 'business_type') ?? config('business_types.default')).'.label')) }}</span>
+                                                        @endcan
+                                                    </td>
                                                     <td class="py-3 text-neutral-500 text-right">{{ format_date($workspace->created_at) }}</td>
                                                 </tr>
                                             @endforeach

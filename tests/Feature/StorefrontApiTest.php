@@ -10,16 +10,20 @@ use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderReservation;
+use App\Modules\Commerce\Models\PaymentReceiver;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductOption;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Models\ReceiverEntry;
+use App\Modules\Commerce\Models\ReceiverSettlement;
 use App\Modules\Commerce\Models\WhatsAppAuthChallenge;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\ProductService;
 use App\Modules\Commerce\Services\ProductTypeService;
+use App\Modules\Commerce\Services\ReceiverLedgerService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
@@ -1421,4 +1425,104 @@ it('returns product text in the requested storefront language with fallback', fu
         ->assertJsonPath('data.name', 'Shirt');
     $this->getJson('/api/storefront/v1/catalog/products/shirt', [...$this->headers, 'X-Locale' => 'xx'])->assertOk()
         ->assertJsonPath('data.name', 'Shirt');
+});
+
+function receiverLedgerFixture($test, string $typedName = 'rahim  khan.', string $amount = '45'): array
+{
+    Storage::fake('local');
+    [$headers, $data] = storefrontCheckoutFixture($test);
+    $receiver = PaymentReceiver::query()->create(['workspace_id' => $test->store->id, 'name' => 'Rahim', 'username' => 'rahim', 'password' => 'secret-pass-1', 'active' => true]);
+    $receiver->accounts()->create(['workspace_id' => $test->store->id, 'service' => 'Cash App', 'account_name' => 'Rahim Khan']);
+    $settings = $test->store->fresh()->settings;
+    $settings['commerce']['payment_methods'][0]['name'] = 'Cash App';
+    $settings['commerce']['payment_methods'][0]['recipient_details'] = '';
+    $test->store->update(['settings' => $settings]);
+    $test->getJson('/api/storefront/v1/checkout/payment-methods', $test->auth)->assertOk()->assertJsonPath('data.0.name', 'Cash App');
+    $order = $test->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated()->json('data');
+    $test->post('/api/storefront/v1/orders/'.$order['submission_reference'].'/evidence', ['payment_method_id' => 'bank', 'transaction_id' => 'CA-1', 'receiver_name' => $typedName, 'amount' => $amount, 'receipts' => [UploadedFile::fake()->image('receipt.png')]], $test->auth)->assertOk();
+    $token = $test->postJson('/api/storefront/v1/receiver/login', ['username' => 'Rahim', 'password' => 'secret-pass-1'], $test->headers)->assertOk()->json('data.token');
+
+    return [$receiver, [...$test->headers, 'Authorization' => 'Bearer '.$token], $order];
+}
+
+it('matches the receiver name the customer typed to the receiver account, ignoring case and spacing', function (): void {
+    [$receiver, $receiverAuth] = receiverLedgerFixture($this, 'rahim  khan.', '44.50');
+    $entry = ReceiverEntry::query()->sole();
+    expect($entry->receiver_id)->toBe($receiver->id)
+        ->and($entry->status)->toBe('pending')
+        ->and($entry->amount_minor)->toBe(4450)
+        ->and($entry->receiver_name)->toBe('rahim  khan.')
+        ->and($entry->payment_method_name)->toBe('Cash App')
+        ->and(Order::query()->sole()->payment_evidence)->toMatchArray(['receiver_name' => 'rahim  khan.', 'amount' => '44.50']);
+    $this->getJson('/api/storefront/v1/receiver/me', $receiverAuth)->assertOk()
+        ->assertJsonPath('data.summary.pending', '44.50')->assertJsonPath('data.summary.balance', '0.00')->assertJsonPath('data.accounts.0.account_name', 'Rahim Khan');
+    $this->getJson('/api/storefront/v1/receiver/entries', $receiverAuth)->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.receipts', 1)->assertJsonPath('data.0.receiver_name', 'rahim  khan.')->assertJsonPath('data.0.order_total', '45.00');
+    $this->get('/api/storefront/v1/receiver/entries/'.$entry->id.'/receipts/0', $receiverAuth)->assertOk();
+});
+
+it('leaves unknown or ambiguous receiver names unassigned until the owner picks a receiver', function (): void {
+    [$receiver, $receiverAuth] = receiverLedgerFixture($this, 'Someone Else');
+    $entry = ReceiverEntry::query()->sole();
+    expect($entry->receiver_id)->toBeNull()->and(app(ReceiverLedgerService::class)->summary($this->store->id)['unassigned_count'])->toBe(1);
+    $this->getJson('/api/storefront/v1/receiver/entries', $receiverAuth)->assertJsonCount(0, 'data');
+    expect(fn () => app(ReceiverLedgerService::class)->decide($entry, 'confirmed', 'user', 1))->toThrow(HttpException::class);
+
+    app(ReceiverLedgerService::class)->assign($entry, $receiver);
+    $this->getJson('/api/storefront/v1/receiver/entries', $receiverAuth)->assertJsonCount(1, 'data');
+
+    $karim = PaymentReceiver::query()->create(['workspace_id' => $this->store->id, 'name' => 'Karim', 'username' => 'karim', 'password' => 'secret-pass-2']);
+    $karim->accounts()->create(['workspace_id' => $this->store->id, 'service' => 'Zelle', 'account_name' => 'RAHIM KHAN']);
+    expect(app(ReceiverLedgerService::class)->matchReceiver($this->store->id, 'Rahim Khan'))->toBeNull()
+        ->and(app(ReceiverLedgerService::class)->matchReceiver($this->other->id, 'Rahim Khan'))->toBeNull();
+    $karim->accounts()->delete();
+    expect(app(ReceiverLedgerService::class)->matchReceiver($this->store->id, 'Rahim Khan')?->id)->toBe($receiver->id);
+});
+
+it('counts a receiver payment only after confirmation and reduces the balance by handovers', function (): void {
+    [$receiver, $receiverAuth] = receiverLedgerFixture($this);
+    $entry = ReceiverEntry::query()->sole();
+    $this->postJson('/api/storefront/v1/receiver/settlements', ['amount' => '10', 'method' => 'Bank'], $receiverAuth)->assertUnprocessable();
+    $this->postJson('/api/storefront/v1/receiver/entries/'.$entry->id.'/decision', ['status' => 'confirmed'], $receiverAuth)->assertOk();
+    $this->postJson('/api/storefront/v1/receiver/entries/'.$entry->id.'/decision', ['status' => 'rejected'], $receiverAuth)->assertUnprocessable();
+    $this->getJson('/api/storefront/v1/receiver/me', $receiverAuth)->assertJsonPath('data.summary.confirmed', '45.00')->assertJsonPath('data.summary.balance', '45.00');
+    $this->post('/api/storefront/v1/receiver/settlements', ['amount' => '30.50', 'method' => 'bKash', 'reference' => 'BK-1', 'proof' => UploadedFile::fake()->image('proof.png')], [...$receiverAuth, 'Accept' => 'application/json'])->assertCreated();
+    $this->postJson('/api/storefront/v1/receiver/settlements', ['amount' => '20', 'method' => 'bKash'], $receiverAuth)->assertUnprocessable();
+    $this->getJson('/api/storefront/v1/receiver/me', $receiverAuth)->assertJsonPath('data.summary.settled', '30.50')->assertJsonPath('data.summary.in_transit', '30.50')->assertJsonPath('data.summary.balance', '14.50');
+    $settlement = ReceiverSettlement::query()->sole();
+    expect($settlement->proof_path)->not->toBeNull();
+    app(ReceiverLedgerService::class)->markReceived($settlement, 1);
+    expect(app(ReceiverLedgerService::class)->summary($this->store->id))->toMatchArray(['confirmed_minor' => 4500, 'settled_minor' => 3050, 'in_transit_minor' => 0, 'balance_minor' => 1450, 'pending_minor' => 0]);
+});
+
+it('keeps receivers isolated from each other and from other stores', function (): void {
+    [, $receiverAuth] = receiverLedgerFixture($this);
+    $entry = ReceiverEntry::query()->sole();
+    PaymentReceiver::query()->create(['workspace_id' => $this->store->id, 'name' => 'Karim', 'username' => 'karim', 'password' => 'secret-pass-2', 'active' => true]);
+    $karim = $this->postJson('/api/storefront/v1/receiver/login', ['username' => 'karim', 'password' => 'secret-pass-2'], $this->headers)->assertOk()->json('data.token');
+    $karimAuth = [...$this->headers, 'Authorization' => 'Bearer '.$karim];
+    $this->getJson('/api/storefront/v1/receiver/entries', $karimAuth)->assertOk()->assertJsonCount(0, 'data');
+    $this->postJson('/api/storefront/v1/receiver/entries/'.$entry->id.'/decision', ['status' => 'confirmed'], $karimAuth)->assertNotFound();
+    $this->get('/api/storefront/v1/receiver/entries/'.$entry->id.'/receipts/0', $karimAuth)->assertNotFound();
+    $this->getJson('/api/storefront/v1/receiver/me', [...$receiverAuth, 'X-Store-Host' => 'two.localhost'])->assertUnauthorized();
+    $this->postJson('/api/storefront/v1/receiver/login', ['username' => 'rahim', 'password' => 'secret-pass-1'], [...$this->headers, 'X-Store-Host' => 'two.localhost'])->assertUnprocessable();
+    $this->getJson('/api/storefront/v1/me', $receiverAuth)->assertUnauthorized();
+    $this->getJson('/api/storefront/v1/receiver/me', $this->auth)->assertUnauthorized();
+});
+
+it('rejects wrong receiver passwords and inactive receivers', function (): void {
+    [$receiver, $receiverAuth] = receiverLedgerFixture($this);
+    $this->postJson('/api/storefront/v1/receiver/login', ['username' => 'rahim', 'password' => 'wrong-password'], $this->headers)->assertUnprocessable();
+    $receiver->update(['active' => false]);
+    $this->getJson('/api/storefront/v1/receiver/me', $receiverAuth)->assertUnauthorized();
+    $this->postJson('/api/storefront/v1/receiver/login', ['username' => 'rahim', 'password' => 'secret-pass-1'], $this->headers)->assertUnprocessable();
+});
+
+it('still accepts receipts from older apps without a receiver name, using the order total', function (): void {
+    Storage::fake('local');
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    $order = $this->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated()->json('data');
+    $this->post('/api/storefront/v1/orders/'.$order['submission_reference'].'/evidence', ['payment_method_id' => 'bank', 'transaction_id' => 'B-1', 'receipts' => [UploadedFile::fake()->image('receipt.png')]], $this->auth)->assertOk();
+    expect(ReceiverEntry::query()->sole())->receiver_id->toBeNull()->receiver_name->toBeNull()->amount_minor->toBe(4500);
+    $this->post('/api/storefront/v1/orders/'.$order['submission_reference'].'/evidence', ['payment_method_id' => 'bank', 'transaction_id' => 'B-1', 'amount' => '4,5', 'receipts' => [UploadedFile::fake()->image('receipt.png')]], [...$this->auth, 'Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('amount');
 });
