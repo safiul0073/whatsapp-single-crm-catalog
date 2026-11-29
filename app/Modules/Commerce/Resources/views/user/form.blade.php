@@ -975,13 +975,15 @@
                     $matrixSizes = $matrixSizeOption?->values->pluck('value')->values()->all() ?? [];
                     $matrixHasGrid = count($matrixColors) > 0 && count($matrixSizes) > 0;
                     $matrixStock = [];
+                    // Live variants first: an archived duplicate (kept for old orders) must not hide the stock being edited.
+                    $matrixVariants = $product->variants->sortBy(fn ($v) => $v->status === 'archived' ? 1 : 0)->values();
                     if ($matrixHasGrid) {
                         foreach ($matrixColors as $ci => $mColor) {
                             foreach ($matrixSizes as $si => $mSize) {
                                 $mColorKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mColor));
                                 $mSizeKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mSize));
                                 $mColorModel = $product->colors->first(fn ($c) => \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->hex_code)) === $mColorKey || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->name)) === $mColorKey);
-                                $existingVariant = $product->variants->first(fn ($v) => (($mColorModel && $v->color_id === $mColorModel->id) || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['color'] ?? ''))) === $mColorKey) && \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['size'] ?? $v->size))) === $mSizeKey);
+                                $existingVariant = $matrixVariants->first(fn ($v) => (($mColorModel && $v->color_id === $mColorModel->id) || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['color'] ?? ''))) === $mColorKey) && \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['size'] ?? $v->size))) === $mSizeKey);
                                 $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}", $existingVariant?->stock_quantity ?? 0);
                             }
                         }

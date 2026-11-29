@@ -109,3 +109,24 @@ it('updates and shows stock when the variant attribute differs from the option v
         ->assertOk()
         ->assertSee('name="stock_matrix[1][0]"', false);
 });
+
+it('shows the live variant stock in the matrix when an archived duplicate exists', function (): void {
+    $product = stockMatrixProduct(['KHAKI/ TOUPI'], ['S']);
+    foreach ([['OLD-KHAKI-S', 'archived', 3], ['NEW-KHAKI-S', 'active', 9]] as [$sku, $status, $stock]) {
+        $product->variants()->create([
+            'workspace_id' => $product->workspace_id, 'sku' => $sku, 'meta_retailer_id' => $sku, 'price' => 20,
+            'stock_quantity' => $stock, 'attributes' => ['color' => 'KHAKI/ TOUPI', 'size' => 'S'], 'size' => 'S', 'status' => $status,
+        ]);
+    }
+
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 5]))
+        ->assertOk()
+        ->assertSee('[[9]]', false);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['KHAKI/ TOUPI'], 'stock_matrix_sizes' => ['S'], 'stock_matrix' => [[12]],
+    ])->assertSessionHasNoErrors();
+
+    expect($product->variants()->where('sku', 'NEW-KHAKI-S')->value('stock_quantity'))->toBe(12);
+});
