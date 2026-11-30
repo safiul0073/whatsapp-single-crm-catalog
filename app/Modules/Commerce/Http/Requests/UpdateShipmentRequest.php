@@ -20,7 +20,7 @@ class UpdateShipmentRequest extends FormRequest
             'carrier' => ['nullable', 'string', 'max:150'],
             'tracking_number' => ['required', 'string', 'max:150'],
             'tracking_url' => ['nullable', 'url:https', 'max:2048'],
-            'proof_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'proof_image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'remove_proof_image' => ['nullable', 'boolean'],
         ];
     }
@@ -31,8 +31,8 @@ class UpdateShipmentRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'proof_image.image' => __('The courier image must be a JPG, PNG or WebP image.'),
-            'proof_image.max' => __('The courier image may not be larger than 5 MB.'),
+            'proof_image.mimes' => __('The courier file must be a JPG, PNG or WebP image, or a PDF.'),
+            'proof_image.max' => __('The courier file may not be larger than 5 MB.'),
         ];
     }
 }

@@ -1257,3 +1257,57 @@ it('shows a WhatsApp inbox chat button for each order with a contact', function 
         ->assertOk()
         ->assertDontSee(route('user.inbox.contacts.conversation', $order->contact_id), false);
 });
+
+it('refreshes the storefront when an order holds, consumes or releases stock', function () {
+    $c = unifiedContext();
+    $workspaceId = $c['workspace']->id;
+    $forWorkspace = fn (RevalidateStorefront $job): bool => $job->workspace === $workspaceId && $job->tags === ['all'];
+
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    Queue::assertPushed(RevalidateStorefront::class, $forWorkspace);
+
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    $this->travel(25)->hours();
+    app(OrderInventoryService::class)->expire();
+    Queue::assertPushed(RevalidateStorefront::class, $forWorkspace);
+    expect($order->reservations()->where('state', 'reserved')->exists())->toBeFalse();
+});
+
+it('refreshes the storefront when a paid order takes stock off the shelf', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    app(OrderWorkflowService::class)->transition($order->fresh(), 'paid');
+
+    expect($c['variants'][0]->fresh()->stock_quantity)->toBe(94);
+    Queue::assertPushed(RevalidateStorefront::class, fn (RevalidateStorefront $job): bool => $job->workspace === $c['workspace']->id);
+});
+
+it('shows reserved pieces in the stock matrix and marks fully reserved variants', function () {
+    $c = unifiedContext();
+    $product = $c['product'];
+    foreach ([['Color', 'color', ['Red']], ['Size', 'size', ['S', 'M', 'L']]] as $position => [$name, $code, $values]) {
+        $option = $product->options()->create(['workspace_id' => $product->workspace_id, 'name' => $name, 'code' => $code, 'position' => $position]);
+        foreach ($values as $valuePosition => $value) {
+            $option->values()->create(['workspace_id' => $product->workspace_id, 'value' => $value, 'position' => $valuePosition]);
+        }
+    }
+    foreach ($c['variants'] as $variant) {
+        $variant->update(['attributes' => ['color' => 'Red', 'size' => $variant->size]]);
+    }
+    $c['variants'][2]->update(['stock_quantity' => 3]);
+    app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $this->actingAs($c['user']);
+
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 5]))
+        ->assertSuccessful()
+        ->assertSeeText('9 reserved')
+        ->assertSeeText('3 reserved')
+        ->assertSeeText('Some pieces are reserved by unpaid orders.');
+
+    $this->get(route('user.commerce.inventory.index'))
+        ->assertSuccessful()
+        ->assertSeeText('Fully reserved');
+});

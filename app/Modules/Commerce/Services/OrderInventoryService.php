@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderReservation;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -15,6 +16,7 @@ class OrderInventoryService
 {
     public function reserve(Order $order): void
     {
+        $changed = false;
         foreach ($order->items->groupBy('variant_id')->sortKeys() as $variantId => $items) {
             $variant = ProductVariant::query()->where('workspace_id', $order->workspace_id)->lockForUpdate()->find($variantId);
             if (! $variant || $variant->status !== 'active') {
@@ -35,6 +37,10 @@ class OrderInventoryService
                 'operation_key' => "order:{$order->id}:reserve:{$variantId}",
             ]);
             $this->recordReservation($order, $reservation, 'reserved');
+            $changed = true;
+        }
+        if ($changed) {
+            $this->refreshStorefront($order);
         }
     }
 
@@ -58,6 +64,7 @@ class OrderInventoryService
 
     public function release(Order $order): void
     {
+        $changed = false;
         foreach ($order->reservations()->orderBy('variant_id')->get() as $reservation) {
             ProductVariant::query()->lockForUpdate()->findOrFail($reservation->variant_id);
             if ($reservation->state === 'consumed' && ! $order->shipped_at) {
@@ -71,8 +78,12 @@ class OrderInventoryService
             }
             $this->recordReservation($order, $reservation, 'released');
             $reservation->update(['state' => 'released']);
+            $changed = true;
         }
         $order->inventory_restored_at = now();
+        if ($changed) {
+            $this->refreshStorefront($order);
+        }
     }
 
     /**
@@ -81,9 +92,14 @@ class OrderInventoryService
     public function releaseRemoved(Order $order): void
     {
         $variantIds = $order->items->pluck('variant_id')->unique()->all();
+        $changed = false;
         foreach ($order->reservations()->where('state', 'reserved')->whereNotIn('variant_id', $variantIds)->orderBy('variant_id')->get() as $reservation) {
             $this->recordReservation($order, $reservation, 'released');
             $reservation->update(['state' => 'released']);
+            $changed = true;
+        }
+        if ($changed) {
+            $this->refreshStorefront($order);
         }
     }
 
@@ -127,6 +143,18 @@ class OrderInventoryService
                 $existing->update(['state' => 'released']);
             }
         }
+        if ($variantIds->isNotEmpty()) {
+            $this->refreshStorefront($order);
+        }
+    }
+
+    /**
+     * Stock or held quantities changed through query-level updates that fire no `saved`
+     * event, so the storefront's cached product availability must be refreshed here.
+     */
+    private function refreshStorefront(Order $order): void
+    {
+        RevalidateStorefront::dispatch($order->workspace_id, ['all'])->afterCommit();
     }
 
     private function recordReservation(Order $order, OrderReservation $reservation, string $action): void
@@ -197,6 +225,9 @@ class OrderInventoryService
                     $reservation->update(['state' => 'expired']);
                 }
                 $expired = $reservations->count();
+                if ($expired) {
+                    $this->refreshStorefront($order);
+                }
                 if ($order->trashed()) {
                     return;
                 }

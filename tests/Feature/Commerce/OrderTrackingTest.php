@@ -180,7 +180,7 @@ it('validates courier image uploads on the owner shipment form', function () {
     $user->givePermissionTo('commerce.orders.update');
 
     $this->actingAs($user)->from(route('user.commerce.orders.show', $order))
-        ->put(route('user.commerce.orders.shipment', $order), ['tracking_number' => 'TRACK-100', 'proof_image' => UploadedFile::fake()->create('notes.pdf', 10, 'application/pdf')])
+        ->put(route('user.commerce.orders.shipment', $order), ['tracking_number' => 'TRACK-100', 'proof_image' => UploadedFile::fake()->create('notes.txt', 10, 'text/plain')])
         ->assertSessionHasErrors('proof_image');
 
     $this->actingAs($user)->from(route('user.commerce.orders.show', $order))
@@ -189,4 +189,29 @@ it('validates courier image uploads on the owner shipment form', function () {
 
     expect($order->fresh()->shipment->carrier)->toBe('Pathao');
     Storage::disk('public')->assertExists($order->fresh()->shipment->proof_image);
+});
+
+it('accepts a PDF courier receipt and flags it for the storefront', function () {
+    Storage::fake('public');
+    $order = marketingTrackingOrder();
+    $user = User::query()->latest('id')->firstOrFail();
+    Permission::findOrCreate('commerce.orders.update', 'web');
+    $user->givePermissionTo('commerce.orders.update');
+
+    $this->actingAs($user)->from(route('user.commerce.orders.show', $order))
+        ->put(route('user.commerce.orders.shipment', $order), ['tracking_number' => 'TRACK-100', 'proof_image' => UploadedFile::fake()->create('receipt.pdf', 120, 'application/pdf')])
+        ->assertSessionHasNoErrors()->assertRedirect();
+
+    $shipment = $order->fresh()->shipment;
+    Storage::disk('public')->assertExists($shipment->proof_image);
+    expect($shipment->proofIsPdf())->toBeTrue()
+        ->and($order->fresh()->courierDetails())->toMatchArray(['proof_is_pdf' => true])
+        ->and($order->fresh()->courierDetails()['proof_image_url'])->toEndWith('.pdf');
+});
+
+it('marks image courier proofs as not PDF', function () {
+    $order = marketingTrackingOrder();
+    $order->shipment()->create(['carrier' => 'DHL', 'tracking_number' => 'TRACK-100', 'proof_image' => 'commerce/shipments/1/receipt.jpg', 'shipped_at' => now()]);
+
+    expect($order->fresh()->courierDetails()['proof_is_pdf'])->toBeFalse();
 });
