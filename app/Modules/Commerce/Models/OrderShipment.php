@@ -20,4 +20,9 @@ class OrderShipment extends Model
     {
         return $this->proof_image ? Storage::disk('public')->url($this->proof_image) : null;
     }
+
+    public function proofIsPdf(): bool
+    {
+        return $this->proof_image !== null && strtolower(pathinfo($this->proof_image, PATHINFO_EXTENSION)) === 'pdf';
+    }
 }

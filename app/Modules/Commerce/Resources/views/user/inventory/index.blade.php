@@ -1,6 +1,6 @@
 @php
     $statusLabels = ['out' => __('Out of stock'), 'low' => __('Low stock'), 'in' => __('In stock')];
-    $rowLabels = $statusLabels + ['saved' => __('Stock updated'), 'saveError' => __('Could not update stock')];
+    $rowLabels = $statusLabels + ['reserved' => __('Fully reserved'), 'saved' => __('Stock updated'), 'saveError' => __('Could not update stock')];
     $canManage = auth()->user()->can('commerce.products.manage');
     $tabs = [
         'all' => ['label' => __('All'), 'key' => 'total'],
@@ -122,6 +122,7 @@
                                     $colorName = $variant->attributes['color'] ?? $variant->color?->name;
                                     $sizeName = $variant->size ?? ($variant->attributes['size'] ?? null);
                                     $stockStatus = $stock <= 0 ? 'out' : ($stock <= $threshold ? 'low' : 'in');
+                                    $fullyReserved = $stockStatus !== 'out' && $held > 0 && $variant->availableQuantity($held) <= 0;
                                     $title = trim($variant->product->name.' '.collect([$colorName, $sizeName])->filter()->implode(' / '));
                                 @endphp
                                 <tr
@@ -200,8 +201,8 @@
                                     </td>
                                     <td class="px-4 py-3">
                                         <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium"
-                                              :class="{ 'bg-error/10 text-error': status === 'out', 'bg-warning/10 text-warning': status === 'low', 'bg-success/10 text-success': status === 'in' }">
-                                            <span class="h-1.5 w-1.5 rounded-full bg-current"></span><span x-text="badgeLabel()">{{ $statusLabels[$stockStatus] }}</span>
+                                              :class="{ 'bg-error/10 text-error': status === 'out', 'bg-warning/10 text-warning': status === 'low' || fullyReserved(), 'bg-success/10 text-success': status === 'in' && ! fullyReserved() }">
+                                            <span class="h-1.5 w-1.5 rounded-full bg-current"></span><span x-text="badgeLabel()">{{ $fullyReserved ? $rowLabels['reserved'] : $statusLabels[$stockStatus] }}</span>
                                         </span>
                                     </td>
                                     <td class="px-4 py-3 text-right font-semibold text-title" x-text="available">{{ $variant->availableQuantity($held) }}</td>

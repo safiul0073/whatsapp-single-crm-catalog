@@ -107,7 +107,7 @@ class Order extends Model
     /**
      * Customer-facing progress steps. The shipped step carries courier details when available.
      *
-     * @return list<array{key: string, label: string, date: ?string, state: string, shipment?: array{carrier: ?string, tracking_number: ?string, tracking_url: ?string, proof_image_url: ?string}}>
+     * @return list<array{key: string, label: string, date: ?string, state: string, shipment?: array{carrier: ?string, tracking_number: ?string, tracking_url: ?string, proof_image_url: ?string, proof_is_pdf?: bool}}>
      */
     public function trackingTimeline(): array
     {
@@ -158,7 +158,7 @@ class Order extends Model
     }
 
     /**
-     * @return array{carrier: ?string, tracking_number: ?string, tracking_url: ?string, proof_image_url: ?string}|null
+     * @return array{carrier: ?string, tracking_number: ?string, tracking_url: ?string, proof_image_url: ?string, proof_is_pdf?: bool}|null
      */
     public function courierDetails(): ?array
     {
@@ -170,7 +170,15 @@ class Order extends Model
             'proof_image_url' => $shipment?->proofImageUrl(),
         ];
 
-        return array_filter($details) === [] ? null : $details;
+        if (array_filter($details) === []) {
+            return null;
+        }
+
+        if ($details['proof_image_url'] !== null) {
+            $details['proof_is_pdf'] = $shipment->proofIsPdf();
+        }
+
+        return $details;
     }
 
     public function groups(): HasMany

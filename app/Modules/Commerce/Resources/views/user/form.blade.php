@@ -975,6 +975,8 @@
                     $matrixSizes = $matrixSizeOption?->values->pluck('value')->values()->all() ?? [];
                     $matrixHasGrid = count($matrixColors) > 0 && count($matrixSizes) > 0;
                     $matrixStock = [];
+                    $matrixReserved = [];
+                    $matrixHeld = $product->variants->isNotEmpty() ? \App\Modules\Commerce\Models\ProductVariant::reservedQuantities($product->variants->pluck('id')) : [];
                     // Live variants first: an archived duplicate (kept for old orders) must not hide the stock being edited.
                     $matrixVariants = $product->variants->sortBy(fn ($v) => $v->status === 'archived' ? 1 : 0)->values();
                     if ($matrixHasGrid) {
@@ -985,6 +987,7 @@
                                 $mColorModel = $product->colors->first(fn ($c) => \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->hex_code)) === $mColorKey || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $c->name)) === $mColorKey);
                                 $existingVariant = $matrixVariants->first(fn ($v) => (($mColorModel && $v->color_id === $mColorModel->id) || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['color'] ?? ''))) === $mColorKey) && \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['size'] ?? $v->size))) === $mSizeKey);
                                 $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}", $existingVariant?->stock_quantity ?? 0);
+                                $matrixReserved[$ci][$si] = $existingVariant ? ($matrixHeld[$existingVariant->id] ?? 0) : 0;
                             }
                         }
                     }
@@ -1032,6 +1035,9 @@
                         <div class="mt-8 border-t border-neutral-200 pt-5">
                             <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-800">{{ __('Inventory by Color & Size') }}</h3>
                             <p class="text-[11px] text-neutral-500 mb-3">{{ __('Enter the piece count for each color and size. Totals update automatically.') }}</p>
+                            @if (collect($matrixReserved)->flatten()->sum() > 0)
+                                <p class="text-[11px] text-amber-700 mb-3">{{ __('Some pieces are reserved by unpaid orders. The storefront only sells on-hand stock minus reserved pieces, so a color can show as sold out while it still has stock here.') }}</p>
+                            @endif
 
                             <div class="overflow-x-auto rounded-md border border-neutral-200">
                                 <table class="w-full text-sm">
@@ -1060,6 +1066,9 @@
                                                 @foreach($matrixSizes as $si => $mSize)
                                                     <td class="px-1.5 py-1.5">
                                                         <input type="number" min="0" class="form-input h-9 w-full min-w-16 text-center text-sm font-bold" name="stock_matrix[{{ $ci }}][{{ $si }}]" x-model.number="stockGrid[{{ $ci }}][{{ $si }}]" placeholder="0">
+                                                        @if ($matrixReserved[$ci][$si] > 0)
+                                                            <p class="mt-0.5 text-center text-[10px] font-semibold text-amber-700" title="{{ __('Held by unpaid orders; shoppers cannot buy these pieces until the orders are paid, cancelled or expire.') }}">{{ __(':count reserved', ['count' => $matrixReserved[$ci][$si]]) }}</p>
+                                                        @endif
                                                     </td>
                                                 @endforeach
                                                 <td class="px-3 py-2 text-right font-black text-neutral-900" x-text="rowTotal({{ $ci }})"></td>

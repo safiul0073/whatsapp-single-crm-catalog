@@ -42,9 +42,13 @@ Alpine.data('inventoryRow', (row) => ({
     saving: false,
     restockOpen: false,
     restock: { quantity: '', reason: 'restock', note: '' },
+    fullyReserved() {
+        'use strict';
+        return this.status !== 'out' && this.reserved > 0 && this.available <= 0;
+    },
     badgeLabel() {
         'use strict';
-        return row.labels[this.status];
+        return this.fullyReserved() ? row.labels.reserved : row.labels[this.status];
     },
     async save(mode, quantity, reason, note) {
         'use strict';

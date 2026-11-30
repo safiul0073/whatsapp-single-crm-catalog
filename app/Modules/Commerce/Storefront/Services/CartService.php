@@ -31,7 +31,11 @@ class CartService
             $q->lockForUpdate();
         }
         $cart = $q->firstOrFail();
-        abort_if($cart->customer_id && $cart->customer_id !== $r->attributes->get('store_customer')?->id, 404);
+        $customer = $r->attributes->get('store_customer');
+        abort_if($cart->customer_id && $cart->customer_id !== $customer?->id, 404);
+        if ($cart->customer_id === null && $customer) {
+            $cart->update(['customer_id' => $customer->id]);
+        }
 
         return $cart;
     }

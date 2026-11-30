@@ -28,6 +28,7 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
 use App\Modules\Commerce\Storefront\Jobs\VerifyStoreDomainJob;
+use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CashinRequest;
 use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\Customer;
@@ -328,6 +329,19 @@ function storefrontCheckoutFixture($test): array
 
     return [$headers, ['address_id' => $address->id, 'shipping_method_id' => $method->id, 'payment_method_id' => 'bank']];
 }
+
+it('claims a guest cart for the signed-in customer so checkout is not blocked', function (): void {
+    [, $data] = storefrontCheckoutFixture($this);
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->assertCreated()->json('data.cart_token');
+    $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $this->variant->id, 'quantity' => 2], [...$this->headers, 'X-Cart-Token' => $token])->assertOk();
+    $cart = Cart::query()->where('token_hash', hash('sha256', $token))->firstOrFail();
+    expect($cart->customer_id)->toBeNull();
+
+    $this->postJson('/api/storefront/v1/checkout/preview', $data, [...$this->auth, 'X-Cart-Token' => $token])->assertOk()->assertJsonPath('data.total', '45.00');
+
+    expect($cart->fresh()->customer_id)->toBe($this->customer->id);
+    $this->getJson('/api/storefront/v1/cart', [...$this->headers, 'X-Cart-Token' => $token])->assertNotFound();
+});
 
 it('creates one order on retries and rejects changed idempotency payloads', function (): void {
     [$headers,$data] = storefrontCheckoutFixture($this);
