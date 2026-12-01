@@ -28,7 +28,16 @@ class FacebookCustomerAuthService
 
     public function authorizeUrl(int $workspace, string $state, string $redirect): string
     {
-        return $this->provider($workspace, $redirect)->with(['state' => $state])->redirect()->getTargetUrl();
+        $provider = $this->provider($workspace, $redirect);
+        $configId = $this->credentials($workspace)['config_id'] ?? null;
+        $parameters = ['state' => $state];
+        if ($configId) {
+            // Facebook Login for Business apps take their permissions from a login configuration instead of scopes.
+            $provider->setScopes([]);
+            $parameters['config_id'] = $configId;
+        }
+
+        return $provider->with($parameters)->redirect()->getTargetUrl();
     }
 
     /**
@@ -95,13 +104,13 @@ class FacebookCustomerAuthService
         abort_unless($credentials !== null, 403, 'Facebook login is disabled.');
 
         /** @var FacebookProvider $provider */
-        $provider = Socialite::buildProvider(FacebookProvider::class, [...$credentials, 'redirect' => $redirect]);
+        $provider = Socialite::buildProvider(FacebookProvider::class, ['client_id' => $credentials['client_id'], 'client_secret' => $credentials['client_secret'], 'redirect' => $redirect]);
 
         return $provider->stateless();
     }
 
     /**
-     * @return array{client_id: string, client_secret: string}|null
+     * @return array{client_id: string, client_secret: string, config_id: string|null}|null
      */
     private function credentials(int $workspace): ?array
     {
@@ -115,6 +124,6 @@ class FacebookCustomerAuthService
             return null;
         }
 
-        return ['client_id' => (string) $config['facebook_app_id'], 'client_secret' => $secret];
+        return ['client_id' => (string) $config['facebook_app_id'], 'client_secret' => $secret, 'config_id' => filled($config['facebook_config_id'] ?? null) ? (string) $config['facebook_config_id'] : null];
     }
 }

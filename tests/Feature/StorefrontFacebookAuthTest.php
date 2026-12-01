@@ -68,6 +68,15 @@ test('redirect returns the store app authorize url and rejects foreign redirect 
     $this->withHeaders(['X-Store-Host' => 'one.localhost'])->postJson('/api/v1/mobile/storefront/auth/facebook/redirect', ['state' => str_repeat('a', 64), 'redirect_uri' => 'https://evil.test/api/auth/facebook/callback'])->assertStatus(422);
 });
 
+test('redirect uses the login configuration for facebook login for business apps', function (): void {
+    $setting = StorefrontSetting::query()->where('workspace_id', $this->store->id)->firstOrFail();
+    $setting->update(['config' => [...$setting->config, 'facebook_config_id' => '987654321']]);
+
+    $url = $this->withHeaders(['X-Store-Host' => 'one.localhost'])->postJson('/api/v1/mobile/storefront/auth/facebook/redirect', ['state' => str_repeat('a', 64), 'redirect_uri' => $this->redirect])->assertOk()->json('data.url');
+
+    expect($url)->toContain('config_id=987654321')->not->toContain('scope=email');
+});
+
 test('a new facebook user gets a phone-less customer and a working session', function (): void {
     fakeFacebookUser('fb-1');
 
