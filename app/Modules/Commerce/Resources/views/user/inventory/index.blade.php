@@ -1,6 +1,4 @@
 @php
-    $statusLabels = ['out' => __('Out of stock'), 'low' => __('Low stock'), 'in' => __('In stock')];
-    $rowLabels = $statusLabels + ['reserved' => __('Fully reserved'), 'saved' => __('Stock updated'), 'saveError' => __('Could not update stock')];
     $canManage = auth()->user()->can('commerce.products.manage');
     $tabs = [
         'all' => ['label' => __('All'), 'key' => 'total'],
@@ -12,7 +10,7 @@
 <x-layouts.user :title="__('Inventory')">
     <div
         class="space-y-6"
-        x-data="commerceInventory(@js(['summary' => $summary, 'labels' => ['historyError' => __('Could not load the stock history.')]]))"
+        x-data="commerceInventory(@js(['summary' => $summary, 'threshold' => $threshold, 'labels' => ['discardTitle' => __('Discard unsaved changes?'), 'discard' => __('You changed stock for some sizes but did not save. Closing now will throw those changes away.'), 'discardButton' => __('Discard changes'), 'keepEditing' => __('Keep editing'), 'cancel' => __('Cancel'), 'removeColorTitle' => __('Remove :color?'), 'removeColorButton' => __('Remove'), 'removeColorConfirm' => __('Its :variants sizes (:units units in stock) will no longer be sold. Sizes with past orders are archived to keep order history.'), 'removeColorDirty' => __('Your unsaved stock changes will be lost.'), 'removeColorError' => __('Could not remove this color'), 'historyError' => __('Could not load the stock history.'), 'productError' => __('Could not load this product.'), 'saved' => __('Stock updated'), 'saveError' => __('Could not update stock')]]))"
         @inventory-updated.window="onUpdated($event)"
     >
         <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -74,9 +72,9 @@
                         <input type="hidden" name="status" value="{{ $filters['status'] }}">
                     @endif
                     <label class="sr-only" for="inventory-search">{{ __('Search products or SKU') }}</label>
-                    <div class="relative w-full sm:w-64"><i class="ph ph-magnifying-glass pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-neutral-400"></i><input id="inventory-search" type="search" name="q" value="{{ $filters['q'] }}" class="form-input input-search h-9 py-0" placeholder="{{ __('Search product or SKU') }}"></div>
+                    <div class="relative w-full sm:w-64"><i class="ph ph-magnifying-glass pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-neutral-400"></i><input id="inventory-search" type="search" name="q" value="{{ $filters['q'] }}" class="form-input input-search !h-9 !py-0" placeholder="{{ __('Search product or SKU') }}"></div>
                     <label class="sr-only" for="inventory-category">{{ __('Category') }}</label>
-                    <div class="col-span-2 row-start-2 w-full sm:w-52"><select id="inventory-category" name="category_id" class="form-input h-9 py-0" @change="$el.form.submit()">
+                    <div class="col-span-2 row-start-2 w-full sm:w-52"><select id="inventory-category" name="category_id" class="form-input !h-9 !py-0" @change="$el.form.submit()">
                         <option value="">{{ __('All categories') }}</option>
                         @foreach ($categories as $category)
                             <option value="{{ $category->id }}" @selected($filters['category_id'] === $category->id)>{{ $category->name }}</option>
@@ -95,129 +93,174 @@
                 <span class="w-full sm:ml-auto sm:w-auto">{{ __('Reserved = held for unpaid orders. Available = what shoppers can still buy.') }}</span>
             </p>
 
-            @if ($variants->isEmpty())
+            @if ($products->isEmpty())
                 <div class="px-5 py-14 text-center">
                     <span class="mx-auto grid h-14 w-14 place-items-center rounded-full bg-section text-2xl text-neutral-300"><i class="ph ph-package"></i></span>
-                    <p class="mt-3 font-semibold text-title">{{ __('No variants match these filters') }}</p>
+                    <p class="mt-3 font-semibold text-title">{{ __('No products match these filters') }}</p>
                     <p class="mt-1 text-sm text-body">{{ __('Try another tab or clear the search.') }}</p>
                 </div>
             @else
-                <div class="overflow-x-auto">
-                    <table class="w-full min-w-[900px] text-left text-sm">
-                        <thead>
-                            <tr class="border-b border-border-soft bg-section">
-                                <th class="w-[42%] px-5 py-3 text-xs font-semibold uppercase tracking-wide text-body">{{ __('Product') }}</th>
-                                <th class="w-72 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-body">{{ __('On hand') }}</th>
-                                <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-body">{{ __('Status') }}</th>
-                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-body">{{ __('Available') }}</th>
-                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-body">{{ __('Reserved') }}</th>
-                                <th class="w-24 px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-body">{{ __('History') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-border-soft">
-                            @foreach ($variants as $variant)
-                                @php
-                                    $stock = (int) $variant->stock_quantity;
-                                    $held = $reserved[$variant->id] ?? 0;
-                                    $colorName = $variant->attributes['color'] ?? $variant->color?->name;
-                                    $sizeName = $variant->size ?? ($variant->attributes['size'] ?? null);
-                                    $stockStatus = $stock <= 0 ? 'out' : ($stock <= $threshold ? 'low' : 'in');
-                                    $fullyReserved = $stockStatus !== 'out' && $held > 0 && $variant->availableQuantity($held) <= 0;
-                                    $title = trim($variant->product->name.' '.collect([$colorName, $sizeName])->filter()->implode(' / '));
-                                @endphp
-                                <tr
-                                    class="border-l-4 transition hover:bg-section/70"
-                                    :class="{ 'border-l-error': status === 'out', 'border-l-warning': status === 'low', 'border-l-transparent': status === 'in' }"
-                                    x-data="inventoryRow(@js(['url' => route('user.commerce.inventory.adjust', $variant), 'stock' => $stock, 'reserved' => $held, 'available' => $variant->availableQuantity($held), 'status' => $stockStatus, 'labels' => $rowLabels]))"
-                                    data-inventory-row="{{ $variant->id }}"
-                                >
-                                    <td class="px-5 py-3">
-                                        <div class="flex min-w-0 items-center gap-3">
-                                            @if ($variant->product->primaryMedia)
-                                                <img src="{{ $variant->product->primaryMedia->url }}" alt="{{ $variant->product->name }}" class="h-11 w-11 shrink-0 rounded-md border border-border bg-neutral-0 object-cover" loading="lazy">
-                                            @else
-                                                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-section text-lg text-neutral-300"><i class="ph ph-t-shirt"></i></span>
-                                            @endif
-                                            <div class="min-w-0">
-                                                @if ($canManage)
-                                                    <a href="{{ route('user.commerce.products.edit', ['product' => $variant->product, 'step' => 5]) }}" class="block max-w-md truncate font-semibold text-title hover:text-primary" title="{{ $variant->product->name }}">{{ $variant->product->name }}</a>
-                                                @else
-                                                    <span class="block max-w-md truncate font-semibold text-title" title="{{ $variant->product->name }}">{{ $variant->product->name }}</span>
-                                                @endif
-                                                <span class="mt-0.5 flex flex-wrap gap-1">
-                                                    @if ($colorName)
-                                                        <span class="inline-flex rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-title">{{ $colorName }}</span>
-                                                    @endif
-                                                    @if ($sizeName)
-                                                        <span class="inline-flex rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-title">{{ $sizeName }}</span>
-                                                    @endif
-                                                    @if ($variant->status !== 'active')
-                                                        <span class="inline-flex rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-body">{{ str($variant->status)->replace('_', ' ')->title() }}</span>
-                                                    @endif
-                                                </span>
-                                                <span class="mt-0.5 block max-w-md truncate font-mono text-xs text-body" title="{{ $variant->sku }}">{{ $variant->sku }}</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        @if ($canManage)
-                                            <div class="relative flex items-center gap-2"><div class="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md border border-border bg-neutral-0">
-                                                <button type="button" class="grid w-8 shrink-0 place-items-center border-r border-border text-title transition hover:bg-section hover:text-primary disabled:opacity-40" @click="step(-1)" :disabled="saving || stock <= 0" aria-label="{{ __('Remove one unit of :item', ['item' => $title]) }}"><i class="ph ph-minus"></i></button>
-                                                <label class="sr-only" for="stock-{{ $variant->id }}">{{ __('Stock for :item', ['item' => $title]) }}</label>
-                                                <div class="w-16 shrink-0"><input id="stock-{{ $variant->id }}" type="number" min="0" max="100000" inputmode="numeric" class="h-full w-full border-0 bg-transparent px-1 text-center text-sm font-semibold text-title focus:ring-2 focus:ring-primary/20 focus:outline-none" x-model="draft" :disabled="saving" @keydown.enter.prevent="$el.blur()" @blur="commitDraft()" @keydown.escape="draft = stock; $el.blur()"></div>
-                                                <button type="button" class="grid w-8 shrink-0 place-items-center border-l border-border text-title transition hover:bg-section hover:text-primary disabled:opacity-40" @click="step(1)" :disabled="saving" aria-label="{{ __('Add one unit of :item', ['item' => $title]) }}"><i class="ph ph-plus"></i></button></div>
-                                                <button type="button" class="btn btn-sm btn-outline" @click="restockOpen = ! restockOpen" :aria-expanded="restockOpen"><i class="ph ph-arrows-down-up"></i> {{ __('Adjust') }}</button>
-                                                <i class="ph ph-spinner animate-spin text-primary" x-show="saving" x-cloak></i>
-
-                                                <form class="absolute right-0 top-10 z-20 w-72 space-y-3 rounded-md border border-border bg-neutral-0 p-4 shadow-lg" x-show="restockOpen" x-cloak x-transition @click.outside="restockOpen = false" @keydown.escape.window="restockOpen = false" @submit.prevent="submitRestock()">
-                                                    <p class="text-sm font-semibold text-title">{{ __('Adjust :item', ['item' => $title]) }}</p>
-                                                    <div>
-                                                        <label class="form-label" for="adjust-reason-{{ $variant->id }}">{{ __('Reason') }}</label>
-                                                        <select id="adjust-reason-{{ $variant->id }}" class="form-input h-9" x-model="restock.reason">
-                                                            <option value="restock">{{ __('Restock (add units)') }}</option>
-                                                            <option value="returned">{{ __('Customer return (add units)') }}</option>
-                                                            <option value="damaged">{{ __('Damaged or lost (remove units)') }}</option>
-                                                            <option value="correction">{{ __('Count correction (+ or −)') }}</option>
-                                                            <option value="other">{{ __('Other (+ or −)') }}</option>
-                                                        </select>
-                                                    </div>
-                                                    <div>
-                                                        <label class="form-label" for="adjust-qty-{{ $variant->id }}">{{ __('Units') }}</label>
-                                                        <input id="adjust-qty-{{ $variant->id }}" type="number" min="-100000" max="100000" class="form-input h-9" x-model="restock.quantity" placeholder="{{ __('e.g. 20') }}" required>
-                                                    </div>
-                                                    <div>
-                                                        <label class="form-label" for="adjust-note-{{ $variant->id }}">{{ __('Note (optional)') }}</label>
-                                                        <input id="adjust-note-{{ $variant->id }}" type="text" maxlength="255" class="form-input h-9" x-model="restock.note" placeholder="{{ __('Supplier, invoice no…') }}">
-                                                    </div>
-                                                    <div class="flex justify-end gap-2">
-                                                        <button type="button" class="btn btn-sm btn-outline" @click="restockOpen = false">{{ __('Cancel') }}</button>
-                                                        <button type="submit" class="btn btn-sm btn-primary" :disabled="saving">{{ __('Save') }}</button>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        @else
-                                            <span class="font-semibold text-title">{{ number_format($stock) }}</span>
-                                        @endif
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium"
-                                              :class="{ 'bg-error/10 text-error': status === 'out', 'bg-warning/10 text-warning': status === 'low' || fullyReserved(), 'bg-success/10 text-success': status === 'in' && ! fullyReserved() }">
-                                            <span class="h-1.5 w-1.5 rounded-full bg-current"></span><span x-text="badgeLabel()">{{ $fullyReserved ? $rowLabels['reserved'] : $statusLabels[$stockStatus] }}</span>
-                                        </span>
-                                    </td>
-                                    <td class="px-4 py-3 text-right font-semibold text-title" x-text="available">{{ $variant->availableQuantity($held) }}</td>
-                                    <td class="px-4 py-3 text-right text-body" x-text="reserved">{{ $held }}</td>
-                                    <td class="px-5 py-3 text-right">
-                                        <button type="button" class="btn-icon h-8 w-8" @click="openHistory(@js(route('user.commerce.inventory.history', $variant)), @js($title), @js($variant->sku))" aria-label="{{ __('Stock history for :item', ['item' => $title]) }}"><i class="ph ph-clock-counter-clockwise"></i></button>
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+                <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:gap-4 sm:p-5 lg:grid-cols-4 2xl:grid-cols-6">
+                    @foreach ($products as $product)
+                        @php
+                            $units = (int) $product->variants->sum('stock_quantity');
+                            $outCount = $product->variants->where('stock_quantity', '<=', 0)->count();
+                            $lowCount = $product->variants->filter(fn ($v) => $v->stock_quantity > 0 && $v->stock_quantity <= $threshold)->count();
+                        @endphp
+                        <button type="button"
+                                @class(['app-card group flex flex-col overflow-hidden text-left transition hover:border-primary hover:shadow-md', 'border-error/50' => $outCount > 0])
+                                @click="openProduct(@js(route('user.commerce.inventory.product', $product)))"
+                                data-inventory-product="{{ $product->id }}">
+                            <span class="relative block aspect-square w-full bg-section">
+                                @if ($product->primaryMedia)
+                                    <img src="{{ $product->primaryMedia->url }}" alt="{{ $product->name }}" class="h-full w-full object-cover" loading="lazy">
+                                @else
+                                    <span class="grid h-full w-full place-items-center text-4xl text-neutral-300"><i class="ph ph-t-shirt"></i></span>
+                                @endif
+                                <span class="absolute top-2 left-2 flex flex-wrap gap-1">
+                                    @if ($outCount > 0)
+                                        <span class="rounded-md bg-error px-1.5 py-0.5 text-[11px] font-semibold text-neutral-0">{{ trans_choice(':count out|:count out', $outCount) }}</span>
+                                    @endif
+                                    @if ($lowCount > 0)
+                                        <span class="rounded-md bg-warning px-1.5 py-0.5 text-[11px] font-semibold text-neutral-0">{{ trans_choice(':count low|:count low', $lowCount) }}</span>
+                                    @endif
+                                </span>
+                            </span>
+                            <span class="block p-3">
+                                <span class="block truncate text-sm font-semibold text-title group-hover:text-primary" title="{{ $product->name }}">{{ $product->name }}</span>
+                                <span class="mt-1 flex items-center justify-between text-xs text-body">
+                                    <span>{{ trans_choice(':count variant|:count variants', $product->variants->count()) }}</span>
+                                    <span class="font-semibold text-title">{{ __(':count in stock', ['count' => number_format($units)]) }}</span>
+                                </span>
+                            </span>
+                        </button>
+                    @endforeach
                 </div>
-                <x-tables.pagination :paginator="$variants" />
+                <x-tables.pagination :paginator="$products" />
             @endif
         </section>
+
+        <x-ui.drawer id="inventory-product-drawer" size="lg" :title="__('Inventory by Color & Size')">
+            <div class="space-y-4 sm:pr-3">
+                <div class="flex items-start justify-between gap-3">
+                    <p class="text-base font-semibold text-title" x-text="product.name"></p>
+                    <a x-show="product.edit_url" :href="product.edit_url" class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"><i class="ph ph-pencil-simple"></i> {{ __('Product editor') }}</a>
+                </div>
+                <p class="text-sm text-body" x-show="product.loading"><i class="ph ph-spinner animate-spin"></i> {{ __('Loading…') }}</p>
+                <p class="text-sm text-error" x-show="product.error" x-text="product.error"></p>
+                <p class="text-sm text-body" x-show="! product.loading && ! product.error && ! product.colors.length" x-cloak>{{ __('This product has no color or size variants yet.') }}</p>
+                <template x-if="! product.loading && ! product.error && product.colors.length">
+                    <div class="space-y-3">
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-semibold text-primary"><i class="ph ph-stack"></i> <span x-text="grandTotal().toLocaleString()"></span> {{ __('units') }}</span>
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-error/10 px-2.5 py-1 font-semibold text-error" x-show="outCount()"><i class="ph ph-prohibit"></i> <span x-text="outCount()"></span> {{ __('out') }}</span>
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 font-semibold text-warning" x-show="lowCount()"><i class="ph ph-warning"></i> <span x-text="lowCount()"></span> {{ __('low') }}</span>
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 font-semibold text-success" x-show="! outCount() && ! lowCount()"><i class="ph ph-check-circle"></i> {{ __('All sizes in stock') }}</span>
+                            @if ($canManage)
+                                <form class="ml-auto flex items-center gap-1.5" @submit.prevent="setAll()">
+                                    <label for="inventory-bulk-value" class="whitespace-nowrap text-body">{{ __('Set all to') }}</label>
+                                    <input id="inventory-bulk-value" type="number" min="0" max="100000" inputmode="numeric" class="form-input form-input-sm w-20 text-center tabular-nums" x-model="bulkValue" :disabled="product.saving">
+                                    <button type="submit" class="btn btn-sm btn-outline" :disabled="product.saving || bulkValue === ''">{{ __('Apply') }}</button>
+                                </form>
+                            @endif
+                        </div>
+
+                        <div class="overflow-x-auto rounded-lg border border-border-soft shadow-sm">
+                            <table class="w-full border-separate border-spacing-0 text-sm">
+                                <thead>
+                                    <tr>
+                                        <th class="sticky left-0 z-10 bg-section px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-neutral-500">{{ __('Color') }}</th>
+                                        <template x-for="(size, si) in product.sizes" :key="si">
+                                            <th class="bg-section px-1.5 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-neutral-500" x-text="size || '—'"></th>
+                                        </template>
+                                        <th class="sticky right-0 z-10 border-l border-border-soft bg-section px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-500">{{ __('Total') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(color, ci) in product.colors" :key="color.name">
+                                        <tr class="group/row" :class="{ 'opacity-50': product.removingColor === ci }">
+                                            <td class="sticky left-0 z-10 border-t border-border-soft bg-neutral-0 px-4 py-3 font-medium whitespace-nowrap text-title group-hover/row:bg-section">
+                                                <span class="inline-flex items-center gap-2">
+                                                    <span class="h-3.5 w-3.5 shrink-0 rounded-full border border-border" :class="color.hex ? '' : 'bg-neutral-100'" :style="color.hex ? { backgroundColor: color.hex } : {}"></span>
+                                                    <span x-text="color.name || '—'"></span>
+                                                    @if ($canManage)
+                                                        <button type="button" x-show="canRemoveColor(color)"
+                                                                class="grid h-6 w-6 place-items-center rounded-sm text-neutral-400 transition hover:bg-error/10 hover:text-error focus:opacity-100 disabled:cursor-not-allowed sm:opacity-0 sm:group-hover/row:opacity-100"
+                                                                @click="removeColor(ci)" :disabled="product.saving || product.removingColor !== null"
+                                                                :aria-label="'{{ __('Remove color') }} ' + color.name" :title="'{{ __('Remove color') }} ' + color.name">
+                                                            <i class="ph" :class="product.removingColor === ci ? 'ph-spinner animate-spin' : 'ph-trash'"></i>
+                                                        </button>
+                                                    @endif
+                                                </span>
+                                            </td>
+                                            <template x-for="(cell, si) in product.cells[ci]" :key="si">
+                                                <td class="min-w-[5.5rem] border-t border-border-soft px-1.5 py-3 text-center align-top group-hover/row:bg-section/60">
+                                                    <template x-if="cell">
+                                                        <div class="flex flex-col items-center gap-1">
+                                                            @if ($canManage)
+                                                                <input type="number" min="0" max="100000" inputmode="numeric"
+                                                                       class="form-input form-input-sm w-20 px-1 text-center font-semibold tabular-nums"
+                                                                       :class="{ 'is-stock-out': stateOf(cell) === 'out', 'is-stock-low': stateOf(cell) === 'low', 'is-edited': isDirty(cell) }"
+                                                                       x-model.number="cell.draft" :disabled="product.saving" :aria-label="cell.sku" :title="cell.sku">
+                                                            @else
+                                                                <span class="inline-block min-w-10 rounded-sm px-2 py-1 font-semibold tabular-nums"
+                                                                      :class="{ 'bg-error/10 text-error': stateOf(cell) === 'out', 'bg-warning/10 text-warning': stateOf(cell) === 'low', 'text-title': stateOf(cell) === 'ok' }"
+                                                                      x-text="cell.stock" :title="cell.sku"></span>
+                                                            @endif
+                                                            <span class="flex items-center gap-1 text-[11px] leading-none text-body">
+                                                                <span class="text-primary" x-show="isDirty(cell)" x-text="'{{ __('was') }} ' + cell.stock"></span>
+                                                                <span class="text-warning" x-show="! isDirty(cell) && cell.reserved > 0" x-text="cell.reserved + ' {{ __('held') }}'" title="{{ __('Reserved for unpaid orders') }}"></span>
+                                                                <button type="button" class="grid h-5 w-5 place-items-center rounded-sm text-neutral-400 transition hover:bg-primary/10 hover:text-primary"
+                                                                        @click="openHistory(cell.history_url, product.name, cell.sku)"
+                                                                        :aria-label="'{{ __('Stock history') }} · ' + cell.sku" :title="'{{ __('Stock history') }} · ' + cell.sku">
+                                                                    <i class="ph ph-clock-counter-clockwise"></i>
+                                                                </button>
+                                                            </span>
+                                                        </div>
+                                                    </template>
+                                                    <template x-if="! cell"><span class="inline-block py-1.5 text-neutral-300">—</span></template>
+                                                </td>
+                                            </template>
+                                            <td class="sticky right-0 z-10 border-t border-l border-border-soft bg-neutral-0 px-4 py-3 text-right font-bold tabular-nums text-title group-hover/row:bg-section" x-text="rowTotal(ci).toLocaleString()"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td class="sticky left-0 z-10 border-t border-border-soft bg-section px-4 py-2.5 text-xs font-semibold uppercase text-body">{{ __('Total') }}</td>
+                                        <template x-for="(size, si) in product.sizes" :key="si">
+                                            <td class="border-t border-border-soft bg-section px-1.5 py-2.5 text-center font-semibold tabular-nums text-title" x-text="colTotal(si).toLocaleString()"></td>
+                                        </template>
+                                        <td class="sticky right-0 z-10 border-t border-l border-border-soft bg-section px-4 py-2.5 text-right font-bold tabular-nums text-primary" x-text="grandTotal().toLocaleString()"></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+
+                        <p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-body">
+                            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-error"></span> {{ __('Out of stock') }}</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-warning"></span> {{ __('Low (:count or fewer)', ['count' => $threshold]) }}</span>
+                            @if ($canManage)
+                                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-primary"></span> {{ __('Edited, not saved') }}</span>
+                            @endif
+                            <span class="inline-flex items-center gap-1.5"><i class="ph ph-clock-counter-clockwise"></i> {{ __('Stock history') }}</span>
+                        </p>
+                    </div>
+                </template>
+            </div>
+            @if ($canManage)
+                <x-slot:footer>
+                    <div class="flex w-full items-center justify-end gap-2" x-show="! product.loading && ! product.error && product.colors.length">
+                        <span class="mr-auto text-xs text-body" x-show="dirtyCount()" x-text="dirtyCount() + ' {{ __('unsaved changes') }}'"></span>
+                        <button type="button" class="btn btn-sm btn-outline" @click="resetMatrix()" :disabled="product.saving || ! dirtyCount()">{{ __('Reset') }}</button>
+                        <button type="button" class="btn btn-sm btn-primary" @click="saveMatrix()" :disabled="product.saving || ! dirtyCount()">
+                            <i class="ph ph-spinner animate-spin" x-show="product.saving" x-cloak></i>
+                            <span x-text="dirtyCount() > 1 ? '{{ __('Save :count changes', ['count' => '__N__']) }}'.replace('__N__', dirtyCount()) : '{{ __('Save changes') }}'"></span>
+                        </button>
+                    </div>
+                </x-slot:footer>
+            @endif
+        </x-ui.drawer>
 
         <x-ui.drawer id="inventory-history-drawer" :title="__('Stock history')">
             <div class="space-y-4">

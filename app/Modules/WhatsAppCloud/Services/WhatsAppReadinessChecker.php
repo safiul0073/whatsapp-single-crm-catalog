@@ -69,7 +69,7 @@ class WhatsAppReadinessChecker implements ReadinessChecker
             $this->displayName($p),
             $this->health($p),
             $this->accountReview($w),
-            $this->payment($funding, $p),
+            $this->payment($funding, $p, $account),
             $this->webhooks($subscriptions),
             $this->templates($account),
             $this->verification($w),
@@ -247,8 +247,28 @@ class WhatsAppReadinessChecker implements ReadinessChecker
     /**
      * @param  array<string, mixed>  $p
      */
-    protected function payment(?Response $funding, array $p = []): array
+    protected function payment(?Response $funding, array $p = [], ?ChannelAccount $account = null): array
     {
+        $issue = data_get($account?->settings, 'payment_issue');
+
+        if (is_array($issue)) {
+            return ReadinessItem::make(
+                'payment',
+                __('Meta bills paid'),
+                'blocked',
+                __('Meta is refusing paid messages (login codes, order updates, templates and campaigns) because this WhatsApp account has an unpaid bill.'),
+                [
+                    __('Open Billing in Meta Business and pay the outstanding balance for this WhatsApp account.'),
+                    __('If the card was declined, update it or add another payment method.'),
+                    __('Send a test login code. This warning clears after the next paid message is delivered.'),
+                ],
+                filled($issue['link'] ?? null) ? (string) $issue['link'] : self::PAYMENT_SETTINGS,
+                ['templates', 'campaigns'],
+                filled($issue['details'] ?? null) ? (string) $issue['details'] : null,
+                __('Pay in Meta'),
+            );
+        }
+
         if (! $funding?->successful()) {
             $healthPayment = $this->paymentFromHealth($p);
 

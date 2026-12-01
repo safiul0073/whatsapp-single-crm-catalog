@@ -298,6 +298,7 @@
                         <i class="ph text-xs" :class="statusIcon(message.status)" x-show="message.direction === 'outbound'"></i>
                         <span x-show="message.status === 'failed'">{{ __('Failed') }}</span>
                       </p>
+                      <p class="chat-bubble__error" x-show="message.status === 'failed' && message.error" x-text="message.error"></p>
                       <div class="chat-reactions" x-show="message.reactions && message.reactions.length">
                         <template x-for="(emoji, index) in message.reactions" :key="index">
                           <span x-text="emoji"></span>

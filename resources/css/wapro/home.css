@@ -1580,6 +1580,10 @@ select.form-input {
   @apply text-neutral-0/80;
 }
 
+.chat-bubble__error {
+  @apply mt-1 max-w-xs text-right text-[11px] leading-snug font-medium opacity-90;
+}
+
 .chat-attachment {
   @apply transition hover:opacity-90;
 }

@@ -43,6 +43,7 @@ use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -249,6 +250,9 @@ class AdminController extends Controller
         } elseif (isset($existing['feature_icons'])) {
             $newConfig['feature_icons'] = $existing['feature_icons'];
         }
+        $newConfig['facebook_app_secret'] = filled($newConfig['facebook_app_secret'] ?? null)
+            ? Crypt::encryptString($newConfig['facebook_app_secret'])
+            : ($existing['facebook_app_secret'] ?? null);
         if (isset($existing['tracking'])) {
             $newConfig['tracking'] = $existing['tracking'];
         }

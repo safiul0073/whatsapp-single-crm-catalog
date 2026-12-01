@@ -16,6 +16,8 @@
         'address' => '',
         'footer_text' => '',
         'password_login' => false,
+        'facebook_login' => false,
+        'facebook_app_id' => '',
         'app_download_enabled' => true,
         'wholesale_enabled' => true,
         'retail_enabled' => true,
@@ -228,6 +230,8 @@
             invoice_footer: {{ Illuminate\Support\Js::from($cfg['invoice_footer'] ?? '') }},
             footer_text: {{ Illuminate\Support\Js::from($cfg['footer_text'] ?? '') }},
             password_login: {{ Illuminate\Support\Js::from((bool) ($cfg['password_login'] ?? false)) }},
+            facebook_login: {{ Illuminate\Support\Js::from((bool) ($cfg['facebook_login'] ?? false)) }},
+            facebook_app_id: {{ Illuminate\Support\Js::from((string) ($cfg['facebook_app_id'] ?? '')) }},
             app_download_enabled: {{ Illuminate\Support\Js::from((bool) ($cfg['app_download_enabled'] ?? true)) }},
             wholesale_enabled: {{ Illuminate\Support\Js::from((bool) ($cfg['wholesale_enabled'] ?? true)) }},
             retail_enabled: {{ Illuminate\Support\Js::from(! ($cfg['wholesale_enabled'] ?? true) || (bool) ($cfg['retail_enabled'] ?? true)) }},
@@ -1693,6 +1697,36 @@
                                 >
                                 <div class="peer h-6 w-11 rounded-full bg-neutral-300 transition-colors after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full dark:bg-neutral-700"></div>
                             </label>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-800/40">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="space-y-1">
+                                <label for="facebook_login" class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 cursor-pointer">
+                                    {{ __('Enable Facebook Login') }}
+                                </label>
+                                <p class="text-xs text-neutral-500">
+                                    {{ __('Let customers sign in with Facebook using your own Facebook app. Add :path on each store domain as a Valid OAuth Redirect URI in the Facebook app.', ['path' => 'https://<your-domain>/api/auth/facebook/callback']) }}
+                                </p>
+                            </div>
+                            <div class="shrink-0 pt-0.5">
+                                <input type="hidden" name="config[facebook_login]" value="0">
+                                <label class="relative inline-flex cursor-pointer items-center">
+                                    <input id="facebook_login" type="checkbox" name="config[facebook_login]" value="1" x-model="form.facebook_login" class="peer sr-only">
+                                    <div class="peer h-6 w-11 rounded-full bg-neutral-300 transition-colors after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full dark:bg-neutral-700"></div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2" x-show="form.facebook_login">
+                            <div>
+                                <label class="form-label" for="facebook_app_id">{{ __('Facebook App ID') }}</label>
+                                <input id="facebook_app_id" type="text" inputmode="numeric" name="config[facebook_app_id]" x-model="form.facebook_app_id" class="form-input" autocomplete="off">
+                            </div>
+                            <div>
+                                <label class="form-label" for="facebook_app_secret">{{ __('Facebook App Secret') }}</label>
+                                <input id="facebook_app_secret" type="password" name="config[facebook_app_secret]" class="form-input" autocomplete="new-password" placeholder="{{ filled($cfg['facebook_app_secret'] ?? null) ? __('Saved — leave blank to keep') : '' }}">
+                            </div>
                         </div>
                     </div>
                 </div>

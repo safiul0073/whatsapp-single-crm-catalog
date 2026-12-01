@@ -62,6 +62,8 @@ $storefrontRoutes = function (): void {
         Route::post('auth/whatsapp/challenges/{id}/verify', [AuthController::class, 'verify']);
         Route::post('auth/whatsapp/register', [AuthController::class, 'register']);
         Route::post('auth/password/login', [AuthController::class, 'passwordLogin']);
+        Route::post('auth/facebook/redirect', [AuthController::class, 'facebookRedirect']);
+        Route::post('auth/facebook/callback', [AuthController::class, 'facebookCallback'])->middleware(OptionalCustomer::class);
         Route::post('receiver/login', [ReceiverPortalController::class, 'login']);
         Route::get('orders/track', [OrderController::class, 'track']);
         Route::post('contact', [EngagementController::class, 'contact']);

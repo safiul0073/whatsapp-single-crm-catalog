@@ -17,6 +17,7 @@ use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Enums\ChannelAccountStatus;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\ChannelManager;
+use App\Modules\MarketingChannels\Services\MetaErrorTranslator;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\MessageTemplates\Models\MessageTemplate;
 use App\Modules\MetaSocial\Services\MessengerMarketingService;
@@ -759,10 +760,33 @@ class InboxService
             'is_deleted' => filled(data_get($message->payload, 'deleted_at')),
             'is_notice' => in_array($message->type, ['system', 'unsupported'], true),
             'status' => $message->status?->value ?? (string) $message->status,
+            'error' => $this->messageError($message),
             'provider_message_id' => $message->provider_message_id,
             'created_at' => optional($message->created_at)->toIso8601String(),
             'time' => optional($message->created_at)->format('H:i'),
         ];
+    }
+
+    /**
+     * Why Meta failed an outbound message, in words the owner can act on.
+     */
+    protected function messageError(Message $message): ?string
+    {
+        if (($message->status?->value ?? (string) $message->status) !== MessageStatus::Failed->value) {
+            return null;
+        }
+
+        $error = data_get($message->payload, 'delivery_error');
+
+        if (is_array($error)) {
+            return trim(($error['message'] ?? '').' '.($error['action'] ?? '')) ?: null;
+        }
+
+        $response = data_get($message->payload, 'response');
+
+        return is_array($response) && is_array($response['error'] ?? null)
+            ? app(MetaErrorTranslator::class)->summary($response)
+            : null;
     }
 
     protected function messageBody(Message $message): string

@@ -3,6 +3,7 @@
 namespace App\Modules\Commerce\Services;
 
 use App\Modules\Commerce\Models\InventoryMovement;
+use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use Illuminate\Database\Eloquent\Builder;
@@ -87,6 +88,64 @@ class InventoryService
             ->latest('id')
             ->limit($limit)
             ->get();
+    }
+
+    /**
+     * One product's live variants laid out as a color x size grid, like the product editor's inventory step.
+     * A product without colors gets a single unnamed row; without sizes a single unnamed column.
+     *
+     * @return array{colors: list<array{name: string, hex: ?string}>, sizes: list<string>, cells: array<int, array<int, array<string, mixed>|null>>, total: int}
+     */
+    public function matrix(Product $product): array
+    {
+        $threshold = $this->threshold($product->workspace_id);
+        $variants = $product->variants()->where('status', '!=', 'archived')->with('color:id,name,hex_code')->orderBy('id')->get();
+        $reserved = ProductVariant::reservedQuantities($variants->pluck('id'));
+        $colors = [];
+        $sizes = [];
+        $cells = [];
+        foreach ($variants as $variant) {
+            $color = $this->colorLabel($variant);
+            $size = (string) ($variant->size ?? ($variant->attributes['size'] ?? ''));
+            $ci = array_search($color, array_column($colors, 'name'), true);
+            if ($ci === false) {
+                $colors[] = ['name' => $color, 'hex' => $variant->color?->hex_code];
+                $ci = count($colors) - 1;
+            }
+            $si = array_search($size, $sizes, true);
+            if ($si === false) {
+                $sizes[] = $size;
+                $si = count($sizes) - 1;
+            }
+            $stock = (int) $variant->stock_quantity;
+            $held = $reserved[$variant->id] ?? 0;
+            $cells[$ci][$si] = [
+                'id' => $variant->id,
+                'sku' => $variant->sku,
+                'stock' => $stock,
+                'reserved' => $held,
+                'available' => $variant->availableQuantity($held),
+                'status' => $this->status($stock, $threshold),
+                'adjust_url' => route('user.commerce.inventory.adjust', $variant),
+                'history_url' => route('user.commerce.inventory.history', $variant),
+            ];
+        }
+        foreach (array_keys($colors) as $ci) {
+            foreach (array_keys($sizes) as $si) {
+                $cells[$ci][$si] ??= null;
+            }
+            ksort($cells[$ci]);
+        }
+
+        return ['colors' => $colors, 'sizes' => $sizes, 'cells' => $cells, 'total' => (int) $variants->sum('stock_quantity')];
+    }
+
+    /**
+     * The color a variant is grouped under in the stock matrix.
+     */
+    public function colorLabel(ProductVariant $variant): string
+    {
+        return (string) ($variant->attributes['color'] ?? $variant->color?->name ?? '');
     }
 
     public function threshold(int $workspaceId): int

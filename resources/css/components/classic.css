@@ -731,6 +731,17 @@ select.form-input {
   @apply rounded-sm px-2.5 py-1.5 text-sm;
 }
 
+/* stock-level states for inline stock inputs (inventory color × size matrix) */
+.form-input.is-stock-out {
+  @apply border-error bg-error/10 text-error;
+}
+.form-input.is-stock-low {
+  @apply border-warning bg-warning/10 text-warning;
+}
+.form-input.is-edited {
+  @apply border-primary ring-2 ring-primary/40;
+}
+
 .form-input-compact,
 .input-subtle {
   border-radius: 4px !important;

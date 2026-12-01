@@ -63,9 +63,12 @@ class StoreOrderSetting extends Model
     {
         $workspace = Workspace::findOrFail($workspaceId);
         $methods = $workspace->settings['commerce']['payment_methods'] ?? self::defaultPaymentMethods();
+        $receiverServices = ReceiverAccount::query()->where('workspace_id', $workspaceId)->where('active', true)
+            ->whereHas('receiver', fn ($q) => $q->where('active', true))->pluck('service')
+            ->map(fn ($service) => ReceiverAccount::normalize($service))->unique()->all();
 
         return collect($methods)->filter(fn ($method) => ! $activeOnly || ! empty($method['active']))
-            ->sortBy('sort_order')->map(fn ($method) => array_replace($method, ['icon_url' => self::paymentIconUrl($workspaceId, $method), 'qr_url' => self::paymentQrUrl($workspaceId, $method), 'video_embed_url' => self::videoEmbedUrl($method['video_url'] ?? null), 'active' => ! empty($method['active']) ? '1' : '0', 'fields' => array_map(fn ($field) => array_replace($field, ['required' => ! empty($field['required']) ? '1' : '0']), $method['fields'] ?? [])]))->values()->all();
+            ->sortBy('sort_order')->map(fn ($method) => array_replace($method, ['icon_url' => self::paymentIconUrl($workspaceId, $method), 'qr_url' => self::paymentQrUrl($workspaceId, $method), 'video_embed_url' => self::videoEmbedUrl($method['video_url'] ?? null), 'active' => ! empty($method['active']) ? '1' : '0', 'requires_receiver_name' => in_array(ReceiverAccount::normalize($method['name'] ?? ''), $receiverServices, true) ? '1' : '0', 'fields' => array_map(fn ($field) => array_replace($field, ['required' => ! empty($field['required']) ? '1' : '0']), $method['fields'] ?? [])]))->values()->all();
     }
 
     public static function defaultPaymentMethods(): array
@@ -80,10 +83,7 @@ class StoreOrderSetting extends Model
                 'help_url' => '',
                 'active' => '0',
                 'sort_order' => 0,
-                'fields' => [
-                    ['name' => 'sender_name', 'label' => 'Sender Full Name', 'required' => '1'],
-                    ['name' => 'sender_phone', 'label' => 'Sender Phone Number', 'required' => '0'],
-                ],
+                'fields' => [],
             ],
             [
                 'id' => 'taptap-send',
@@ -92,9 +92,7 @@ class StoreOrderSetting extends Model
                 'instructions' => "1. Open the Taptap Send app on your mobile device.\n2. Select Bangladesh and enter the recipient mobile number above.\n3. Transfer the exact order total.\n4. Enter the transfer reference / transaction ID and upload screenshot below.",
                 'active' => '0',
                 'sort_order' => 1,
-                'fields' => [
-                    ['name' => 'sender_name', 'label' => 'Sender Full Name', 'required' => '1'],
-                ],
+                'fields' => [],
             ],
             [
                 'id' => 'moneygram',
@@ -104,7 +102,6 @@ class StoreOrderSetting extends Model
                 'active' => '0',
                 'sort_order' => 2,
                 'fields' => [
-                    ['name' => 'sender_name', 'label' => 'Sender Name', 'required' => '1'],
                     ['name' => 'mtcn_number', 'label' => '8-Digit MTCN', 'required' => '1'],
                 ],
             ],

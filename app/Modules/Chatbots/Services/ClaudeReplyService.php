@@ -116,6 +116,7 @@ class ClaudeReplyService
                 history: $this->history($context, $message),
                 currentProduct: $currentProduct,
                 channel: (string) ($context['channel'] ?? 'widget'),
+                contactId: ($context['channel'] ?? 'widget') !== 'widget' && isset($context['contact_id']) ? (int) $context['contact_id'] : null,
             );
 
             $result = $this->textGenerator->run(

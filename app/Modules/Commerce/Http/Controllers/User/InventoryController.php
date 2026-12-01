@@ -5,10 +5,13 @@ namespace App\Modules\Commerce\Http\Controllers\User;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Commerce\Http\Requests\InventoryAdjustmentRequest;
+use App\Modules\Commerce\Http\Requests\InventoryColorRemovalRequest;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\InventoryMovement;
+use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\InventoryService;
+use App\Modules\Commerce\Services\ProductService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +19,7 @@ use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory, protected ProductService $products) {}
 
     public function index(Request $request): View
     {
@@ -26,23 +29,60 @@ class InventoryController extends Controller
         $search = trim((string) $request->query('q', ''));
         $categoryId = $request->integer('category_id') ?: null;
 
-        $query = $this->inventory->variants($workspaceId)
-            ->with(['product.primaryMedia', 'color:id,name,hex_code'])
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query->where('sku', 'like', "%{$search}%")
-                ->orWhereHas('product', fn ($product) => $product->where('name', 'like', "%{$search}%"))))
-            ->when($categoryId, fn ($query) => $query->whereHas('product', fn ($product) => $product->where('category_id', $categoryId)));
-        $variants = $this->inventory->whereStatus($query, $status, $threshold)
-            ->orderBy('stock_quantity')->orderBy('product_id')->orderBy('id')
-            ->paginate(50)->withQueryString();
+        $variantFilter = function ($query) use ($workspaceId, $status, $threshold) {
+            $query->where('workspace_id', $workspaceId)->where('status', '!=', 'archived');
+            $this->inventory->whereStatus($query, $status, $threshold);
+        };
+        $products = Product::query()
+            ->where('workspace_id', $workspaceId)
+            ->whereHas('variants', $variantFilter)
+            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query->where('name', 'like', "%{$search}%")
+                ->orWhereHas('variants', fn ($variant) => $variant->where('status', '!=', 'archived')->where('sku', 'like', "%{$search}%"))))
+            ->when($categoryId, fn ($query) => $query->where('category_id', $categoryId))
+            ->with(['primaryMedia', 'variants' => fn ($query) => $query->where('status', '!=', 'archived')->select(['id', 'product_id', 'stock_quantity'])])
+            ->orderBy('name')->orderBy('id')
+            ->paginate(24)->withQueryString();
 
         return view('commerce::user.inventory.index', [
-            'variants' => $variants,
-            'reserved' => ProductVariant::reservedQuantities($variants->pluck('id')),
+            'products' => $products,
             'summary' => $this->inventory->summary($workspaceId),
             'categories' => Category::query()->where('workspace_id', $workspaceId)->orderBy('name')->get(['id', 'name', 'image']),
             'filters' => ['status' => $status, 'q' => $search, 'category_id' => $categoryId],
             'threshold' => $threshold,
         ]);
+    }
+
+    public function product(Request $request, Product $product): JsonResponse
+    {
+        $this->assertWorkspace($request, $product->workspace_id);
+
+        return response()->json($this->productPayload($request, $product));
+    }
+
+    public function destroyColor(InventoryColorRemovalRequest $request, Product $product): JsonResponse
+    {
+        $this->assertWorkspace($request, $product->workspace_id);
+        $color = $request->validated('color');
+        $removed = $this->products->removeColor($product, $color);
+
+        return response()->json([
+            'message' => trans_choice(':color removed (:count variant).|:color removed (:count variants).', $removed, ['color' => $color, 'count' => $removed]),
+            'summary' => $this->inventory->summary($product->workspace_id),
+        ] + $this->productPayload($request, $product));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function productPayload(Request $request, Product $product): array
+    {
+        $canManage = $request->user()->can('commerce.products.manage');
+
+        return [
+            'name' => $product->name,
+            'edit_url' => $canManage ? route('user.commerce.products.edit', ['product' => $product, 'step' => 5]) : null,
+            'remove_color_url' => $canManage ? route('user.commerce.inventory.colors.destroy', $product) : null,
+        ] + $this->inventory->matrix($product);
     }
 
     public function adjust(InventoryAdjustmentRequest $request, ProductVariant $variant): JsonResponse
