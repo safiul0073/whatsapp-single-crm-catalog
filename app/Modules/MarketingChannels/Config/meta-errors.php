@@ -78,8 +78,8 @@ return [
         ],
         '131042' => [
             'title' => 'Payment problem',
-            'message' => 'Meta cannot charge for this message: there is no valid payment method, or the payment failed.',
-            'action' => 'Add or fix the payment method in WhatsApp Manager → Payment settings.',
+            'message' => 'Meta cannot charge for this message: the WhatsApp account has an unpaid bill, no valid payment method, or the payment failed.',
+            'action' => 'Pay the outstanding balance or fix the payment method in Meta Business → Billing.',
             'link' => 'https://business.facebook.com/billing_hub/payment_settings/',
         ],
         '141006' => [

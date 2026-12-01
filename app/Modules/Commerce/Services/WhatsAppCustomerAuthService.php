@@ -12,6 +12,7 @@ use App\Modules\MarketingChannels\Services\ChannelManager;
 use App\Modules\MessageTemplates\Models\MessageTemplate;
 use App\Modules\WhatsAppCloud\Services\WhatsAppMessagePayloadBuilder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +81,14 @@ class WhatsAppCustomerAuthService
             ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $code]]],
         ]]);
         $challenge->update(['send_status' => ($result['ok'] ?? false) ? 'sent' : 'failed', 'provider_message_id' => $result['provider_message_id'] ?? null, 'invalidated_at' => ($result['ok'] ?? false) ? null : now()]);
+        Log::log(($result['ok'] ?? false) ? 'info' : 'warning', 'WhatsApp login code '.(($result['ok'] ?? false) ? 'accepted by Meta.' : 'send failed.'), [
+            'challenge_id' => $challenge->id,
+            'workspace_id' => $workspaceId,
+            'channel_account_id' => $channel->id,
+            'template' => $template->name,
+            'provider_message_id' => $result['provider_message_id'] ?? null,
+            'error' => ($result['ok'] ?? false) ? null : ($result['error'] ?? null),
+        ]);
         abort_unless($result['ok'] ?? false, 503, 'We could not send your WhatsApp code. Please try again later.');
 
         return ['challenge_id' => $challenge->id, 'expires_in' => 300, 'resend_after' => 60];
@@ -201,6 +210,30 @@ class WhatsAppCustomerAuthService
     private function codeHash(string $id, string $code): string
     {
         return hash_hmac('sha256', $id.':'.$code, (string) config('app.key'));
+    }
+
+    /**
+     * Logs Meta's delivery status for a login code so undelivered codes are visible.
+     *
+     * @param  array<string, mixed>  $status
+     */
+    public function recordChallengeDelivery(ChannelAccount $account, array $status): void
+    {
+        $messageId = $status['id'] ?? null;
+        if (blank($messageId)) {
+            return;
+        }
+        $challenge = WhatsAppAuthChallenge::query()->where('workspace_id', $account->workspace_id)->where('provider_message_id', $messageId)->first();
+        if (! $challenge) {
+            return;
+        }
+        $failed = ($status['status'] ?? '') === 'failed';
+        Log::log($failed ? 'warning' : 'info', 'WhatsApp login code delivery status: '.($status['status'] ?? 'unknown').'.', [
+            'challenge_id' => $challenge->id,
+            'channel_account_id' => $account->id,
+            'provider_message_id' => $messageId,
+            'errors' => $status['errors'] ?? null,
+        ]);
     }
 
     public function recordWelcomeDelivery(ChannelAccount $account, array $status): void

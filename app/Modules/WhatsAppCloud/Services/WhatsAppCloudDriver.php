@@ -50,6 +50,13 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
         try {
             $response = $this->client->sendMessage((string) $account->provider_phone_id, $token, $metaPayload);
         } catch (\Throwable $exception) {
+            Log::warning('WhatsApp send failed.', [
+                'channel_account_id' => $account->id,
+                'workspace_id' => $account->workspace_id,
+                'error_code' => 'connection_error',
+                'error' => $exception->getMessage(),
+            ]);
+
             return [
                 'ok' => false,
                 'provider' => $this->provider(),
@@ -62,6 +69,18 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
         }
 
         $json = $response->json() ?? [];
+
+        if (! $response->successful()) {
+            Log::warning('WhatsApp send failed.', [
+                'channel_account_id' => $account->id,
+                'workspace_id' => $account->workspace_id,
+                'http_status' => $response->status(),
+                'error_code' => data_get($json, 'error.code'),
+                'error_subcode' => data_get($json, 'error.error_subcode'),
+                'error' => data_get($json, 'error.message'),
+                'details' => data_get($json, 'error.error_data.details'),
+            ]);
+        }
 
         return [
             'ok' => $response->successful(),
@@ -801,14 +820,97 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
     protected function persistStatus(ChannelAccount $account, array $status): void
     {
         app(WhatsAppCustomerAuthService::class)->recordWelcomeDelivery($account, $status);
+        app(WhatsAppCustomerAuthService::class)->recordChallengeDelivery($account, $status);
         app(OrderWhatsAppTemplateFallbackService::class)->handleStatus($account, $status);
-        Message::query()
+        $messages = Message::query()
             ->where('workspace_id', $account->workspace_id)
             ->where(function ($query) use ($status): void {
                 $query->where('provider_message_id', $status['id'] ?? null)
                     ->orWhere('whatsapp_message_id', $status['id'] ?? null);
-            })
-            ->update(['status' => $this->messageStatus($status['status'] ?? null)]);
+            });
+        $error = $this->statusError($status);
+
+        if ($error === null) {
+            $messages->update(['status' => $this->messageStatus($status['status'] ?? null)]);
+        } else {
+            $messages->get()->each(function (Message $message) use ($status, $error): void {
+                $message->forceFill([
+                    'status' => $this->messageStatus($status['status'] ?? null),
+                    'payload' => array_merge((array) $message->payload, ['delivery_error' => $error]),
+                ])->save();
+            });
+        }
+
+        $this->trackPaymentIssue($account, $status, $error);
+    }
+
+    /**
+     * The first error Meta attached to a failed status, translated for the inbox.
+     *
+     * @param  array<string, mixed>  $status
+     * @return array{code: string|null, title: string, message: string, action: string|null, link: string|null}|null
+     */
+    protected function statusError(array $status): ?array
+    {
+        $error = data_get($status, 'errors.0');
+
+        if (($status['status'] ?? null) !== 'failed' || ! is_array($error)) {
+            return null;
+        }
+
+        $translated = app(MetaErrorTranslator::class)->translate($error);
+
+        return [
+            'code' => $translated['meta_code'],
+            'title' => $translated['title'],
+            'message' => $translated['message'],
+            'action' => $translated['action'],
+            'link' => data_get($error, 'href') ?: $translated['link'],
+        ];
+    }
+
+    /**
+     * Meta only reports an unpaid WhatsApp bill (131042) on failed message statuses, so the channel
+     * remembers it for the readiness check until a charged message goes through again.
+     *
+     * @param  array<string, mixed>  $status
+     * @param  array{code: string|null, link: string|null}|null  $error
+     */
+    protected function trackPaymentIssue(ChannelAccount $account, array $status, ?array $error): void
+    {
+        $settings = (array) $account->settings;
+        $flagged = is_array($settings['payment_issue'] ?? null);
+        $category = (string) data_get($status, 'pricing.category', '');
+        $charged = in_array($status['status'] ?? null, ['sent', 'delivered', 'read'], true)
+            && $category !== '' && ! in_array($category, ['service', 'referral_conversion'], true);
+
+        if (($error['code'] ?? null) === '131042') {
+            $settings['payment_issue'] = [
+                'at' => now()->toIso8601String(),
+                'details' => Str::limit((string) data_get($status, 'errors.0.error_data.details', ''), 500),
+                'link' => $error['link'] ?? null,
+            ];
+        } elseif ($flagged && $charged) {
+            unset($settings['payment_issue']);
+        } else {
+            return;
+        }
+
+        $account->forceFill(['settings' => $settings])->saveQuietly();
+
+        if ($flagged && isset($settings['payment_issue'])) {
+            return;
+        }
+
+        $accountId = $account->id;
+
+        dispatch(function () use ($accountId): void {
+            $channel = ChannelAccount::query()->find($accountId);
+
+            if ($channel) {
+                app(ChannelReadinessService::class)->check($channel);
+            }
+        })->afterResponse();
     }
 
     protected function templateStatus(?string $status): string
@@ -936,8 +1038,7 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
         }
 
         foreach ($this->statuses($payload) as $status) {
-            app(WhatsAppCustomerAuthService::class)->recordWelcomeDelivery($account, $status);
-            app(OrderWhatsAppTemplateFallbackService::class)->handleStatus($account, $status);
+            $this->persistStatus($account, $status);
             $events[] = [
                 'type' => 'status',
                 'provider_message_id' => $status['id'] ?? null,

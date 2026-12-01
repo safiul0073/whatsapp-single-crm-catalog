@@ -41,6 +41,7 @@ class ProfileController extends Controller
             $customer->forceFill([
                 'password' => null,
                 'verified_phone' => null,
+                'facebook_id' => null,
                 'verified_at' => null,
                 'registered_at' => null,
             ])->save();

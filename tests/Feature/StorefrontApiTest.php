@@ -1451,7 +1451,7 @@ function receiverLedgerFixture($test, string $typedName = 'rahim  khan.', string
     $settings['commerce']['payment_methods'][0]['name'] = 'Cash App';
     $settings['commerce']['payment_methods'][0]['recipient_details'] = '';
     $test->store->update(['settings' => $settings]);
-    $test->getJson('/api/storefront/v1/checkout/payment-methods', $test->auth)->assertOk()->assertJsonPath('data.0.name', 'Cash App');
+    $test->getJson('/api/storefront/v1/checkout/payment-methods', $test->auth)->assertOk()->assertJsonPath('data.0.name', 'Cash App')->assertJsonPath('data.0.requires_receiver_name', '1');
     $order = $test->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated()->json('data');
     $test->post('/api/storefront/v1/orders/'.$order['submission_reference'].'/evidence', ['payment_method_id' => 'bank', 'transaction_id' => 'CA-1', 'receiver_name' => $typedName, 'amount' => $amount, 'receipts' => [UploadedFile::fake()->image('receipt.png')]], $test->auth)->assertOk();
     $token = $test->postJson('/api/storefront/v1/receiver/login', ['username' => 'Rahim', 'password' => 'secret-pass-1'], $test->headers)->assertOk()->json('data.token');
@@ -1530,6 +1530,19 @@ it('rejects wrong receiver passwords and inactive receivers', function (): void 
     $receiver->update(['active' => false]);
     $this->getJson('/api/storefront/v1/receiver/me', $receiverAuth)->assertUnauthorized();
     $this->postJson('/api/storefront/v1/receiver/login', ['username' => 'rahim', 'password' => 'secret-pass-1'], $this->headers)->assertUnprocessable();
+});
+
+it('asks for a receiver name only on services that have receiver accounts', function (): void {
+    storefrontCheckoutFixture($this);
+    $this->getJson('/api/storefront/v1/checkout/payment-methods', $this->auth)->assertOk()->assertJsonPath('data.0.requires_receiver_name', '0');
+    $receiver = PaymentReceiver::query()->create(['workspace_id' => $this->store->id, 'name' => 'Rahim', 'username' => 'rahim', 'password' => 'secret-pass-1', 'active' => true]);
+    $receiver->accounts()->create(['workspace_id' => $this->store->id, 'service' => 'cash-app', 'account_name' => 'Rahim Khan']);
+    $settings = $this->store->fresh()->settings;
+    $settings['commerce']['payment_methods'][0]['name'] = 'Cash App';
+    $this->store->update(['settings' => $settings]);
+    $this->getJson('/api/storefront/v1/checkout/payment-methods', $this->auth)->assertJsonPath('data.0.requires_receiver_name', '1');
+    $receiver->update(['active' => false]);
+    $this->getJson('/api/storefront/v1/checkout/payment-methods', $this->auth)->assertJsonPath('data.0.requires_receiver_name', '0');
 });
 
 it('still accepts receipts from older apps without a receiver name, using the order total', function (): void {

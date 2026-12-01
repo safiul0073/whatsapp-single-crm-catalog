@@ -255,6 +255,18 @@ class InvoiceService
         return implode("\n", $ops);
     }
 
+    /**
+     * Renders another module's document (e.g. a manufacturing quotation) with the invoice layout.
+     * $document takes the same keys as render() plus an optional 'heading'.
+     *
+     * @param  array<string, mixed>  $document
+     * @param  array<int, array{title: string, subtitle: string, breakdown: string, type_label: string, qty: string, unit_price: string, line_total: string, image_url: ?string}>  $rows
+     */
+    public function documentPdf(int $workspaceId, array $document, array $rows): string
+    {
+        return $this->render($workspaceId, $document, $rows);
+    }
+
     private function formatter(int $precision, string $currency): Closure
     {
         return fn ($amount): string => $amount !== null
@@ -813,7 +825,7 @@ class InvoiceService
             $nameY -= 11;
         }
 
-        $ops[] = $this->text(380, 806, 'INVOICE', 'F2', 24, [0.07, 0.09, 0.15]);
+        $ops[] = $this->text(380, 806, (string) ($document['heading'] ?? 'INVOICE'), 'F2', 24, [0.07, 0.09, 0.15]);
         $ops[] = $this->text(380, 788, $this->truncate($document['number'], 28), 'F2', 10, [0.07, 0.09, 0.15]);
         $ops[] = $this->text(380, 774, 'Date: '.$document['date'], 'F1', 9, [0.30, 0.35, 0.43]);
         if ($document['reference'] !== '') {

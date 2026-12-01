@@ -9,6 +9,7 @@ use App\Modules\Commerce\Storefront\Http\Requests\AuthRequest;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
+use App\Modules\Commerce\Storefront\Services\FacebookCustomerAuthService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\Contacts\Models\Contact;
 use Illuminate\Http\JsonResponse;
@@ -20,13 +21,13 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
-    public function __construct(private WhatsAppCustomerAuthService $whatsapp, private CustomerService $customers, private ReferralService $referrals) {}
+    public function __construct(private WhatsAppCustomerAuthService $whatsapp, private CustomerService $customers, private ReferralService $referrals, private FacebookCustomerAuthService $facebook) {}
 
     public function status(Request $r): JsonResponse
     {
         $id = $r->attributes->get('store_workspace')->id;
 
-        return response()->json(['data' => ['whatsapp' => $this->whatsapp->available($id), 'password' => $this->passwordEnabled($id)]]);
+        return response()->json(['data' => ['whatsapp' => $this->whatsapp->available($id), 'password' => $this->passwordEnabled($id), 'facebook' => $this->facebook->available($id)]]);
     }
 
     public function challenge(AuthRequest $r): JsonResponse
@@ -86,6 +87,26 @@ class AuthController extends Controller
         $valid = Hash::check($r->input('password'), $hash);
         abort_unless($valid && $customer && $customer->password && $customer->contact->phone === $customer->verified_phone && ! $customer->contact->blocked_at, 422, 'Invalid login details.');
         RateLimiter::clear($key);
+
+        return response()->json(['data' => $this->customers->session($customer)]);
+    }
+
+    public function facebookRedirect(AuthRequest $r): JsonResponse
+    {
+        $workspace = $r->attributes->get('store_workspace')->id;
+        abort_unless($this->facebook->validRedirect($workspace, $r->input('redirect_uri')), 422, 'Invalid redirect URI.');
+
+        return response()->json(['data' => ['url' => $this->facebook->authorizeUrl($workspace, $r->input('state'), $r->input('redirect_uri'))]]);
+    }
+
+    public function facebookCallback(AuthRequest $r): JsonResponse
+    {
+        $workspace = $r->attributes->get('store_workspace')->id;
+        abort_unless($this->facebook->validRedirect($workspace, $r->input('redirect_uri')), 422, 'Invalid redirect URI.');
+        $customer = $this->facebook->resolve($workspace, $r->input('redirect_uri'), $r->attributes->get('store_customer'));
+        if ($r->input('referral_code') && $customer->wasRecentlyCreated) {
+            $this->referrals->attach($customer, $r->input('referral_code'));
+        }
 
         return response()->json(['data' => $this->customers->session($customer)]);
     }

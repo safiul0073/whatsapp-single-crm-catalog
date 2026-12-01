@@ -13,6 +13,7 @@ use App\Modules\Commerce\Storefront\Models\StorefrontPage;
 use App\Modules\Commerce\Storefront\Models\StorefrontSection;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Models\StorefrontSlider;
+use App\Modules\Manufacturing\AiTools\ManufacturingGuideTool;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -101,7 +102,7 @@ class CmsService
                 'app_ios_url' => '',
                 'app_android_url' => '',
             ],
-            array_diff_key($rawConfig, array_flip(['password_login', 'blog_ids', 'faq_ids', 'deployment', 'tracking']))
+            array_diff_key($rawConfig, array_flip(['password_login', 'facebook_login', 'facebook_app_id', 'facebook_app_secret', 'blog_ids', 'faq_ids', 'deployment', 'tracking']))
         );
         $settings['wholesale_enabled'] = (bool) $settings['wholesale_enabled'];
         $settings['retail_enabled'] = ! $settings['wholesale_enabled'] || (bool) $settings['retail_enabled'];
@@ -180,6 +181,11 @@ class CmsService
                 'is_live_now' => false,
                 'active_live' => null,
             ];
+        }
+        try {
+            $settings['manufacturing_enabled'] = ManufacturingGuideTool::availableFor($workspace);
+        } catch (\Throwable) {
+            $settings['manufacturing_enabled'] = false;
         }
 
         return $settings;

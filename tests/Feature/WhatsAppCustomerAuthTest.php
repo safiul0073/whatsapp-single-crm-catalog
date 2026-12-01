@@ -13,6 +13,7 @@ use App\Modules\WhatsAppCloud\Services\WhatsAppCloudDriver;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -172,6 +173,15 @@ it('invalidates a code after a provider failure', function () {
     expect(fn () => $this->auth->challenge($this->workspace->id, $this->challengeData))->toThrow(HttpException::class);
     $challenge = WhatsAppAuthChallenge::where('workspace_id', $this->workspace->id)->first();
     expect($challenge->invalidated_at)->not->toBeNull()->and($challenge->send_status)->toBe('failed');
+});
+
+it('logs a failed login code delivery reported by the webhook', function () {
+    $this->auth->challenge($this->workspace->id, $this->challengeData);
+    Log::spy();
+    app(WhatsAppCloudDriver::class)->processWebhook($this->channel, ['entry' => [['changes' => [['value' => ['statuses' => [['id' => 'test-message', 'status' => 'failed', 'errors' => [['code' => 131048, 'title' => 'Spam rate limit hit']]]]]]]]]]);
+    Log::shouldHaveReceived('log')->withArgs(fn ($level, $message, $context) => $level === 'warning'
+        && $message === 'WhatsApp login code delivery status: failed.'
+        && $context['errors'][0]['code'] === 131048)->once();
 });
 
 it('reconciles an uncertain welcome through the live webhook processing path', function () {

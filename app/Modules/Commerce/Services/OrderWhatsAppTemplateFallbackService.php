@@ -25,8 +25,8 @@ use RuntimeException;
  */
 class OrderWhatsAppTemplateFallbackService
 {
-    /** Message payload keys that mark an order update or invoice message. */
-    public const REFERENCES = ['order_event_id', 'order_invoice_id', 'custom_invoice_id', 'packing_slip_order_id'];
+    /** Message payload keys that mark an order update, invoice or manufacturing update message. */
+    public const REFERENCES = ['order_event_id', 'order_invoice_id', 'custom_invoice_id', 'packing_slip_order_id', 'mfg_event_id'];
 
     public function __construct(protected ChannelManager $channels) {}
 

@@ -10,6 +10,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
 use App\Modules\Commerce\Models\ProductMedia;
 use App\Modules\Commerce\Models\ProductOption;
+use App\Modules\Commerce\Models\ProductOptionValue;
 use App\Modules\Commerce\Models\ProductTierPrice;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Storefront\Models\CartItem;
@@ -505,17 +506,61 @@ class ProductService
 
         $removed = $product->variants()->whereNotIn('id', $retained ?: [0])->get();
         foreach ($removed as $variant) {
-            if ($variant->orderItems()->exists()) {
-                $variant->update(['status' => 'archived']);
-
-                continue;
-            }
-
-            // A removed variant can no longer be bought, so drop it from shopping carts first.
-            CartItem::query()->where('variant_id', $variant->id)->delete();
-            $variant->delete();
+            $this->retireVariant($variant);
         }
         app(InventoryService::class)->recordProductEdits($product->workspace_id, $stockBefore, auth()->id());
+    }
+
+    /**
+     * Removes one color from a product: its variants, its color option value and its swatch.
+     * Returns how many variants were removed.
+     */
+    public function removeColor(Product $product, string $color): int
+    {
+        return DB::transaction(function () use ($product, $color): int {
+            $inventory = app(InventoryService::class);
+            $variants = $product->variants()->where('status', '!=', 'archived')->with('color:id,name')->lockForUpdate()->get();
+            $matching = $variants->filter(fn (ProductVariant $variant): bool => $inventory->colorLabel($variant) === $color);
+
+            if ($matching->isEmpty()) {
+                throw ValidationException::withMessages(['color' => __('This color is no longer on the product.')]);
+            }
+            if ($matching->count() === $variants->count()) {
+                throw ValidationException::withMessages(['color' => __('A product needs at least one color. Add another color before removing this one.')]);
+            }
+
+            $matching->each(fn (ProductVariant $variant) => $this->retireVariant($variant));
+
+            $stillUsed = $variants->diffKeys($matching)->pluck('color_id')->filter()->all();
+            $product->colors()
+                ->where(fn ($query) => $query->whereIn('id', $matching->pluck('color_id')->filter()->all())->orWhere('name', $color))
+                ->whereNotIn('id', $stillUsed ?: [0])
+                ->delete();
+            ProductOptionValue::query()
+                ->whereIn('option_id', $product->options()->where('code', 'color')->select('id'))
+                ->where('value', $color)
+                ->delete();
+
+            $this->audit->logCustom('commerce.product.color_removed', ['product_id' => $product->id, 'color' => $color, 'variant_ids' => $matching->pluck('id')->values()->all()]);
+
+            return $matching->count();
+        });
+    }
+
+    /**
+     * Takes a variant off sale: archived when it has order history, otherwise deleted.
+     */
+    protected function retireVariant(ProductVariant $variant): void
+    {
+        if ($variant->orderItems()->exists()) {
+            $variant->update(['status' => 'archived']);
+
+            return;
+        }
+
+        // A removed variant can no longer be bought, so drop it from shopping carts first.
+        CartItem::query()->where('variant_id', $variant->id)->delete();
+        $variant->delete();
     }
 
     protected function productData(int $workspaceId, array $data, ?Product $product = null): array

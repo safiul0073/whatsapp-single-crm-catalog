@@ -64,6 +64,8 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::delete('products/bulk', [CommerceController::class, 'bulkDestroyProducts'])->middleware('permission:commerce.products.manage')->name('products.bulk-destroy');
     Route::delete('products/{product}', [CommerceController::class, 'destroy'])->middleware('permission:commerce.products.manage')->name('products.destroy');
     Route::get('inventory', [InventoryController::class, 'index'])->middleware('permission:commerce.products.view')->name('inventory.index');
+    Route::get('inventory/products/{product}', [InventoryController::class, 'product'])->middleware('permission:commerce.products.view')->name('inventory.product');
+    Route::delete('inventory/products/{product}/colors', [InventoryController::class, 'destroyColor'])->middleware('permission:commerce.products.manage')->name('inventory.colors.destroy');
     Route::patch('inventory/variants/{variant}', [InventoryController::class, 'adjust'])->middleware('permission:commerce.products.manage')->name('inventory.adjust');
     Route::get('inventory/variants/{variant}/history', [InventoryController::class, 'history'])->middleware('permission:commerce.products.view')->name('inventory.history');
     Route::get('product-types', [CommerceController::class, 'productTypes'])->middleware('permission:commerce.products.view')->name('product-types.index');

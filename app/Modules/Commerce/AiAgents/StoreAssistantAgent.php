@@ -9,6 +9,8 @@ use App\Modules\Commerce\AiTools\OrderingGuideTool;
 use App\Modules\Commerce\AiTools\SearchProductsTool;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\KnowledgeBases\Models\KnowledgeBaseChunk;
+use App\Modules\Manufacturing\AiTools\InquiryStatusTool;
+use App\Modules\Manufacturing\AiTools\ManufacturingGuideTool;
 use Illuminate\Support\Collection;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
@@ -28,6 +30,7 @@ class StoreAssistantAgent implements Agent, Conversational, HasTools
      * @param  Collection<int, KnowledgeBaseChunk>  $knowledge
      * @param  iterable<int, Message>  $history
      * @param  'widget'|'whatsapp'|'messenger'|'instagram'|string  $channel
+     * @param  int|null  $contactId  the chatting contact when the channel identifies them (WhatsApp, social); null on the website widget
      */
     public function __construct(
         public Chatbot $chatbot,
@@ -35,7 +38,15 @@ class StoreAssistantAgent implements Agent, Conversational, HasTools
         public iterable $history = [],
         public ?Product $currentProduct = null,
         public string $channel = 'widget',
+        public ?int $contactId = null,
     ) {}
+
+    private ?bool $manufacturing = null;
+
+    protected function offersManufacturing(): bool
+    {
+        return $this->manufacturing ??= ManufacturingGuideTool::availableFor((int) $this->chatbot->workspace_id);
+    }
 
     public function instructions(): string
     {
@@ -59,6 +70,9 @@ class StoreAssistantAgent implements Agent, Conversational, HasTools
         $links = $this->channel === 'widget'
             ? 'Write product links as Markdown: [Product Name](URL).'
             : 'This is a plain-text chat app: no Markdown. Write product links as plain URLs on their own line. Use *single asterisks* for bold only on WhatsApp.';
+        $manufacturing = $this->offersManufacturing()
+            ? '10. The store also makes custom garments for brands (private label, bulk custom printing/embroidery). For questions about that, MOQ or starting an inquiry use ManufacturingGuideTool and share the inquiry link; never quote or estimate a manufacturing price. For the status of the customer\'s own inquiry or manufacturing order, use InquiryStatusTool and share only what it returns.'
+            : '';
 
         return trim(<<<PROMPT
 You are {$chatbot->name}, the shopping assistant of this store, chatting with a customer on {$this->channel}.
@@ -90,6 +104,7 @@ How to work:
 7. Answer store policy questions (shipping, returns, payment) from the knowledge context. If the answer is not there, or the customer asks for a human, reply exactly: {$handoffMessage}
 8. Reply in the customer's language. Keep replies short, friendly and easy to read on a phone.
 9. {$links}
+{$manufacturing}
 PROMPT);
     }
 
@@ -106,6 +121,7 @@ PROMPT);
             new SearchProductsTool($workspaceId),
             new GetProductDetailsTool($workspaceId),
             new OrderingGuideTool($workspaceId),
+            ...($this->offersManufacturing() ? [new ManufacturingGuideTool($workspaceId), new InquiryStatusTool($workspaceId, $this->contactId)] : []),
         ];
     }
 }

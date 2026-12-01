@@ -1,0 +1,16 @@
+{
+    "name": "Manufacturing",
+    "alias": "manufacturing",
+    "description": "B2B custom garment manufacturing: inquiries, internal costing, quotations and merchandiser workflow",
+    "version": "1.0.0",
+    "priority": 40,
+    "providers": [
+        "App\\Modules\\Manufacturing\\Providers\\ManufacturingServiceProvider"
+    ],
+    "requires": ["commerce", "contacts", "media", "whatsapp-cloud"],
+    "packages": {
+        "require": {},
+        "require-dev": {}
+    },
+    "active": true
+}

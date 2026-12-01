@@ -48,6 +48,13 @@
   @apply sm:-left-[320px];
 }
 
+.drawer-lg {
+  @apply sm:-right-[960px] sm:w-[960px] sm:max-w-full;
+}
+.drawer-lg.drawer-left {
+  @apply sm:-left-[960px];
+}
+
 .drawer-full {
   @apply -right-[100%] sm:w-full;
 }

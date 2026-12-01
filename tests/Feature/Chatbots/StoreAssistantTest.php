@@ -14,6 +14,8 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
+use App\Modules\Manufacturing\AiTools\InquiryStatusTool;
+use App\Modules\Manufacturing\Models\ManufacturingSetting;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\Media\Models\Media;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -142,4 +144,20 @@ it('gives the assistant the viewed product, chat history and returns product car
         && $prompt->agent->currentProduct?->slug === 'fleece-hoodie'
         && count($prompt->agent->messages()) === 2
         && str_contains($prompt->agent->instructions(), 'STORE SELLING MODE: both'));
+});
+
+it('offers the manufacturing tools only when the store takes custom manufacturing inquiries', function (): void {
+    $chatbot = Chatbot::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Shop Bot', 'persona' => 'Help shoppers.', 'greeting' => 'Hi', 'is_active' => true]);
+    $toolNames = fn (StoreAssistantAgent $agent): array => collect($agent->tools())->map(fn (object $tool): string => class_basename($tool))->all();
+
+    $widgetAgent = new StoreAssistantAgent(chatbot: $chatbot, knowledge: collect());
+    expect($toolNames($widgetAgent))->not->toContain('ManufacturingGuideTool')
+        ->and($widgetAgent->instructions())->not->toContain('InquiryStatusTool');
+
+    ManufacturingSetting::forWorkspace($this->workspace->id)->update(['enabled' => true]);
+    $whatsappAgent = new StoreAssistantAgent(chatbot: $chatbot, knowledge: collect(), channel: 'whatsapp', contactId: 42);
+    $status = collect($whatsappAgent->tools())->first(fn (object $tool): bool => $tool instanceof InquiryStatusTool);
+    expect($toolNames($whatsappAgent))->toContain('ManufacturingGuideTool', 'InquiryStatusTool')
+        ->and($status->contactId)->toBe(42)
+        ->and($whatsappAgent->instructions())->toContain('never quote or estimate a manufacturing price');
 });
