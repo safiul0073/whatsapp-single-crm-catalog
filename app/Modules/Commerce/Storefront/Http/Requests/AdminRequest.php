@@ -63,6 +63,7 @@ class AdminRequest extends FormRequest
                 'config.facebook_login' => 'boolean',
                 'config.facebook_app_id' => 'nullable|required_if:config.facebook_login,1|regex:/^\d{5,30}$/D',
                 'config.facebook_app_secret' => 'nullable|string|max:255',
+                'config.facebook_config_id' => 'nullable|regex:/^\d{5,30}$/D',
                 'config.logo' => 'nullable|string|max:2048',
                 'config.favicon' => 'nullable|string|max:2048',
                 'config.logo_height' => 'nullable|integer|min:32|max:120',

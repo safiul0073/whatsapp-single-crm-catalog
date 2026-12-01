@@ -18,6 +18,7 @@
         'password_login' => false,
         'facebook_login' => false,
         'facebook_app_id' => '',
+        'facebook_config_id' => '',
         'app_download_enabled' => true,
         'wholesale_enabled' => true,
         'retail_enabled' => true,
@@ -232,6 +233,7 @@
             password_login: {{ Illuminate\Support\Js::from((bool) ($cfg['password_login'] ?? false)) }},
             facebook_login: {{ Illuminate\Support\Js::from((bool) ($cfg['facebook_login'] ?? false)) }},
             facebook_app_id: {{ Illuminate\Support\Js::from((string) ($cfg['facebook_app_id'] ?? '')) }},
+            facebook_config_id: {{ Illuminate\Support\Js::from((string) ($cfg['facebook_config_id'] ?? '')) }},
             app_download_enabled: {{ Illuminate\Support\Js::from((bool) ($cfg['app_download_enabled'] ?? true)) }},
             wholesale_enabled: {{ Illuminate\Support\Js::from((bool) ($cfg['wholesale_enabled'] ?? true)) }},
             retail_enabled: {{ Illuminate\Support\Js::from(! ($cfg['wholesale_enabled'] ?? true) || (bool) ($cfg['retail_enabled'] ?? true)) }},
@@ -1726,6 +1728,11 @@
                             <div>
                                 <label class="form-label" for="facebook_app_secret">{{ __('Facebook App Secret') }}</label>
                                 <input id="facebook_app_secret" type="password" name="config[facebook_app_secret]" class="form-input" autocomplete="new-password" placeholder="{{ filled($cfg['facebook_app_secret'] ?? null) ? __('Saved — leave blank to keep') : '' }}">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="form-label" for="facebook_config_id">{{ __('Login Configuration ID (Facebook Login for Business)') }}</label>
+                                <input id="facebook_config_id" type="text" inputmode="numeric" name="config[facebook_config_id]" x-model="form.facebook_config_id" class="form-input" autocomplete="off">
+                                <p class="mt-1 text-xs text-neutral-500">{{ __('Required when your Meta app uses Facebook Login for Business. Create a configuration with a User access token and the public_profile and email permissions.') }}</p>
                             </div>
                         </div>
                     </div>

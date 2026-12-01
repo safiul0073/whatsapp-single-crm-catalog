@@ -102,7 +102,7 @@ class CmsService
                 'app_ios_url' => '',
                 'app_android_url' => '',
             ],
-            array_diff_key($rawConfig, array_flip(['password_login', 'facebook_login', 'facebook_app_id', 'facebook_app_secret', 'blog_ids', 'faq_ids', 'deployment', 'tracking']))
+            array_diff_key($rawConfig, array_flip(['password_login', 'facebook_login', 'facebook_app_id', 'facebook_app_secret', 'facebook_config_id', 'blog_ids', 'faq_ids', 'deployment', 'tracking']))
         );
         $settings['wholesale_enabled'] = (bool) $settings['wholesale_enabled'];
         $settings['retail_enabled'] = ! $settings['wholesale_enabled'] || (bool) $settings['retail_enabled'];
