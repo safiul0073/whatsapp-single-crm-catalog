@@ -809,6 +809,7 @@ class WorkspaceNavigationRegistry
                 'route_patterns' => [
                     'user.commerce.*',
                     'user.shipping.*',
+                    'user.manufacturing.*',
                 ],
                 'groups' => [
                     [
@@ -1023,6 +1024,16 @@ class WorkspaceNavigationRegistry
                                 'feature' => 'referral',
                                 'keywords' => 'withdraw withdrawal schedule payout bkash nagad rocket bank window weekly monthly',
                             ],
+                        ],
+                    ],
+                    [
+                        'label' => __('Custom manufacturing'),
+                        'items' => [
+                            ['label' => __('Dashboard'), 'route' => 'user.manufacturing.dashboard', 'active' => 'user.manufacturing.dashboard', 'icon' => 'ph-factory', 'permission' => 'manufacturing.inquiries.view|manufacturing.inquiries.view_all|manufacturing.reports.view', 'keywords' => 'manufacturing custom order b2b garment'],
+                            ['label' => __('Inquiries'), 'route' => 'user.manufacturing.inquiries.index', 'active' => 'user.manufacturing.inquiries.*', 'icon' => 'ph-chats-circle', 'permission' => 'manufacturing.inquiries.view|manufacturing.inquiries.view_all', 'keywords' => 'manufacturing inquiries quotation sample'],
+                            ['label' => __('Orders & production'), 'route' => 'user.manufacturing.orders.index', 'active' => 'user.manufacturing.orders.*', 'icon' => 'ph-t-shirt', 'permission' => 'manufacturing.inquiries.view|manufacturing.inquiries.view_all', 'keywords' => 'manufacturing production orders stages shipment'],
+                            ['label' => __('Reports'), 'route' => 'user.manufacturing.reports.index', 'active' => 'user.manufacturing.reports.*', 'icon' => 'ph-chart-bar', 'permission' => 'manufacturing.reports.view', 'keywords' => 'manufacturing reports'],
+                            ['label' => __('Settings'), 'route' => 'user.manufacturing.settings.edit', 'active' => 'user.manufacturing.settings.*', 'icon' => 'ph-gear-six', 'permission' => 'manufacturing.settings.manage', 'keywords' => 'manufacturing settings custom order storefront'],
                         ],
                     ],
                     [
