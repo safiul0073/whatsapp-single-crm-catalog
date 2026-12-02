@@ -60,6 +60,7 @@ class AdminRequest extends FormRequest
                 'config.hover' => 'required|regex:/^#[0-9a-fA-F]{6}$/D',
                 'config.footer_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/D',
                 'config.password_login' => 'boolean',
+                'config.guest_checkout' => 'boolean',
                 'config.facebook_login' => 'boolean',
                 'config.facebook_app_id' => 'nullable|required_if:config.facebook_login,1|regex:/^\d{5,30}$/D',
                 'config.facebook_app_secret' => 'nullable|string|max:255',

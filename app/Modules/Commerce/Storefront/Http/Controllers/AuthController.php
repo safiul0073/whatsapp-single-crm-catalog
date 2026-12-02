@@ -27,7 +27,7 @@ class AuthController extends Controller
     {
         $id = $r->attributes->get('store_workspace')->id;
 
-        return response()->json(['data' => ['whatsapp' => $this->whatsapp->available($id), 'password' => $this->passwordEnabled($id), 'facebook' => $this->facebook->available($id)]]);
+        return response()->json(['data' => ['whatsapp' => $this->whatsapp->available($id), 'password' => $this->passwordEnabled($id), 'facebook' => $this->facebook->available($id), 'guest_checkout' => (bool) (StorefrontSetting::query()->where('workspace_id', $id)->first()?->config['guest_checkout'] ?? false)]]);
     }
 
     public function challenge(AuthRequest $r): JsonResponse
