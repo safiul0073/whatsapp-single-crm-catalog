@@ -1553,3 +1553,78 @@ it('still accepts receipts from older apps without a receiver name, using the or
     expect(ReceiverEntry::query()->sole())->receiver_id->toBeNull()->receiver_name->toBeNull()->amount_minor->toBe(4500);
     $this->post('/api/storefront/v1/orders/'.$order['submission_reference'].'/evidence', ['payment_method_id' => 'bank', 'transaction_id' => 'B-1', 'amount' => '4,5', 'receipts' => [UploadedFile::fake()->image('receipt.png')]], [...$this->auth, 'Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('amount');
 });
+
+function guestCheckoutFixture($test, bool $enabled = true): array
+{
+    [, $data] = storefrontCheckoutFixture($test);
+    StorefrontSetting::query()->updateOrCreate(['workspace_id' => $test->store->id], ['config' => ['guest_checkout' => $enabled]]);
+    $token = $test->postJson('/api/storefront/v1/cart', [], $test->headers)->assertCreated()->json('data.cart_token');
+    $headers = [...$test->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
+    $test->postJson('/api/storefront/v1/cart/items', ['variant_id' => $test->variant->id, 'quantity' => 2], $headers)->assertOk();
+    $payload = ['email' => 'guest@example.com', 'shipping_address' => ['name' => 'Guest Buyer', 'phone' => '01711000111', 'line1' => '9 Guest lane', 'city' => 'Dhaka', 'country' => 'BD'], 'shipping_method_id' => $data['shipping_method_id'], 'payment_method_id' => 'bank'];
+
+    return [$headers, $payload];
+}
+
+it('refuses guest checkout unless the store enables it', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this, false);
+
+    $this->getJson('/api/storefront/v1/auth/status', $this->headers)->assertJsonPath('data.guest_checkout', false);
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertForbidden();
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('places a guest order with a new contact and replays retries', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+
+    $this->getJson('/api/storefront/v1/auth/status', $this->headers)->assertJsonPath('data.guest_checkout', true);
+    $this->postJson('/api/storefront/v1/checkout/guest/preview', $payload, $headers)->assertOk()->assertJsonPath('data.total', '45.00');
+    $order = $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertCreated()->json('data');
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertOk()->assertJsonPath('data.id', $order['id']);
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', [...$payload, 'payment_method_id' => 'other'], $headers)->assertConflict();
+
+    $saved = Order::query()->sole();
+    expect($saved->customer_reference)->toBe('storefront:guest')
+        ->and($saved->contact->phone)->toBe('+8801711000111')
+        ->and($saved->contact->name)->toBe('Guest Buyer')
+        ->and($saved->contact_id)->not->toBe($this->contact->id);
+    $this->getJson('/api/storefront/v1/orders/track?ref='.$saved->number, $this->headers)->assertOk()->assertJsonPath('data.submission_reference', $order['submission_reference']);
+});
+
+it('reuses the contact with the same phone for guest orders', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $payload['shipping_address']['phone'] = '+8801700000000';
+
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertCreated();
+
+    expect(Order::query()->sole()->contact_id)->toBe($this->contact->id);
+});
+
+it('rejects guest checkout for blocked phones and for carts owned by a customer', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $owned = $this->postJson('/api/storefront/v1/cart', [], $this->auth)->assertCreated()->json('data.cart_token');
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, [...$headers, 'X-Cart-Token' => $owned])->assertNotFound();
+
+    $this->contact->update(['blocked_at' => now()]);
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', [...$payload, 'shipping_address' => [...$payload['shipping_address'], 'phone' => '+8801700000000']], $headers)->assertForbidden();
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('keeps guest checkout scoped to the store that enabled it', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, [...$headers, 'X-Store-Host' => 'two.localhost'])->assertForbidden();
+});
+
+it('accepts guest payment evidence only with the order phone', function (): void {
+    Storage::fake('local');
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $order = $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertCreated()->json('data');
+    $evidence = ['payment_method_id' => 'bank', 'transaction_id' => 'TX-1', 'receipts' => [UploadedFile::fake()->image('r.png')]];
+    $url = '/api/storefront/v1/orders/'.$order['submission_reference'].'/guest-evidence';
+
+    $this->post($url, [...$evidence, 'phone' => '+8801999999999'], [...$this->headers, 'Accept' => 'application/json'])->assertNotFound();
+    $this->post($url, [...$evidence, 'phone' => '01711000111'], [...$this->headers, 'Accept' => 'application/json'])->assertOk();
+
+    expect(Order::query()->sole()->payment_state)->toBe('submitted');
+});

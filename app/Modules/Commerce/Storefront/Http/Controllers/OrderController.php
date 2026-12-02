@@ -13,6 +13,7 @@ use App\Modules\Commerce\Storefront\Services\InvoiceService;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Shipping\Models\Shipment;
 use App\Modules\Shipping\Services\CustomerShipmentPresenter;
+use App\Rules\InternationalPhone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -90,6 +91,18 @@ class OrderController extends Controller
     public function evidence(PaymentEvidenceRequest $r, string $ref, StoreOrderController $legacy): JsonResponse
     {
         $this->find($r, $ref);
+
+        return $legacy->evidence($r, $ref);
+    }
+
+    /**
+     * Payment proof for a guest order, accepted only with the phone number the order was placed with.
+     */
+    public function guestEvidence(PaymentEvidenceRequest $r, string $ref, StoreOrderController $legacy): JsonResponse
+    {
+        $order = Order::query()->where('workspace_id', $r->attributes->get('store_workspace')->id)->where('submission_reference', $ref)->where('customer_reference', 'storefront:guest')->firstOrFail();
+        $phone = InternationalPhone::normalize($r->input('phone'), $order->shipping_address['country'] ?? null);
+        abort_unless($phone !== null && hash_equals((string) ($order->customer_snapshot['phone'] ?? ''), $phone), 404);
 
         return $legacy->evidence($r, $ref);
     }

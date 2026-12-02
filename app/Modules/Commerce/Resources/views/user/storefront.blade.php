@@ -16,6 +16,7 @@
         'address' => '',
         'footer_text' => '',
         'password_login' => false,
+        'guest_checkout' => false,
         'facebook_login' => false,
         'facebook_app_id' => '',
         'facebook_config_id' => '',
@@ -231,6 +232,7 @@
             invoice_footer: {{ Illuminate\Support\Js::from($cfg['invoice_footer'] ?? '') }},
             footer_text: {{ Illuminate\Support\Js::from($cfg['footer_text'] ?? '') }},
             password_login: {{ Illuminate\Support\Js::from((bool) ($cfg['password_login'] ?? false)) }},
+            guest_checkout: {{ Illuminate\Support\Js::from((bool) ($cfg['guest_checkout'] ?? false)) }},
             facebook_login: {{ Illuminate\Support\Js::from((bool) ($cfg['facebook_login'] ?? false)) }},
             facebook_app_id: {{ Illuminate\Support\Js::from((string) ($cfg['facebook_app_id'] ?? '')) }},
             facebook_config_id: {{ Illuminate\Support\Js::from((string) ($cfg['facebook_config_id'] ?? '')) }},
@@ -1697,6 +1699,24 @@
                                     x-model="form.password_login"
                                     class="peer sr-only"
                                 >
+                                <div class="peer h-6 w-11 rounded-full bg-neutral-300 transition-colors after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full dark:bg-neutral-700"></div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-800/40">
+                        <div class="space-y-1">
+                            <label for="guest_checkout" class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 cursor-pointer">
+                                {{ __('Enable Guest Checkout') }}
+                            </label>
+                            <p class="text-xs text-neutral-500">
+                                {{ __('Let customers place an order with their name, phone and address without signing in. Useful when WhatsApp or Facebook login is unavailable.') }}
+                            </p>
+                        </div>
+                        <div class="shrink-0 pt-0.5">
+                            <input type="hidden" name="config[guest_checkout]" value="0">
+                            <label class="relative inline-flex cursor-pointer items-center">
+                                <input id="guest_checkout" type="checkbox" name="config[guest_checkout]" value="1" x-model="form.guest_checkout" class="peer sr-only">
                                 <div class="peer h-6 w-11 rounded-full bg-neutral-300 transition-colors after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full dark:bg-neutral-700"></div>
                             </label>
                         </div>

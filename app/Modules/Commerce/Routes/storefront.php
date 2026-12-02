@@ -66,6 +66,11 @@ $storefrontRoutes = function (): void {
         Route::post('auth/facebook/callback', [AuthController::class, 'facebookCallback'])->middleware(OptionalCustomer::class);
         Route::post('receiver/login', [ReceiverPortalController::class, 'login']);
         Route::get('orders/track', [OrderController::class, 'track']);
+        Route::get('checkout/guest/payment-methods', [CheckoutController::class, 'methods']);
+        Route::post('checkout/guest/shipping-methods', [CheckoutController::class, 'guestShippingMethods']);
+        Route::post('checkout/guest/preview', [CheckoutController::class, 'guestPreview']);
+        Route::post('checkout/guest/orders', [CheckoutController::class, 'guestStore']);
+        Route::post('orders/{ref}/guest-evidence', [OrderController::class, 'guestEvidence']);
         Route::post('contact', [EngagementController::class, 'contact']);
         Route::post('newsletter', [EngagementController::class, 'newsletter']);
     });
