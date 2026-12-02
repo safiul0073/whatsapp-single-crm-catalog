@@ -268,3 +268,17 @@ it('groups Live Settings into sections and saves switched-off toggles as false',
         ->and($settings['facebook']['enabled'])->toBeFalse()
         ->and($settings['facebook']['sync_facebook_comments'])->toBeFalse();
 });
+
+it('lists custom manufacturing in the commerce sidebar', function (): void {
+    $owner = User::factory()->create();
+    createNavigationWorkspace($owner);
+
+    $this->actingAs($owner);
+
+    $navigation = app(WorkspaceNavigationRegistry::class)->forUser($owner);
+    $commerce = collect($navigation['modules'])->firstWhere('id', 'commerce');
+    $group = collect($commerce['groups'])->firstWhere('label', 'Custom manufacturing');
+
+    expect($group)->not->toBeNull()
+        ->and(array_column($group['items'], 'label'))->toContain('Inquiries', 'Settings');
+});
