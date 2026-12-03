@@ -13,6 +13,6 @@ class PackRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['replace_group_id' => ['nullable', 'integer', 'min:1'], 'selection' => ['required', 'array:type,variant_id,quantity,product_id,colors,template_id,pack_count,items']];
+        return ['replace_group_id' => ['nullable', 'integer', 'min:1'], 'country' => ['nullable', 'string', 'size:2'], 'selection' => ['required', 'array:type,variant_id,quantity,product_id,colors,template_id,pack_count,items']];
     }
 }

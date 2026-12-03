@@ -416,6 +416,44 @@ it('enables reverb websocket details only when broadcasting through reverb', fun
     expect(app(LiveStreamService::class)->reverbConfig()['enabled'])->toBeFalse();
 });
 
+it('sends every comma separated turn relay url as one ice server entry', function (): void {
+    StorefrontSetting::query()->updateOrCreate(['workspace_id' => $this->store->id], [
+        'config' => ['live' => [
+            'turn_url' => 'turn:relay.test:3478?transport=udp, turn:relay.test:3478?transport=tcp,turns:relay.test:5349',
+            'turn_username' => 'relay-user',
+            'turn_credential' => 'relay-pass',
+        ]],
+    ]);
+
+    $iceServers = app(LiveStreamService::class)->settings($this->store->id)['ice_servers'];
+
+    expect(end($iceServers))->toBe([
+        'urls' => [
+            'turn:relay.test:3478?transport=udp',
+            'turn:relay.test:3478?transport=tcp',
+            'turns:relay.test:5349',
+        ],
+        'username' => 'relay-user',
+        'credential' => 'relay-pass',
+    ]);
+});
+
+it('keeps the stream key out of public storefront live payloads', function (): void {
+    $stream = LiveStream::query()->create([
+        'workspace_id' => $this->store->id,
+        'title' => 'Key check',
+        'slug' => 'key-check',
+        'stream_key' => 'secret-stream-key',
+        'status' => 'ended',
+        'broadcast_platforms' => ['storefront'],
+    ]);
+
+    $service = app(LiveStreamService::class);
+
+    expect($service->formatStream($stream, true, false))->not->toHaveKey('stream_key')
+        ->and($service->formatStream($stream, true, true)['stream_key'])->toBe('secret-stream-key');
+});
+
 it('keeps an ended stream\'s end time and duration when a recording is uploaded later', function (): void {
     $stream = LiveStream::query()->create([
         'workspace_id' => $this->store->id,

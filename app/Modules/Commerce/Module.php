@@ -60,6 +60,7 @@ class Module extends BasePanelModule
             ['label' => 'Inventory', 'route' => 'user.commerce.inventory.index'],
             ['label' => 'POS', 'route' => 'user.commerce.pos.index'],
             ['label' => 'Orders', 'route' => 'user.commerce.orders.index'],
+            ['label' => 'Custom Orders', 'route' => 'user.commerce.pack-templates.index'],
             ['label' => 'Invoices', 'route' => 'user.commerce.custom-invoices.index'],
             ['label' => 'Customers', 'route' => 'user.commerce.customers.index'],
             ['label' => 'Carts', 'route' => 'user.commerce.carts.index'],

@@ -88,10 +88,11 @@ class PackSelectionService
         } else {
             $template = PackTemplate::query()->where('workspace_id', $workspace)->where('published', true)->find($selection['template_id']);
             $this->check((bool) $template, 'This custom pack template is unavailable.');
-            $requirements = $template->only(['min_pieces', 'max_pieces', 'min_products', 'min_colors', 'min_sizes', 'min_variant_quantity']);
+            $requirements = $template->only(['min_pieces', 'max_pieces', 'min_products', 'min_colors', 'min_sizes', 'min_variant_quantity', 'target_weight_kg', 'weight_tolerance_kg']);
             $title = $template->name;
             $products = [];
             $pieces = 0;
+            $weight = 0.0;
             foreach ($selection['items'] as $item) {
                 $v = $this->variant($workspace, $item['variant_id']);
                 $this->check(in_array($v->product_id, $template->product_ids) && $v->product->isWholesaleEnabled(), "{$v->product->name} is not eligible for this pack.");
@@ -99,10 +100,18 @@ class PackSelectionService
                 $this->check($item['quantity'] >= $template->min_variant_quantity, "Each selected variant requires at least {$template->min_variant_quantity} pieces per pack.");
                 $products[$v->product_id][$v->color_id][$v->size] = ($products[$v->product_id][$v->color_id][$v->size] ?? 0) + $item['quantity'];
                 $pieces += $item['quantity'];
+                $weight += $this->unitWeight($v) * $item['quantity'];
                 $rows[] = ['variant_id' => $v->id, 'product_id' => $v->product_id, 'quantity' => $item['quantity'] * $selection['pack_count'], 'mode' => 'wholesale'];
             }
             $this->check($pieces >= $template->min_pieces, "This pack requires at least {$template->min_pieces} pieces; selected {$pieces}.");
             $this->check(! $template->max_pieces || $pieces <= $template->max_pieces, "This pack exceeds its maximum of {$template->max_pieces} pieces.");
+            $weight = round($weight, 3);
+            if ($template->target_weight_kg !== null) {
+                $target = (float) $template->target_weight_kg;
+                $tolerance = (float) $template->weight_tolerance_kg;
+                $this->check(abs($weight - $target) <= $tolerance + 0.0005, 'This pack weighs '.number_format($weight, 2).' kg; it must be '.number_format($target, 2).' kg (±'.number_format($tolerance, 2).' kg).');
+            }
+            $requirements['pack_weight_kg'] = $weight;
             $this->check(count($products) >= $template->min_products, "This pack requires at least {$template->min_products} distinct products.");
             $packInstanceId = (string) Str::uuid();
             foreach ($products as $productId => $colors) {
@@ -110,13 +119,18 @@ class PackSelectionService
                 foreach ($colors as $colorId => $sizes) {
                     $this->check(count($sizes) >= $template->min_sizes, "Each product/color requires at least {$template->min_sizes} distinct sizes.");
                     $orders[] = ['product_id' => $productId, 'mode' => 'wholesale', 'color_id' => $colorId, 'box_count' => $selection['pack_count'], 'size_quantities' => $sizes,
-                        'pack_snapshot' => ['pack_instance_id' => $packInstanceId, 'template_id' => $template->id, 'name' => $template->name, 'requirements' => $requirements, 'selection' => $selection]];
+                        'pack_snapshot' => ['pack_instance_id' => $packInstanceId, 'template_id' => $template->id, 'name' => $template->name, 'requirements' => $requirements, 'weight_kg' => $weight, 'selection' => $selection]];
                 }
             }
         }
         $this->check(array_sum(array_column($rows, 'quantity')) <= 100000, 'A selection may contain at most 100000 pieces.');
 
         return ['selection' => $selection, 'rows' => $rows, 'orders' => $orders, 'requirements' => $requirements, 'name' => $title];
+    }
+
+    public function unitWeight(ProductVariant $variant): float
+    {
+        return (float) ($variant->weight_kg ?? $variant->product?->default_unit_weight_kg ?? 0);
     }
 
     private function variant(int $workspace, int $id): ProductVariant

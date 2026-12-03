@@ -123,6 +123,8 @@ return new class extends Migration
                 $t->unsignedInteger($field)->default(1);
             }
             $t->unsignedInteger('max_pieces')->nullable();
+            $t->decimal('target_weight_kg', 8, 3)->nullable();
+            $t->decimal('weight_tolerance_kg', 8, 3)->default(0.5);
             $t->timestamps();
         });
         Schema::create('commerce_cart_groups', function (Blueprint $t): void {
