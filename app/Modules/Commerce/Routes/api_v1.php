@@ -3,6 +3,7 @@
 use App\Modules\Commerce\Http\Controllers\Api\MobileCustomInvoiceController;
 use App\Modules\Commerce\Http\Controllers\Api\MobileLiveStreamController;
 use App\Modules\Commerce\Http\Controllers\Api\MobileOrderController;
+use App\Modules\Commerce\Http\Controllers\Api\MobileProductController;
 use App\Modules\Workspaces\Http\Middleware\ResolveMobileWorkspace;
 use Illuminate\Support\Facades\Route;
 
@@ -41,4 +42,22 @@ Route::prefix('mobile/workspaces/{workspace}/lives')->middleware(['auth:sanctum'
     Route::post('{live}/stop', [MobileLiveStreamController::class, 'stop']);
     Route::post('{live}/toggle-slider', [MobileLiveStreamController::class, 'toggleSlider']);
     Route::delete('{live}', [MobileLiveStreamController::class, 'destroy']);
+});
+
+Route::prefix('mobile/workspaces/{workspace}')->middleware(['auth:sanctum', ResolveMobileWorkspace::class])->controller(MobileProductController::class)->group(function (): void {
+    Route::get('products', 'index');
+    Route::post('products', 'store');
+    Route::get('products/meta', 'meta');
+    Route::get('products/{product}', 'show')->whereNumber('product');
+    Route::put('products/{product}', 'update')->whereNumber('product');
+    Route::put('products/{product}/options', 'options')->whereNumber('product');
+    Route::put('products/{product}/gallery', 'gallery')->whereNumber('product');
+    Route::get('products/{product}/variants/preview', 'previewVariants')->whereNumber('product');
+    Route::put('products/{product}/variants', 'variants')->whereNumber('product');
+    Route::post('products/{product}/publish', 'publish')->whereNumber('product');
+    Route::delete('products/{product}', 'destroy')->whereNumber('product');
+    Route::post('media', 'uploadMedia');
+    Route::get('inventory/summary', 'inventorySummary');
+    Route::post('inventory/variants/{variant}/adjust', 'adjust')->whereNumber('variant');
+    Route::get('inventory/variants/{variant}/history', 'history')->whereNumber('variant');
 });

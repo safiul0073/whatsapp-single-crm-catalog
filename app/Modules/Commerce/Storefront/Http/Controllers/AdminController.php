@@ -726,25 +726,6 @@ class AdminController extends Controller
         );
     }
 
-    public function stopLive(LiveAdminRequest $r, int $id): RedirectResponse
-    {
-        $w = $this->workspace($r);
-        $stream = LiveStream::query()->where('workspace_id', $w)->findOrFail($id);
-        $validated = $r->validated();
-
-        $this->lives->stopStream(
-            $stream,
-            $r->file('video'),
-            $r->file('thumbnail'),
-            array_key_exists('add_to_slider', $validated) ? (bool) $validated['add_to_slider'] : null,
-            ! empty($validated['slider_id']) ? (int) $validated['slider_id'] : null,
-            ! empty($validated['duration_seconds']) ? (int) $validated['duration_seconds'] : null,
-            $validated['video_url'] ?? null,
-        );
-
-        return $this->redirectLivePage($r, 'user.commerce.storefront.live', 'Live broadcast ended and recording updated.');
-    }
-
     public function deleteLive(Request $r, int $id): RedirectResponse
     {
         $w = $this->workspace($r);

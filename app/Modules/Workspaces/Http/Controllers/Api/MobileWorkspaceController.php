@@ -18,7 +18,8 @@ class MobileWorkspaceController extends Controller
                     ->orWhereHas('members', fn ($members) => $members->where('users.id', $request->user()->id)
                         ->where('workspace_members.status', WorkspaceMemberStatus::Active->value));
             })->orderBy('name')->get(['id', 'name', 'slug', 'owner_id']);
+        $userId = $request->user()->id;
 
-        return response()->json(['data' => $workspaces]);
+        return response()->json(['data' => $workspaces->map(fn (Workspace $workspace): array => $workspace->only(['id', 'name', 'slug', 'owner_id']) + ['is_owner' => $workspace->owner_id === $userId])]);
     }
 }

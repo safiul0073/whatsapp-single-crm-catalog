@@ -324,20 +324,24 @@ class ProductService
                 }
             }
 
+            // Variants are only archived when their color or size was removed (kept for order history).
+            // When that combination is back on the product, revive the row and link it to the current color.
+            $revived = $existing?->status === 'archived';
+
             return [
                 'id' => $existing?->id,
-                'color_id' => $existing?->color_id ?? $colorId,
+                'color_id' => $revived ? ($colorId ?? $existing->color_id) : ($existing?->color_id ?? $colorId),
                 'size' => $existing?->size ?? ($attributes['size'] ?? null),
                 'attributes' => $attributes,
                 'sku' => $existing?->sku ?? Str::limit($generated, 120, ''),
                 'meta_retailer_id' => $existing?->meta_retailer_id ?? Str::limit($generated, 120, ''),
-                'media_id' => $existing?->media_id ?? $colorMediaId,
+                'media_id' => $revived ? ($colorMediaId ?? $existing->media_id) : ($existing?->media_id ?? $colorMediaId),
                 'price' => $existing?->price ?? $product->single_piece_price,
                 'compare_at_price' => $existing?->compare_at_price,
                 'stock_quantity' => $existing?->stock_quantity ?? 0,
                 'weight_kg' => $existing?->weight_kg ?? $sizeWeightKg ?? $product->default_unit_weight_kg,
                 'package_dimensions' => $existing?->package_dimensions,
-                'status' => $existing?->status ?? 'active',
+                'status' => $revived ? 'active' : ($existing?->status ?? 'active'),
             ];
         })->values()->all();
     }

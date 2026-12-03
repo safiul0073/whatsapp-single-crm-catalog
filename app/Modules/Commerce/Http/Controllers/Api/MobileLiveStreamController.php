@@ -10,6 +10,7 @@ use App\Modules\Commerce\Storefront\Models\LiveStream;
 use App\Modules\Commerce\Storefront\Models\StorefrontSlider;
 use App\Modules\Commerce\Storefront\Services\FacebookLiveService;
 use App\Modules\Commerce\Storefront\Services\LiveStreamService;
+use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -88,6 +89,7 @@ class MobileLiveStreamController extends Controller
     public function store(LiveAdminRequest $request): JsonResponse
     {
         $this->authorizeLive($request, 'commerce.storefront.marketing');
+        $this->authorizeBroadcast($request);
 
         $workspaceId = (int) $request->attributes->get('mobile_workspace_id');
         $validated = $request->validated();
@@ -132,6 +134,7 @@ class MobileLiveStreamController extends Controller
     public function start(LiveAdminRequest $request, string $workspace, string $live): JsonResponse
     {
         $this->authorizeLive($request, 'commerce.storefront.marketing');
+        $this->authorizeBroadcast($request);
 
         $workspaceId = (int) $request->attributes->get('mobile_workspace_id');
         $liveId = (string) ($request->route('live') ?? $live);
@@ -162,6 +165,7 @@ class MobileLiveStreamController extends Controller
     public function signal(LiveAdminRequest $request, string $workspace, string $live): JsonResponse
     {
         $this->authorizeLive($request, 'commerce.storefront.marketing');
+        $this->authorizeBroadcast($request);
 
         $workspaceId = (int) $request->attributes->get('mobile_workspace_id');
         $liveId = (string) ($request->route('live') ?? $live);
@@ -241,6 +245,7 @@ class MobileLiveStreamController extends Controller
     public function chunk(LiveAdminRequest $request, string $workspace, string $live): JsonResponse
     {
         $this->authorizeLive($request, 'commerce.storefront.marketing');
+        $this->authorizeBroadcast($request);
 
         $workspaceId = (int) $request->attributes->get('mobile_workspace_id');
         $liveId = (string) ($request->route('live') ?? $live);
@@ -259,6 +264,7 @@ class MobileLiveStreamController extends Controller
     public function stop(LiveAdminRequest $request, string $workspace, string $live): JsonResponse
     {
         $this->authorizeLive($request, 'commerce.storefront.marketing');
+        $this->authorizeBroadcast($request);
 
         $workspaceId = (int) $request->attributes->get('mobile_workspace_id');
         $liveId = (string) ($request->route('live') ?? $live);
@@ -331,5 +337,14 @@ class MobileLiveStreamController extends Controller
     private function authorizeLive(Request $request, string ...$permissions): void
     {
         abort_unless($request->user()?->canAny($permissions), 403);
+    }
+
+    /**
+     * Going live (creating, starting, streaming, stopping) is reserved for the store owner in the Seller app.
+     */
+    private function authorizeBroadcast(Request $request): void
+    {
+        $workspace = Workspace::query()->find((int) $request->attributes->get('mobile_workspace_id'));
+        abort_unless($workspace && $request->user() && $workspace->isOwner($request->user()), 403, __('Only the store owner can go live.'));
     }
 }

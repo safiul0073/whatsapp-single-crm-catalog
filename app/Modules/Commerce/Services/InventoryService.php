@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Services;
 
+use App\Models\User;
 use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
@@ -200,5 +201,65 @@ class InventoryService
         $low = (int) ($row->low_count ?? 0);
 
         return ['total' => $total, 'out' => $out, 'low' => $low, 'in' => $total - $out - $low, 'units' => (int) ($row->units ?? 0), 'threshold' => $threshold];
+    }
+
+    /**
+     * A variant's stock after an adjustment, plus the refreshed page counts.
+     *
+     * @return array{stock_quantity: int, reserved: int, available: int, status: string, summary: array<string, int>}
+     */
+    public function variantState(ProductVariant $variant): array
+    {
+        $stock = (int) $variant->stock_quantity;
+        $reserved = ProductVariant::reservedQuantities([$variant->id])[$variant->id] ?? 0;
+        $summary = $this->summary($variant->workspace_id);
+
+        return [
+            'stock_quantity' => $stock,
+            'reserved' => $reserved,
+            'available' => $variant->availableQuantity($reserved),
+            'status' => $this->status($stock, $summary['threshold']),
+            'summary' => $summary,
+        ];
+    }
+
+    /**
+     * A variant's recent stock changes with readable reasons and who made them.
+     *
+     * @return list<array{id: int, at: ?string, reason: string, note: ?string, delta: int, after: mixed, by: ?string, order_id: ?int}>
+     */
+    public function history(ProductVariant $variant): array
+    {
+        $movements = $this->movements($variant);
+        $users = User::query()->whereIn('id', $movements->pluck('metadata.user_id')->filter()->unique())->get()->mapWithKeys(fn (User $user): array => [$user->id => $user->name]);
+
+        return $movements->map(fn (InventoryMovement $movement): array => [
+            'id' => $movement->id,
+            'at' => $movement->created_at?->toDayDateTimeString(),
+            'reason' => $this->label($movement),
+            'note' => $movement->metadata['note'] ?? null,
+            'delta' => (int) $movement->quantity_delta,
+            'after' => $movement->metadata['after'] ?? null,
+            'by' => $users[$movement->metadata['user_id'] ?? 0] ?? null,
+            'order_id' => $movement->order_id ? (int) $movement->order_id : null,
+        ])->values()->all();
+    }
+
+    public function label(InventoryMovement $movement): string
+    {
+        return match ($movement->reason) {
+            'manual_adjustment' => match ($movement->metadata['type'] ?? null) {
+                'restock' => __('Restocked'),
+                'correction' => __('Stock count correction'),
+                'damaged' => __('Damaged or lost'),
+                'returned' => __('Customer return'),
+                default => __('Manual change'),
+            },
+            'product_edit' => __('Changed in product editor'),
+            'order_paid' => __('Order paid'),
+            'order_cancelled' => __('Order cancelled'),
+            'order_edited' => __('Order edited'),
+            default => str($movement->reason)->replace('_', ' ')->ucfirst()->toString(),
+        };
     }
 }

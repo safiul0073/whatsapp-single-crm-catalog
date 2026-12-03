@@ -101,7 +101,8 @@ class WhatsAppCustomerAuthService
             abort_unless($settings->enabled, 503, 'WhatsApp login is temporarily unavailable.');
             $challenge = WhatsAppAuthChallenge::query()->where('workspace_id', $workspaceId)->lockForUpdate()->findOrFail($id);
             abort_unless(hash_equals($challenge->session_hash, hash('sha256', $data['session_binding'])), 404);
-            if ($challenge->invalidated_at || $challenge->expires_at->isPast() || $challenge->verified_at || $challenge->attempts >= 5 || $challenge->send_status !== 'sent') {
+            $isUnfinishedRetry = $challenge->verified_at && ! $challenge->consumed_at && $challenge->grant_expires_at?->isFuture();
+            if ($challenge->invalidated_at || $challenge->expires_at->isPast() || ($challenge->verified_at && ! $isUnfinishedRetry) || $challenge->attempts >= 5 || $challenge->send_status !== 'sent') {
                 return ['error' => 'This code has expired or was already used. Request a new code.'];
             }
             $challenge->increment('attempts');
@@ -109,7 +110,7 @@ class WhatsAppCustomerAuthService
                 return ['error' => 'The verification code is incorrect.'];
             }
             $grant = Str::random(64);
-            $challenge->update(['verified_at' => now(), 'grant_hash' => hash('sha256', $grant), 'grant_expires_at' => now()->addMinutes(10)]);
+            $challenge->update(['verified_at' => $challenge->verified_at ?? now(), 'grant_hash' => hash('sha256', $grant), 'grant_expires_at' => now()->addMinutes(10)]);
 
             return ['phone' => $challenge->phone, 'grant' => $grant, 'expires_in' => 600];
         });

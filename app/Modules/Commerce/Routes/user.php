@@ -239,7 +239,6 @@ Route::prefix('commerce/storefront')->name('commerce.storefront.')->group(functi
     Route::post('live-settings/facebook/connect', [$c, 'connectFacebookLive'])->middleware(['permission:commerce.storefront.settings', 'can:meta-social.manage'])->name('live.facebook.connect');
     Route::post('lives', [$c, 'storeLive'])->middleware('permission:commerce.storefront.marketing')->name('lives.store');
     Route::post('lives/{id}/toggle-slider', [$c, 'toggleLiveSlider'])->middleware('permission:commerce.storefront.marketing')->name('lives.toggle-slider');
-    Route::post('lives/{id}/stop', [$c, 'stopLive'])->middleware('permission:commerce.storefront.marketing')->name('lives.stop');
     Route::delete('lives/{id}', [$c, 'deleteLive'])->middleware('permission:commerce.storefront.marketing')->name('lives.destroy');
 });
 

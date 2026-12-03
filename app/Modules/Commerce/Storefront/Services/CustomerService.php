@@ -23,6 +23,12 @@ class CustomerService
                 'last_login_channel' => $channel,
             ];
             if ($verified) {
+                Customer::query()
+                    ->where('workspace_id', $contact->workspace_id)
+                    ->where('verified_phone', $contact->phone)
+                    ->whereKeyNot($customer->id)
+                    ->whereDoesntHave('contact', fn ($query) => $query->where('phone', $contact->phone))
+                    ->update(['verified_phone' => null]);
                 $updates['verified_phone'] = $contact->phone;
                 $updates['verified_at'] = now();
                 $updates['registered_at'] = $customer->registered_at ?? now();

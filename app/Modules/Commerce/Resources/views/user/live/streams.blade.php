@@ -39,7 +39,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 class="text-base font-semibold text-title">{{ __('Active & Scheduled Broadcasts') }}</h2>
-                            <p class="text-xs text-body">{{ __('Go live from the Store Owner Mobile App or schedule upcoming sessions here. Completed broadcasts move to the Videos library.') }}</p>
+                            <p class="text-xs text-body">{{ __('Only the store owner can go live, from the FashionFiest Seller app. Schedule upcoming sessions here. Completed broadcasts move to the Videos library.') }}</p>
                         </div>
                         <a href="{{ route('user.commerce.storefront.videos') }}" class="btn btn-outline btn-sm rounded-xl px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5">
                             <i class="ph ph-video-camera text-base"></i>
@@ -51,7 +51,7 @@
                         <div class="rounded-xl border border-dashed border-neutral-200 py-12 text-center dark:border-neutral-800">
                             <i class="ph ph-broadcast text-3xl text-neutral-400"></i>
                             <p class="mt-2 text-sm font-semibold text-title">{{ __('No active or scheduled live streams') }}</p>
-                            <p class="mt-1 text-xs text-body">{{ __('Schedule an upcoming broadcast on the right or go live directly from the Store Owner Mobile App.') }}</p>
+                            <p class="mt-1 text-xs text-body">{{ __('Schedule an upcoming broadcast on the right. The store owner goes live from the FashionFiest Seller app.') }}</p>
                         </div>
                     @else
                         <div class="overflow-x-auto">
@@ -108,15 +108,6 @@
                                             </td>
                                             <td class="py-3.5 pl-3 text-right">
                                                 <div class="inline-flex items-center gap-2">
-                                                    @if($stream->status === 'live')
-                                                        <form method="POST" action="{{ route('user.commerce.storefront.lives.stop', $stream->id) }}">
-                                                            @csrf
-                                                            <input type="hidden" name="_return" value="live">
-                                                            <button type="submit" class="btn btn-outline btn-sm rounded-lg px-2.5 py-1 text-[11px] text-amber-600 border-amber-300">
-                                                                {{ __('End Live') }}
-                                                            </button>
-                                                        </form>
-                                                    @endif
                                                     <form method="POST" action="{{ route('user.commerce.storefront.lives.destroy', $stream->id) }}">
                                                         @csrf
                                                         @method('DELETE')
