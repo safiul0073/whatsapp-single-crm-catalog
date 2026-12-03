@@ -51,8 +51,10 @@ class LiveStreamService
             ? $raw['ice_servers']
             : self::DEFAULT_ICE_SERVERS;
 
-        if (! empty($raw['turn_url'])) {
-            $turnEntry = ['urls' => [(string) $raw['turn_url']]];
+        $turnUrls = preg_split('/[\s,]+/', (string) ($raw['turn_url'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        if ($turnUrls !== []) {
+            $turnEntry = ['urls' => $turnUrls];
             if (! empty($raw['turn_username'])) {
                 $turnEntry['username'] = (string) $raw['turn_username'];
             }
@@ -697,7 +699,6 @@ class LiveStreamService
             'description' => $stream->description,
             'status' => $stream->status,
             'broadcast_platforms' => $stream->broadcast_platforms ?? ['storefront'],
-            'stream_key' => $stream->stream_key,
             'facebook_status' => $stream->facebook_status,
             'facebook_permalink_url' => $stream->facebook_permalink_url,
             'thumbnail_url' => $stream->thumbnailUrl(),
@@ -745,6 +746,7 @@ class LiveStreamService
         }
 
         if ($includeOwnerFields) {
+            $payload['stream_key'] = $stream->stream_key;
             $payload['facebook_live_id'] = $stream->facebook_live_id;
             $payload['facebook_stream_url'] = $stream->facebook_stream_url;
             $payload['facebook_error'] = $stream->facebook_error;

@@ -29,6 +29,8 @@ class PackTemplateRequest extends FormRequest
             'min_colors' => ['required', 'integer', 'min:1', 'max:100'],
             'min_sizes' => ['required', 'integer', 'min:1', 'max:20'],
             'min_variant_quantity' => ['required', 'integer', 'min:1', 'max:10000'],
+            'target_weight_kg' => ['nullable', 'numeric', 'min:0.001', 'max:99999'],
+            'weight_tolerance_kg' => ['required', 'numeric', 'min:0', 'max:1000'],
         ];
     }
 

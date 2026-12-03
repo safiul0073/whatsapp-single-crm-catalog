@@ -552,3 +552,55 @@ it('builds a standard pack from the remaining sizes when the owner sets a sold-o
     expect($res->json('data.items'))->toHaveCount(1)
         ->and($res->json('data.items.0.quantity'))->toBe(6);
 });
+
+function weightPackFixture($test, float $target): array
+{
+    $selection = mixedPackFixture($test);
+    $template = PackTemplate::query()->findOrFail($selection['template_id']);
+    $template->update(['target_weight_kg' => $target, 'weight_tolerance_kg' => 0.5]);
+    ProductVariant::query()->whereIn('id', array_column($selection['items'], 'variant_id'))->update(['weight_kg' => 3.75]);
+
+    return $selection;
+}
+
+it('accepts a custom pack only when it reaches the template weight within tolerance', function () {
+    // 4 variants x 2 pcs x 3.75 kg = 30 kg
+    $exact = weightPackFixture($this, 30);
+    expect(app(PackSelectionService::class)->validate($this->store->id, $exact)['requirements']['pack_weight_kg'])->toBe(30.0);
+
+    PackTemplate::query()->whereKey($exact['template_id'])->update(['target_weight_kg' => 30.4]);
+    expect(app(PackSelectionService::class)->validate($this->store->id, $exact)['requirements']['pack_weight_kg'])->toBe(30.0);
+
+    foreach ([31, 29] as $target) {
+        PackTemplate::query()->whereKey($exact['template_id'])->update(['target_weight_kg' => $target]);
+        expect(fn () => app(PackSelectionService::class)->validate($this->store->id, $exact))
+            ->toThrow(ValidationException::class, 'This pack weighs 30.00 kg');
+    }
+});
+
+it('falls back to the product default unit weight when a variant has no weight', function () {
+    $selection = mixedPackFixture($this);
+    Product::query()->whereIn('id', PackTemplate::query()->findOrFail($selection['template_id'])->product_ids)->update(['default_unit_weight_kg' => 1.5]);
+
+    expect(app(PackSelectionService::class)->validate($this->store->id, $selection)['requirements']['pack_weight_kg'])->toBe(12.0);
+});
+
+it('lets a weight pack skip a sold-out color and previews its weight and shipping estimate', function () {
+    $selection = weightPackFixture($this, 30);
+    $first = ProductVariant::query()->findOrFail($selection['items'][0]['variant_id']);
+    $red = ProductColor::query()->create(['workspace_id' => $this->store->id, 'product_id' => $first->product_id, 'name' => 'Red', 'slug' => 'red']);
+    ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $first->product_id, 'color_id' => $red->id, 'sku' => 'red-s', 'meta_retailer_id' => 'red-s', 'size' => 'S', 'price' => 20, 'stock_quantity' => 0, 'status' => 'out_of_stock']);
+
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
+    $method = ShippingMethod::query()->create(['workspace_id' => $this->store->id, 'name' => 'Cargo', 'code' => 'cargo', 'type' => 'standard', 'is_active' => true]);
+    ShippingRate::query()->create(['workspace_id' => $this->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $method->id, 'min_weight_kg' => 0, 'max_weight_kg' => 100, 'price' => 10, 'price_per_kg' => 2, 'currency' => 'USD', 'is_active' => true]);
+
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $res = $this->postJson('/api/storefront/v1/cart/groups/preview', ['selection' => $selection], [...$this->headers, 'X-Cart-Token' => $token])->assertOk();
+
+    expect($res->json('data.pack_weight.per_pack_kg'))->toEqual(30)
+        ->and($res->json('data.pack_weight.target_kg'))->toEqual(30)
+        ->and($res->json('data.pack_weight.shipping_estimate.price'))->toBe('70.00')
+        ->and($res->json('data.pack_weight.shipping_estimate.country'))->toBe('BD');
+});

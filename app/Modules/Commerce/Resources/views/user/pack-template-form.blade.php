@@ -49,6 +49,8 @@
                  description: '{{ addslashes(old('description', $template->description ?? '')) }}',
                  minPieces: {{ old('min_pieces', $template->min_pieces ?? 12) }},
                  maxPieces: '{{ old('max_pieces', $template->max_pieces ?? '') }}',
+                 targetWeight: '{{ old('target_weight_kg', $template->target_weight_kg ?? '') }}',
+                 weightTolerance: '{{ old('weight_tolerance_kg', $template->weight_tolerance_kg ?? 0.5) }}',
                  minProducts: {{ old('min_products', $template->min_products ?? 1) }},
                  minColors: {{ old('min_colors', $template->min_colors ?? 1) }},
                  minSizes: {{ old('min_sizes', $template->min_sizes ?? 1) }},
@@ -149,6 +151,32 @@
                                 min="1"
                                 placeholder="{{ __('No maximum') }}">
                             <span class="text-[11px] text-slate-400 mt-1 block">{{ __('Optional upper limit for single pack') }}</span>
+                        </label>
+
+                        <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {{ __('Target Pack Weight (kg, Optional)') }}
+                            <input
+                                class="mt-1.5 block w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none transition"
+                                type="number"
+                                step="0.001"
+                                name="target_weight_kg"
+                                x-model="targetWeight"
+                                min="0.001"
+                                placeholder="{{ __('e.g. 30') }}">
+                            <span class="text-[11px] text-slate-400 mt-1 block">{{ __('Buyer fills the pack with any in-stock colors and sizes up to this weight; shipping is quoted for it') }}</span>
+                        </label>
+
+                        <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {{ __('Weight Tolerance (kg)') }} *
+                            <input
+                                class="mt-1.5 block w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none transition"
+                                type="number"
+                                step="0.001"
+                                name="weight_tolerance_kg"
+                                x-model="weightTolerance"
+                                min="0"
+                                required>
+                            <span class="text-[11px] text-slate-400 mt-1 block">{{ __('Allowed difference from the target weight') }}</span>
                         </label>
 
                         <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -400,6 +428,8 @@
                 description: initial.description || '',
                 minPieces: initial.minPieces || 12,
                 maxPieces: initial.maxPieces || '',
+                targetWeight: initial.targetWeight || '',
+                weightTolerance: initial.weightTolerance ?? 0.5,
                 minProducts: initial.minProducts || 1,
                 minColors: initial.minColors || 1,
                 minSizes: initial.minSizes || 1,

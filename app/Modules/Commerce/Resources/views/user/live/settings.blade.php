@@ -255,7 +255,8 @@
                     </div>
                     <div>
                         <label for="live_turn_url" class="form-label text-sm font-medium">{{ __('TURN relay URL') }} <span class="font-normal text-body">({{ __('optional') }})</span></label>
-                        <input id="live_turn_url" type="text" name="turn_url" value="{{ old('turn_url', $liveCfg['turn_url'] ?? '') }}" class="form-input mt-1.5 w-full rounded-xl font-mono text-sm" placeholder="turn:turn.example.com:3478">
+                        <input id="live_turn_url" type="text" name="turn_url" value="{{ old('turn_url', $liveCfg['turn_url'] ?? '') }}" class="form-input mt-1.5 w-full rounded-xl font-mono text-sm" placeholder="turn:turn.example.com:3478, turns:turn.example.com:5349">
+                        <p class="mt-1 text-xs text-body">{{ __('Separate several relay URLs with commas, e.g. a turns: URL for networks that block UDP.') }}</p>
                     </div>
                     <div>
                         <label for="live_turn_username" class="form-label text-sm font-medium">{{ __('TURN username') }}</label>

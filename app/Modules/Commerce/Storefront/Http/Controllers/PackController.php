@@ -13,6 +13,8 @@ use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\CatalogService;
 use App\Modules\Commerce\Storefront\Services\PackSelectionService;
+use App\Modules\Shipping\Models\ShippingZoneCountry;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,7 @@ use Illuminate\Validation\ValidationException;
 
 class PackController extends Controller
 {
-    public function __construct(private CartService $carts, private PackSelectionService $packs, private MetaConversionsService $conversions) {}
+    public function __construct(private CartService $carts, private PackSelectionService $packs, private MetaConversionsService $conversions, private ShippingCalculatorService $shipping) {}
 
     public function templates(Request $r): JsonResponse
     {
@@ -109,6 +111,7 @@ class PackController extends Controller
                     'violations' => $previewGroup['violations'] ?? [],
                     'items' => $previewGroup['items'] ?? [],
                 ] : null;
+                $summary['pack_weight'] = $this->packWeight($r, $expanded);
                 $connection->rollBack();
             } else {
                 if (! $id) {
@@ -122,6 +125,35 @@ class PackController extends Controller
             $connection->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Total weight of the previewed custom pack and the shipping estimate for that weight.
+     */
+    private function packWeight(PackRequest $r, array $expanded): ?array
+    {
+        if (($expanded['selection']['type'] ?? null) !== 'custom_pack') {
+            return null;
+        }
+        $workspace = $r->attributes->get('store_workspace');
+        $perPack = (float) ($expanded['requirements']['pack_weight_kg'] ?? 0);
+        $packCount = max(1, (int) ($expanded['selection']['pack_count'] ?? 1));
+        $country = strtoupper((string) ($r->validated('country') ?: ShippingZoneCountry::query()->where('workspace_id', $workspace->id)->orderBy('id')->value('country_code')));
+        $estimate = null;
+        if ($country !== '') {
+            $quote = $this->shipping->getQuote($workspace, $expanded['rows'], $country);
+            if ($quote['selected_rate']) {
+                $estimate = ['price' => number_format((float) $quote['shipping_price'], 2, '.', ''), 'currency' => $quote['shipping_currency'], 'country' => $country, 'method' => $quote['selected_rate']->method?->name];
+            }
+        }
+
+        return [
+            'per_pack_kg' => $perPack,
+            'total_kg' => round($perPack * $packCount, 3),
+            'target_kg' => $expanded['requirements']['target_weight_kg'] ?? null,
+            'tolerance_kg' => $expanded['requirements']['weight_tolerance_kg'] ?? null,
+            'shipping_estimate' => $estimate,
+        ];
     }
 
     public function destroy(Request $r, int $id): JsonResponse

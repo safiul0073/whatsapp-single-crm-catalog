@@ -12,6 +12,6 @@ class PackTemplate extends Model
 
     protected function casts(): array
     {
-        return ['product_ids' => 'array', 'published' => 'boolean'];
+        return ['product_ids' => 'array', 'published' => 'boolean', 'target_weight_kg' => 'float', 'weight_tolerance_kg' => 'float'];
     }
 }

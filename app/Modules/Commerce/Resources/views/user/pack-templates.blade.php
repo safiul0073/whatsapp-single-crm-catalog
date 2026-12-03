@@ -151,6 +151,12 @@
                             <span class="text-[11px] text-slate-400 font-medium flex items-center gap-1"><i class="ph ph-prohibit text-emerald-600 dark:text-emerald-400"></i> {{ __('Pack Cap') }}</span>
                             <span class="text-sm font-bold text-slate-900 dark:text-white mt-1 block">{{ $template->max_pieces ? 'Max ' . $template->max_pieces . ' pcs' : __('No limit') }}</span>
                         </div>
+                        @if ($template->target_weight_kg)
+                            <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                                <span class="text-[11px] text-slate-400 font-medium flex items-center gap-1"><i class="ph ph-scales text-emerald-600 dark:text-emerald-400"></i> {{ __('Pack Weight') }}</span>
+                                <span class="text-sm font-bold text-slate-900 dark:text-white mt-1 block">{{ rtrim(rtrim(number_format($template->target_weight_kg, 3), '0'), '.') }} kg ± {{ rtrim(rtrim(number_format($template->weight_tolerance_kg, 3), '0'), '.') }}</span>
+                            </div>
+                        @endif
                         <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                             <span class="text-[11px] text-slate-400 font-medium flex items-center gap-1"><i class="ph ph-t-shirt text-emerald-600 dark:text-emerald-400"></i> {{ __('Min Products') }}</span>
                             <span class="text-sm font-bold text-slate-900 dark:text-white mt-1 block">≥ {{ $template->min_products }} styles</span>
