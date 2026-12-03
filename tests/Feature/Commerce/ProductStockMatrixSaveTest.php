@@ -110,6 +110,28 @@ it('updates and shows stock when the variant attribute differs from the option v
         ->assertSee('name="stock_matrix[1][0]"', false);
 });
 
+it('revives an archived variant when its color is added back to the product', function (): void {
+    $product = stockMatrixProduct(['Gray'], ['S']);
+    $oldColor = $product->colors()->create(['workspace_id' => $product->workspace_id, 'name' => 'Gray', 'hex_code' => '#bdbdbd']);
+    $variant = $product->variants()->create([
+        'workspace_id' => $product->workspace_id, 'color_id' => $oldColor->id, 'sku' => 'KIDS-GRAY-S', 'meta_retailer_id' => 'KIDS-GRAY-S', 'price' => 20,
+        'stock_quantity' => 0, 'attributes' => ['color' => 'Gray', 'size' => 'S'], 'size' => 'S', 'status' => 'archived',
+    ]);
+    $oldColor->delete();
+    $gray = $product->colors()->create(['workspace_id' => $product->workspace_id, 'name' => 'Gray', 'hex_code' => '#bdbdbd']);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Gray'], 'stock_matrix_sizes' => ['S'], 'stock_matrix' => [[19]],
+    ])->assertSessionHasNoErrors();
+
+    $variant->refresh();
+    expect($variant->status)->toBe('active')
+        ->and($variant->stock_quantity)->toBe(19)
+        ->and($variant->color_id)->toBe($gray->id)
+        ->and($product->variants()->count())->toBe(1);
+});
+
 it('shows the live variant stock in the matrix when an archived duplicate exists', function (): void {
     $product = stockMatrixProduct(['KHAKI/ TOUPI'], ['S']);
     foreach ([['OLD-KHAKI-S', 'archived', 3], ['NEW-KHAKI-S', 'active', 9]] as [$sku, $status, $stock]) {

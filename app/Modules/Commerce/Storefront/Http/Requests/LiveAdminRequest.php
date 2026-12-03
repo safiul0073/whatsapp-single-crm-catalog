@@ -77,7 +77,7 @@ class LiveAdminRequest extends FormRequest
             'chunk' => [
                 'chunk' => 'required|file|max:102400',
             ],
-            'stop', 'stopLive' => [
+            'stop' => [
                 'video' => 'nullable|file|mimes:mp4,webm,mov|max:512000',
                 'video_url' => ['nullable', 'string', 'max:500', 'regex:'.LiveStream::YOUTUBE_REGEX],
                 'thumbnail' => 'nullable|file|mimes:jpg,jpeg,png,webp|max:10240',

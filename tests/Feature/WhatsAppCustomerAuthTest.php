@@ -4,6 +4,7 @@ use App\Modules\Commerce\Models\CustomerAuthSetting;
 use App\Modules\Commerce\Models\WhatsAppAuthChallenge;
 use App\Modules\Commerce\Models\WhatsAppCustomerRegistration;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
+use App\Modules\Commerce\Storefront\Services\CustomerService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
@@ -78,6 +79,7 @@ it('persists five incorrect attempts and rejects the correct code afterwards', f
 
 it('rejects expired codes and verified-code replay', function () {
     $payload = customerAuthVerified($this);
+    $this->auth->register($this->workspace->id, $payload);
     $code = $this->sent[0]['components'][0]['parameters'][0]['text'];
     expect(fn () => $this->auth->verify($this->workspace->id, $payload['challenge_id'], ['session_binding' => $this->challengeData['session_binding'], 'code' => $code]))->toThrow(ValidationException::class);
     $this->travel(6)->minutes();
@@ -228,4 +230,37 @@ it('sends no welcome and keeps login working when no welcome template is selecte
     $registration = WhatsAppCustomerRegistration::where('workspace_id', $this->workspace->id)->first();
     $this->auth->sendWelcome($registration->id);
     expect($registration->fresh()->welcome_status)->toBe('skipped')->and($this->sent)->toHaveCount(1)->and($this->auth->available($this->workspace->id))->toBeTrue();
+});
+
+it('lets the same session retry a verified code that was never consumed and rotates the grant', function () {
+    $payload = customerAuthVerified($this);
+    $code = $this->sent[0]['components'][0]['parameters'][0]['text'];
+    $retry = $this->auth->verify($this->workspace->id, $payload['challenge_id'], ['session_binding' => $this->challengeData['session_binding'], 'code' => $code]);
+    expect($retry['grant'])->not->toBe($payload['grant'])->and($retry['phone'])->toBe($this->challengeData['phone']);
+    expect(fn () => $this->auth->register($this->workspace->id, $payload))->toThrow(HttpException::class);
+    $result = $this->auth->register($this->workspace->id, [...$payload, 'grant' => $retry['grant']]);
+    expect($result['phone'])->toBe($this->challengeData['phone']);
+    expect(fn () => $this->auth->verify($this->workspace->id, $payload['challenge_id'], ['session_binding' => $this->challengeData['session_binding'], 'code' => $code]))
+        ->toThrow(ValidationException::class, 'This code has expired or was already used. Request a new code.');
+});
+
+it('counts wrong codes against a verified but unconsumed challenge', function () {
+    $payload = customerAuthVerified($this);
+    expect(fn () => $this->auth->verify($this->workspace->id, $payload['challenge_id'], ['session_binding' => $this->challengeData['session_binding'], 'code' => '000000']))
+        ->toThrow(ValidationException::class, 'The verification code is incorrect.');
+    expect(WhatsAppAuthChallenge::find($payload['challenge_id'])->attempts)->toBe(2);
+});
+
+it('moves a verified phone off a customer whose contact no longer has that number', function () {
+    $phone = $this->challengeData['phone'];
+    $old = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $this->workspace->id, 'phone' => $phone, 'name' => 'Old owner', 'source' => 'manual', 'opt_in_status' => 'unknown']));
+    $oldCustomer = app(CustomerService::class)->enroll($old, true);
+    Contact::withoutEvents(fn () => $old->update(['phone' => '+8801700000999']));
+    $new = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $this->workspace->id, 'phone' => $phone, 'name' => 'New owner', 'source' => 'website', 'opt_in_status' => 'unknown']));
+
+    $newCustomer = app(CustomerService::class)->enroll($new, true);
+
+    expect($newCustomer->fresh()->verified_phone)->toBe($phone)
+        ->and($oldCustomer->fresh()->verified_phone)->toBeNull()
+        ->and($oldCustomer->fresh()->contact_id)->toBe($old->id);
 });

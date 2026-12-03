@@ -3,11 +3,9 @@
 namespace App\Modules\Commerce\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use App\Modules\Commerce\Http\Requests\InventoryAdjustmentRequest;
 use App\Modules\Commerce\Http\Requests\InventoryColorRemovalRequest;
 use App\Modules\Commerce\Models\Category;
-use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\InventoryService;
@@ -90,55 +88,20 @@ class InventoryController extends Controller
         $this->assertWorkspace($request, $variant->workspace_id);
         $data = $request->validated();
         $variant = $this->inventory->adjust($variant, $data['mode'], (int) $data['quantity'], $data['reason'], $data['note'] ?? null, $request->user()->id, $data['idempotency_key']);
-        $stock = (int) $variant->stock_quantity;
-        $reserved = ProductVariant::reservedQuantities([$variant->id])[$variant->id] ?? 0;
-        $summary = $this->inventory->summary($variant->workspace_id);
 
         return response()->json([
-            'message' => __(':sku now has :count in stock.', ['sku' => $variant->sku, 'count' => number_format($stock)]),
-            'stock_quantity' => $stock,
-            'reserved' => $reserved,
-            'available' => $variant->availableQuantity($reserved),
-            'status' => $this->inventory->status($stock, $summary['threshold']),
-            'summary' => $summary,
-        ]);
+            'message' => __(':sku now has :count in stock.', ['sku' => $variant->sku, 'count' => number_format((int) $variant->stock_quantity)]),
+        ] + $this->inventory->variantState($variant));
     }
 
     public function history(Request $request, ProductVariant $variant): JsonResponse
     {
         $this->assertWorkspace($request, $variant->workspace_id);
-        $movements = $this->inventory->movements($variant);
-        $users = User::query()->whereIn('id', $movements->pluck('metadata.user_id')->filter()->unique())->get()->mapWithKeys(fn (User $user): array => [$user->id => $user->name]);
         $canViewOrders = $request->user()->can('commerce.orders.view');
 
-        return response()->json(['data' => $movements->map(fn (InventoryMovement $movement): array => [
-            'id' => $movement->id,
-            'at' => $movement->created_at?->toDayDateTimeString(),
-            'reason' => $this->label($movement),
-            'note' => $movement->metadata['note'] ?? null,
-            'delta' => (int) $movement->quantity_delta,
-            'after' => $movement->metadata['after'] ?? null,
-            'by' => $users[$movement->metadata['user_id'] ?? 0] ?? null,
-            'order_url' => $movement->order_id && $canViewOrders ? route('user.commerce.orders.show', $movement->order_id) : null,
-        ])->values()]);
-    }
-
-    protected function label(InventoryMovement $movement): string
-    {
-        return match ($movement->reason) {
-            'manual_adjustment' => match ($movement->metadata['type'] ?? null) {
-                'restock' => __('Restocked'),
-                'correction' => __('Stock count correction'),
-                'damaged' => __('Damaged or lost'),
-                'returned' => __('Customer return'),
-                default => __('Manual change'),
-            },
-            'product_edit' => __('Changed in product editor'),
-            'order_paid' => __('Order paid'),
-            'order_cancelled' => __('Order cancelled'),
-            'order_edited' => __('Order edited'),
-            default => str($movement->reason)->replace('_', ' ')->ucfirst()->toString(),
-        };
+        return response()->json(['data' => array_map(fn (array $row): array => array_diff_key($row, ['order_id' => true]) + [
+            'order_url' => $row['order_id'] && $canViewOrders ? route('user.commerce.orders.show', $row['order_id']) : null,
+        ], $this->inventory->history($variant))]);
     }
 
     protected function assertWorkspace(Request $request, int $workspaceId): void
