@@ -17,6 +17,7 @@ class ReceiverEntryAssignRequest extends FormRequest
     {
         return [
             'receiver_id' => ['required', 'integer', Rule::exists('commerce_payment_receivers', 'id')->where('workspace_id', app(WorkspaceResolver::class)->current($this->user())->id)],
+            'redirect_to' => ['nullable', 'string', 'in:order'],
         ];
     }
 

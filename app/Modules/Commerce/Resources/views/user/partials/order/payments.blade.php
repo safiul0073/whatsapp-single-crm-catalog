@@ -41,6 +41,38 @@
                 'text-body' => $order->payment_state === 'paid',
             ])>{{ __('No payment proof submitted yet.') }}</p>
         @endif
+        @if($receiverEntries->isNotEmpty())
+            <div class="space-y-3 border-t border-border-soft pt-3">
+                <p class="text-title font-medium">{{ __('Payment receiver') }}</p>
+                @foreach($receiverEntries as $entry)
+                    <div class="space-y-1.5">
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if($entry->receiver)
+                                <span class="font-semibold text-title">{{ $entry->receiver->name }}</span>
+                            @else
+                                <span class="badge badge-warning">{{ __('Unassigned') }}</span>
+                            @endif
+                            <span class="text-body">{{ $entry->payment_method_name }} · {{ $entry->currency }} {{ \App\Modules\Commerce\Services\OrderMoney::decimal($entry->amount_minor, $precision) }}</span>
+                        </div>
+                        @if($entry->receiver_name)<p class="text-body">{{ __('Customer typed: :name', ['name' => $entry->receiver_name]) }}</p>@endif
+                        @if($canManageReceivers && $entry->status === 'pending' && $paymentReceivers->isNotEmpty())
+                            <form method="POST" action="{{ route('user.commerce.receivers.entries.assign', $entry) }}" class="flex flex-wrap gap-2">
+                                @csrf @method('PUT')
+                                <input type="hidden" name="redirect_to" value="order">
+                                <select name="receiver_id" class="form-input min-w-40" required>
+                                    <option value="">{{ $entry->receiver ? __('Move to…') : __('Choose…') }}</option>
+                                    @foreach($paymentReceivers as $receiver)
+                                        @continue($receiver->id === $entry->receiver_id)
+                                        <option value="{{ $receiver->id }}">{{ $receiver->name }}</option>
+                                    @endforeach
+                                </select>
+                                <button class="btn btn-outline btn-sm">{{ __('Assign') }}</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endif
     </section>
     @endif
 </section>

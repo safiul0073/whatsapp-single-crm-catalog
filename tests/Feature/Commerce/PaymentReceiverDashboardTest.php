@@ -92,3 +92,16 @@ it('hides other stores receivers from the owner', function (): void {
     $this->actingAs($this->owner)->put(route('user.commerce.receivers.entries.assign', $entry), ['receiver_id' => $receiver->id])->assertSessionHasErrors('receiver_id');
     $this->actingAs($this->owner)->get(route('user.commerce.receivers.index'))->assertOk()->assertDontSee('Stranger');
 });
+
+it('lets the owner assign an unmatched payment from the order page', function (): void {
+    $rahim = PaymentReceiver::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Rahim', 'username' => 'rahim', 'password' => 'secret-pass-1']);
+    $entry = receiverDashboardEntry($this, $rahim, 7800, 'Cash App');
+    $entry->update(['receiver_id' => null, 'receiver_name' => 'R. Khan']);
+
+    $this->actingAs($this->owner)->get(route('user.commerce.orders.show', $entry->order_id))->assertOk()
+        ->assertSee('Unassigned')->assertSee('Customer typed: R. Khan')->assertSee(route('user.commerce.receivers.entries.assign', $entry), false);
+
+    $this->actingAs($this->owner)->put(route('user.commerce.receivers.entries.assign', $entry), ['receiver_id' => $rahim->id, 'redirect_to' => 'order'])
+        ->assertRedirect(route('user.commerce.orders.show', $entry->order_id));
+    expect($entry->fresh()->receiver_id)->toBe($rahim->id);
+});
