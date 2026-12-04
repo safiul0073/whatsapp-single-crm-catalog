@@ -119,6 +119,8 @@ it('prints the owner details, invoice number, ship to and payment totals on the 
         ->and($pdf)->toContain('SHIP TO')
         ->and($pdf)->toContain('Paid:')
         ->and($pdf)->toContain('Balance due:')
+        ->and($pdf)->toContain('$45.00')
+        ->and($pdf)->not->toContain(' USD')
         ->and($pdf)->toContain('https://app.example.test/invoices/');
 });
 

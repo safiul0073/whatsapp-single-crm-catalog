@@ -112,6 +112,10 @@ class PaymentReceiverController extends Controller
         $this->assertWorkspace($request, $entry->workspace_id);
         $this->ledger->assign($entry, PaymentReceiver::query()->findOrFail($request->validated('receiver_id')));
 
+        if ($request->validated('redirect_to') === 'order') {
+            return redirect()->route('user.commerce.orders.show', $entry->order_id)->with('success', __('Payment assigned to the receiver.'));
+        }
+
         return $this->back('entries', __('Payment assigned to the receiver.'));
     }
 

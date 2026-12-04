@@ -36,9 +36,11 @@ use App\Modules\Commerce\Models\Brand;
 use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Models\PaymentReceiver;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Models\ReceiverEntry;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Models\VariantPreset;
 use App\Modules\Commerce\Services\CatalogDiagnosticsService;
@@ -771,6 +773,8 @@ class CommerceController extends Controller
             ? CustomerAddress::query()->where('customer_id', $storeCustomer->id)->orderByDesc('is_default')->get()
             : collect();
         $canMessageCustomers = $request->user()?->can('commerce.orders.update') ?? false;
+        $canManageReceivers = $request->user()?->can('commerce.orders.payments.manage') ?? false;
+        $receiverEntries = ReceiverEntry::query()->where('order_id', $order->id)->with('receiver')->latest()->get();
 
         return view('commerce::user.order', [
             'order' => $order,
@@ -783,6 +787,11 @@ class CommerceController extends Controller
             'orderMessagePayload' => $canMessageCustomers ? $orderMessages->orderModalPayload($order) : null,
             'packingSlipRecipients' => StoreOrderSetting::forWorkspace($order->workspace_id)->packing_slip_recipients ?? [],
             'editRequest' => app(OrderEditRequestService::class)->latest($order),
+            'receiverEntries' => $receiverEntries,
+            'canManageReceivers' => $canManageReceivers,
+            'paymentReceivers' => $canManageReceivers && $receiverEntries->isNotEmpty()
+                ? PaymentReceiver::query()->where('workspace_id', $order->workspace_id)->orderBy('name')->get(['id', 'name'])
+                : collect(),
         ]);
     }
 

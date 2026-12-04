@@ -270,8 +270,16 @@ class InvoiceService
     private function formatter(int $precision, string $currency): Closure
     {
         return fn ($amount): string => $amount !== null
-            ? OrderMoney::decimal(OrderMoney::minor($amount, $precision), $precision).' '.$currency
-            : '0.00 '.$currency;
+            ? $this->money(OrderMoney::decimal(OrderMoney::minor($amount, $precision), $precision), $currency)
+            : $this->money('0.00', $currency);
+    }
+
+    private function money(string $amount, string $currency): string
+    {
+        return match (strtoupper($currency)) {
+            'USD', '' => '$'.$amount,
+            default => $amount.' '.$currency,
+        };
     }
 
     private function customItemImageUrl(CustomInvoiceItem $item): ?string
@@ -487,8 +495,8 @@ class InvoiceService
                     'breakdown' => 'Size Breakdown: '.implode(', ', $sizeParts),
                     'type_label' => $isCustom ? $boxCount.' Custom Pack(s)' : $boxCount.' Pack(s)',
                     'qty' => $totalPcs.' pcs',
-                    'unit_price' => OrderMoney::decimal($unitMinor, $precision).' '.$currency,
-                    'line_total' => OrderMoney::decimal($lineMinor, $precision).' '.$currency,
+                    'unit_price' => $this->money(OrderMoney::decimal($unitMinor, $precision), $currency),
+                    'line_total' => $this->money(OrderMoney::decimal($lineMinor, $precision), $currency),
                     'image_url' => $this->resolveItemImageUrl($firstItem),
                 ];
             } else {
@@ -535,8 +543,8 @@ class InvoiceService
                         'breakdown' => 'Size Breakdown: '.implode(', ', $sizeParts),
                         'type_label' => 'Pack',
                         'qty' => $totalPcs.' pcs',
-                        'unit_price' => OrderMoney::decimal($unitMinor, $precision).' '.$currency,
-                        'line_total' => OrderMoney::decimal($lineMinor, $precision).' '.$currency,
+                        'unit_price' => $this->money(OrderMoney::decimal($unitMinor, $precision), $currency),
+                        'line_total' => $this->money(OrderMoney::decimal($lineMinor, $precision), $currency),
                         'image_url' => $this->resolveItemImageUrl($firstItem),
                     ];
                 } else {
@@ -575,8 +583,8 @@ class InvoiceService
             'breakdown' => '',
             'type_label' => 'Single',
             'qty' => $item->quantity.' pc(s)',
-            'unit_price' => OrderMoney::decimal(OrderMoney::minor($item->unit_price, $precision), $precision).' '.$currency,
-            'line_total' => OrderMoney::decimal(OrderMoney::minor($item->line_total, $precision), $precision).' '.$currency,
+            'unit_price' => $this->money(OrderMoney::decimal(OrderMoney::minor($item->unit_price, $precision), $precision), $currency),
+            'line_total' => $this->money(OrderMoney::decimal(OrderMoney::minor($item->line_total, $precision), $precision), $currency),
             'image_url' => $this->resolveItemImageUrl($item),
         ];
     }
