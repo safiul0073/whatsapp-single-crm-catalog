@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Http\Controllers\Api\StoreOrderController;
 use App\Modules\Commerce\Http\Requests\PaymentEvidenceRequest;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
@@ -114,7 +115,7 @@ class OrderController extends Controller
         return response($invoice->pdf($order), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="invoice-'.$order->number.'.pdf"', 'Cache-Control' => 'private, no-store']);
     }
 
-    public function track(Request $r): JsonResponse
+    public function track(Request $r, OrderInventoryService $inventory): JsonResponse
     {
         $ref = trim((string) $r->query('ref'));
         abort_if($ref === '' || strlen($ref) > 100, 422, 'Tracking reference is required.');
@@ -131,9 +132,14 @@ class OrderController extends Controller
             ->first();
 
         abort_unless($order, 404, 'No order or shipment found matching this tracking reference.');
+        $awaitingGuestPayment = $order->customer_reference === 'storefront:guest' && $order->status === 'awaiting_payment' && $order->payment_state === 'unpaid' && ! $order->shipping_quote_required;
 
         return response()->json([
             'data' => [
+                'awaiting_guest_payment' => $awaitingGuestPayment,
+                'total' => $awaitingGuestPayment ? $order->total : null,
+                'currency' => $awaitingGuestPayment ? $order->currency : null,
+                'hold_expires_at' => $awaitingGuestPayment ? $inventory->holdExpiresAt($order)?->toIso8601String() : null,
                 'number' => $order->number,
                 'submission_reference' => $order->submission_reference,
                 'status' => $order->status,
