@@ -111,9 +111,9 @@
                                 @class(['app-card group flex flex-col overflow-hidden text-left transition hover:border-primary hover:shadow-md', 'border-error/50' => $outCount > 0])
                                 @click="openProduct(@js(route('user.commerce.inventory.product', $product)))"
                                 data-inventory-product="{{ $product->id }}">
-                            <span class="relative block aspect-square w-full bg-section">
+                            <span class="relative block aspect-square w-full overflow-hidden bg-section">
                                 @if ($product->primaryMedia)
-                                    <img src="{{ $product->primaryMedia->url }}" alt="{{ $product->name }}" class="h-full w-full object-cover" loading="lazy">
+                                    <img src="{{ $product->primaryMedia->url }}" alt="{{ $product->name }}" class="absolute inset-0 h-full w-full object-cover" loading="lazy">
                                 @else
                                     <span class="grid h-full w-full place-items-center text-4xl text-neutral-300"><i class="ph ph-t-shirt"></i></span>
                                 @endif

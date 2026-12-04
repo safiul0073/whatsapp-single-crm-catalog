@@ -1628,3 +1628,18 @@ it('accepts guest payment evidence only with the order phone', function (): void
 
     expect(Order::query()->sole()->payment_state)->toBe('submitted');
 });
+
+it('tells the tracker when a held guest order still needs payment proof', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $order = $this->postJson('/api/storefront/v1/checkout/guest/orders', [...$payload, 'hold' => true], $headers)->assertCreated()->json('data');
+
+    $this->getJson('/api/storefront/v1/orders/track?ref='.$order['number'], $this->headers)->assertOk()
+        ->assertJsonPath('data.awaiting_guest_payment', true)
+        ->assertJsonPath('data.currency', $order['currency']);
+    expect($this->getJson('/api/storefront/v1/orders/track?ref='.$order['number'], $this->headers)->json('data.hold_expires_at'))->not->toBeNull();
+
+    Order::query()->sole()->update(['payment_state' => 'submitted']);
+    $this->getJson('/api/storefront/v1/orders/track?ref='.$order['number'], $this->headers)->assertOk()
+        ->assertJsonPath('data.awaiting_guest_payment', false)
+        ->assertJsonPath('data.total', null);
+});
