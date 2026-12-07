@@ -2553,6 +2553,7 @@
                                                     <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-1">{{ __('Dropdown / Mega-Menu') }}</label>
                                                     <select x-model="item.mega" class="form-input form-input-sm text-xs">
                                                         <option value="auto">{{ __('Auto-detect from URL') }}</option>
+                                                        <option value="category">{{ __('Category Dropdown (its sub-categories)') }}</option>
                                                         <option value="none">{{ __('Direct Link (No Dropdown)') }}</option>
                                                         <option value="brand">{{ __('Brand Showcase Mega-Menu') }}</option>
                                                         <option value="kids">{{ __('Kids Category Mega-Menu') }}</option>
@@ -2560,6 +2561,18 @@
                                                         <option value="woman">{{ __('Women Category Mega-Menu') }}</option>
                                                         <option value="accessories">{{ __('Accessories Mega-Menu') }}</option>
                                                         <option value="custom">{{ __('Custom Sub-Links Dropdown') }}</option>
+                                                    </select>
+                                                    <select
+                                                        x-show="item.mega === 'category'"
+                                                        x-cloak
+                                                        @change="item.href = $event.target.value ? '/category/' + $event.target.value : item.href"
+                                                        class="form-input form-input-sm mt-1.5 text-xs"
+                                                        aria-label="{{ __('Category') }}"
+                                                    >
+                                                        <option value="">{{ __('Choose category…') }}</option>
+                                                        @foreach($categories as $menuCategory)
+                                                            <option value="{{ $menuCategory->slug }}" :selected="item.href === '/category/{{ $menuCategory->slug }}'">{{ $menuCategory->name }}</option>
+                                                        @endforeach
                                                     </select>
                                                 </div>
                                                 <div class="sm:col-span-2">
@@ -4167,13 +4180,22 @@ npm run start</pre>
                 </div>
             </form>
 
-            <form method="POST" action="{{ route('user.commerce.storefront.push.test') }}" class="mt-3">
+            <form method="POST" action="{{ route('user.commerce.storefront.push.test') }}" class="mt-5 space-y-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
                 @csrf
                 <input type="hidden" name="_tab" value="push">
-                <button type="submit" class="btn btn-outline" @disabled(! ($push['ready'] ?? false))>
-                    <i class="ph ph-paper-plane-tilt"></i>
-                    <span>{{ __('Send test notification to my phone') }}</span>
-                </button>
+                <label for="push_test_phone" class="text-xs font-semibold text-neutral-900 dark:text-neutral-100">{{ __('Send a test notification') }}</label>
+                <div class="flex flex-wrap items-center gap-2">
+                    <input id="push_test_phone" type="tel" name="phone" value="{{ old('phone') }}" placeholder="+12015550123" autocomplete="off" required maxlength="30"
+                        class="form-input min-w-0 flex-1 rounded-lg border-neutral-200 bg-white text-xs dark:border-neutral-700 dark:bg-neutral-900 sm:max-w-xs">
+                    <button type="submit" class="btn btn-outline" @disabled(! ($push['ready'] ?? false))>
+                        <i class="ph ph-paper-plane-tilt"></i>
+                        <span>{{ __('Send test') }}</span>
+                    </button>
+                </div>
+                <p class="text-[11px] text-neutral-500 dark:text-neutral-400">{{ __('Phone number of a customer who signed in to the store app and allowed notifications, e.g. your own account.') }}</p>
+                @error('phone')
+                    <p class="text-[11px] text-red-600 dark:text-red-400">{{ $message }}</p>
+                @enderror
             </form>
         </div>
     </div>

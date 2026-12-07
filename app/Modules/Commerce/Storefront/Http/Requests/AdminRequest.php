@@ -120,7 +120,7 @@ class AdminRequest extends FormRequest
                 'items' => 'present|array|max:50',
                 'items.*.label' => 'required|string|max:100',
                 'items.*.href' => ['required', 'string', 'regex:#^(?:/(?!/)|https://)#'],
-                'items.*.mega' => 'nullable|string|in:auto,none,brand,kids,man,woman,accessories,custom',
+                'items.*.mega' => 'nullable|string|in:auto,none,brand,kids,man,woman,accessories,custom,category',
                 'items.*.badge' => 'nullable|string|max:30',
                 'items.*.children' => 'nullable|array|max:30',
                 'items.*.children.*.label' => 'required|string|max:100',

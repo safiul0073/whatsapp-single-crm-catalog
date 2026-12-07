@@ -200,3 +200,60 @@ it('charges one platform AI credit per chatbot reply and stays quiet without pau
         ->and($conversation->fresh()->isAiPaused())->toBeFalse()
         ->and($sent)->toHaveCount(1);
 });
+
+it('automatically switches back to AI after a bot-unsure handoff when the customer asks an answerable question on WhatsApp', function (): void {
+    [, , , $conversation] = handoffContext();
+    $sent = [];
+    recordChannelSends($sent);
+    StoreAssistantAgent::fake([
+        HANDOFF_MESSAGE,
+        HANDOFF_MESSAGE,
+        'The hoodie is available in Black, White, and Navy.',
+    ]);
+
+    app(ChannelAiReplyService::class)->reply(inboundOn($conversation, 'Can you give me my password?'));
+    expect($conversation->fresh()->ai_pause_reason)->toBe(Conversation::AI_PAUSE_BOT_UNSURE)
+        ->and($sent)->toHaveCount(1);
+
+    // Still unsure -> stays paused quietly without resending handoff message.
+    expect(app(ChannelAiReplyService::class)->reply(inboundOn($conversation, 'What is your bank PIN?')))->toBeNull()
+        ->and($conversation->fresh()->ai_pause_reason)->toBe(Conversation::AI_PAUSE_BOT_UNSURE)
+        ->and($sent)->toHaveCount(1);
+
+    // Answerable question -> automatically resumes AI and sends reply.
+    $reply = app(ChannelAiReplyService::class)->reply(inboundOn($conversation, 'What colors does the hoodie come in?'));
+    expect($reply?->body)->toBe('The hoodie is available in Black, White, and Navy.')
+        ->and($conversation->fresh()->isAiPaused())->toBeFalse()
+        ->and($sent)->toHaveCount(2);
+});
+
+it('automatically switches back to AI after a bot-unsure handoff on the website widget when the AI can answer', function (): void {
+    [, $workspace, $chatbot] = handoffContext();
+    $widget = ChatbotWidget::query()->create(['workspace_id' => $workspace->id, 'chatbot_id' => $chatbot->id, 'name' => 'Store', 'public_token' => 'auto-resume-widget', 'is_active' => true, 'allowed_domains' => ['shop.example.com'], 'settings' => ['automated_reply_enabled' => true]]);
+    StoreAssistantAgent::fake([
+        HANDOFF_MESSAGE,
+        HANDOFF_MESSAGE,
+        'The hoodie comes in 7 colors.',
+    ]);
+    $origin = ['Origin' => 'https://shop.example.com'];
+    $session = $this->withHeaders($origin)->postJson(route('widgets.chatbot.sessions', $widget->public_token), ['visitor_uid' => 'v-resume'])->json('session_token');
+
+    $this->withHeaders($origin)->postJson(route('widgets.chatbot.messages', $widget->public_token), ['session_token' => $session, 'message' => 'Can you give me my password?'])
+        ->assertOk()
+        ->assertJsonPath('reply.body', HANDOFF_MESSAGE);
+    $conversation = Conversation::query()->where('workspace_id', $workspace->id)->where('provider', 'website_widget')->firstOrFail();
+    expect($conversation->ai_pause_reason)->toBe(Conversation::AI_PAUSE_BOT_UNSURE);
+
+    // Still unsure -> stays paused quietly.
+    $this->withHeaders($origin)->postJson(route('widgets.chatbot.messages', $widget->public_token), ['session_token' => $session, 'message' => 'What is the admin secret?'])
+        ->assertOk()
+        ->assertJsonPath('reply', null)
+        ->assertJsonPath('error', 'Thanks. A team member will reply here soon.');
+    expect($conversation->fresh()->ai_pause_reason)->toBe(Conversation::AI_PAUSE_BOT_UNSURE);
+
+    // Answerable question -> auto-resumes AI and replies.
+    $this->withHeaders($origin)->postJson(route('widgets.chatbot.messages', $widget->public_token), ['session_token' => $session, 'message' => 'How many colors does the hoodie have?'])
+        ->assertOk()
+        ->assertJsonPath('reply.body', 'The hoodie comes in 7 colors.');
+    expect($conversation->fresh()->isAiPaused())->toBeFalse();
+});

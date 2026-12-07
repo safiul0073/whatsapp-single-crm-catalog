@@ -279,6 +279,17 @@ it('does not message customers who opted out or are blocked', function (): void 
     expect($result['status'])->toBe(OrderInvoiceWhatsAppService::SKIPPED_CONTACT);
 });
 
+it('skips the invoice instead of crashing when the customer has no phone number', function (): void {
+    invoiceWhatsAppFixture($this, now()->addHours(5));
+    $this->contact->forceFill(['phone' => null])->save();
+    $this->order->update(['customer_snapshot' => [...($this->order->customer_snapshot ?? []), 'phone' => null]]);
+    $this->mock(ChannelManager::class, fn ($mock) => $mock->shouldNotReceive('sendMessage'));
+
+    $result = app(OrderInvoiceWhatsAppService::class)->send($this->order->fresh()->load('contact'), manual: true);
+
+    expect($result['status'])->toBe(OrderInvoiceWhatsAppService::SKIPPED_NO_PHONE);
+});
+
 it('keeps automatic sending off when WhatsApp order notifications are disabled', function (): void {
     invoiceWhatsAppFixture($this, now()->addHours(5));
     StoreOrderSetting::forWorkspace($this->store->id)->update(['whatsapp_notifications' => false]);

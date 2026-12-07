@@ -192,7 +192,9 @@ class ChatbotWidgetService
             ];
         }
 
-        if (! $chatbot?->is_active || $conversation->isAiPaused()) {
+        $autoResumeAttempt = $this->handoff->canAutoResume($conversation);
+
+        if (! $chatbot?->is_active || ($conversation->isAiPaused() && ! $autoResumeAttempt)) {
             return [
                 'message' => $this->formatMessage($inbound),
                 'reply' => null,
@@ -210,6 +212,22 @@ class ChatbotWidgetService
             'conversation_id' => $conversation->id,
             'contact_id' => $contact->id,
         ]);
+
+        if ($autoResumeAttempt) {
+            if (($draft['handoff'] ?? false) || blank($draft['reply'] ?? null)) {
+                if (($draft['handoff_reason'] ?? null) === Conversation::AI_PAUSE_CUSTOMER_REQUEST) {
+                    $conversation->pauseAi(Conversation::AI_PAUSE_CUSTOMER_REQUEST);
+                }
+
+                return [
+                    'message' => $this->formatMessage($inbound),
+                    'reply' => null,
+                    'error' => 'Thanks. A team member will reply here soon.',
+                ];
+            }
+
+            $conversation->resumeAi();
+        }
 
         $reply = Message::query()->create([
             'workspace_id' => $widget->workspace_id,

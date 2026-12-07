@@ -102,20 +102,32 @@ class ChatbotProductPresenter
     }
 
     /**
-     * Up to four colors with images, ready to send as chat media.
+     * Up to four colors with images for chat media, plus all color swatches (name + hex + image) for the web widget.
      *
-     * @return array{product_id: int, name: string, slug: string, url: string, colors: list<array{color: string, image_url: string, price_line: ?string}>, more_colors: int}
+     * @return array{product_id: int, name: string, slug: string, url: string, colors: list<array{color: string, hex_code: ?string, image_url: string, price_line: ?string}>, swatches: list<array{color: string, hex_code: ?string, image_url: ?string}>, more_colors: int}
      */
     public function showcase(Product $product): array
     {
         $priceLine = $this->priceLines($product)[0] ?? null;
-        $colors = $product->colors
-            ->map(fn (ProductColor $color): array => ['color' => $color->display_name, 'image_url' => $this->colorImage($product, $color), 'price_line' => $priceLine])
+        $swatches = $product->colors
+            ->map(fn (ProductColor $color): array => [
+                'color' => $color->display_name,
+                'hex_code' => $color->hex_code,
+                'image_url' => $this->colorImage($product, $color),
+            ])
+            ->values();
+        $colors = $swatches
             ->filter(fn (array $color): bool => filled($color['image_url']))
+            ->map(fn (array $color): array => [
+                'color' => $color['color'],
+                'hex_code' => $color['hex_code'],
+                'image_url' => $color['image_url'],
+                'price_line' => $priceLine,
+            ])
             ->values();
 
         if ($colors->isEmpty() && ($image = $this->absolute($product->primaryMedia?->url))) {
-            $colors = collect([['color' => '', 'image_url' => $image, 'price_line' => $priceLine]]);
+            $colors = collect([['color' => '', 'hex_code' => null, 'image_url' => $image, 'price_line' => $priceLine]]);
         }
 
         return [
@@ -124,6 +136,7 @@ class ChatbotProductPresenter
             'slug' => $product->slug,
             'url' => $this->urls->product($this->workspaceId, $product->slug),
             'colors' => $colors->take(self::MAX_SHOWCASE_COLORS)->all(),
+            'swatches' => $swatches->all(),
             'more_colors' => max(0, $colors->count() - self::MAX_SHOWCASE_COLORS),
         ];
     }

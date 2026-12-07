@@ -34,6 +34,18 @@ class HumanHandoffService
         };
     }
 
+    /**
+     * Conversations paused only because the bot was unsure on an earlier question may
+     * automatically switch back to AI when the customer asks something the bot can answer.
+     * Manual takeovers, assigned chats and explicit customer requests for a human stay paused.
+     */
+    public function canAutoResume(Conversation $conversation): bool
+    {
+        return $conversation->isAiPaused()
+            && $conversation->assigned_to === null
+            && $conversation->ai_pause_reason === Conversation::AI_PAUSE_BOT_UNSURE;
+    }
+
     public function handOff(Conversation $conversation, Chatbot $chatbot, string $reason, ?string $customerMessage = null): void
     {
         if ($conversation->isAiPaused()) {

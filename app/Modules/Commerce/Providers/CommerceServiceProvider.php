@@ -4,6 +4,7 @@ namespace App\Modules\Commerce\Providers;
 
 use App\Modules\Chatbots\Models\ChatbotWidget;
 use App\Modules\Commerce\AiTools\ProductShowcaseCollector;
+use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
@@ -55,6 +56,8 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         ProductVariant::saved(fn ($variant) => RevalidateStorefront::dispatch($variant->workspace_id, ['all'])->afterCommit());
         ProductMedia::saved(fn ($media) => RevalidateStorefront::dispatch($media->workspace_id, ['all'])->afterCommit());
         ProductMedia::deleted(fn ($media) => RevalidateStorefront::dispatch($media->workspace_id, ['all'])->afterCommit());
+        Category::saved(fn ($category) => RevalidateStorefront::dispatch($category->workspace_id, ['all'])->afterCommit());
+        Category::deleted(fn ($category) => RevalidateStorefront::dispatch($category->workspace_id, ['all'])->afterCommit());
         StorefrontSetting::saved(function (StorefrontSetting $setting): void {
             CmsService::forgetSettingsCache((int) $setting->workspace_id);
             StoreFeatures::flush();
