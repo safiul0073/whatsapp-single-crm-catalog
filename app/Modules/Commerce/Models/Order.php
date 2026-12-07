@@ -84,6 +84,26 @@ class Order extends Model
         return (new StoreOrderSetting(['currency' => $this->currency]))->precision();
     }
 
+    /**
+     * The part of the discount the customer paid from their reward balance.
+     */
+    public function rewardWalletAmount(): string
+    {
+        $precision = $this->moneyPrecision();
+        $minor = (int) collect($this->adjustments ?? [])
+            ->filter(fn (mixed $a): bool => is_array($a) && ($a['type'] ?? null) === 'reward_wallet')
+            ->sum(fn (array $a): int => OrderMoney::minor((string) ($a['amount'] ?? '0'), $precision));
+
+        return OrderMoney::decimal($minor, $precision);
+    }
+
+    public function priceDiscountAmount(): string
+    {
+        $precision = $this->moneyPrecision();
+
+        return OrderMoney::decimal(max(0, OrderMoney::minor((string) $this->discount_amount, $precision) - OrderMoney::minor($this->rewardWalletAmount(), $precision)), $precision);
+    }
+
     public function paidAmount(): string
     {
         $minor = $this->payments->sum(fn (OrderPayment $payment): int => OrderMoney::minor($payment->amount, $this->moneyPrecision()));

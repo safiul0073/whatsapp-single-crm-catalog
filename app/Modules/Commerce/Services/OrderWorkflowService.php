@@ -9,6 +9,7 @@ use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderShipment;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
+use App\Modules\Commerce\Storefront\Services\RewardWalletService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -140,6 +141,8 @@ class OrderWorkflowService
                 }
                 $locked->reservations()->where('state', 'released')->update(['state' => 'expired', 'expires_at' => now()]);
                 app(OrderInventoryService::class)->reserve($locked->load('items'));
+                app(RewardWalletService::class)->redeemOrderAgain($locked->workspace_id, $locked);
+                app(ReferralService::class)->orderReopened($locked);
                 $locked->inventory_restored_at = null;
                 $locked->events()->whereIn('key', ['hold_expired', 'reservation_expired', 'cancelled'])->delete();
             }
@@ -196,7 +199,7 @@ class OrderWorkflowService
                 'paid' => 'Payment confirmed', 'processing' => 'Preparing your order', 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', default => ucfirst(str_replace('_', ' ', $to))
             });
             $this->audit->logCustom('commerce.order.status_changed', ['order_id' => $locked->id, 'status' => $to]);
-            if (in_array($to, ['completed', 'cancelled'], true)) {
+            if (in_array($to, ['shipped', 'completed', 'cancelled'], true)) {
                 app(ReferralService::class)->orderStatusChanged($locked);
             }
 
@@ -267,6 +270,7 @@ class OrderWorkflowService
                 app(OrderInventoryService::class)->release($order);
                 $order->save();
             }
+            app(ReferralService::class)->orderVoided($order, 'Order deleted');
             $order->events()->create(['key' => 'deleted', 'label' => 'Order deleted by owner', 'occurred_at' => now()]);
             $order->delete();
         });

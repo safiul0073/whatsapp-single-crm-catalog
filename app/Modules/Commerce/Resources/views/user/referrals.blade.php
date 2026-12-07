@@ -74,6 +74,7 @@
                         <label class="{{ $label }}">{{ __('When does the referrer earn?') }}</label>
                         <select name="reward_trigger" class="{{ $input }}">
                             <option value="delivered_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'delivered_order')>{{ __('When the referred friend\'s order is delivered (recommended)') }}</option>
+                            <option value="shipped_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'shipped_order')>{{ __('When the referred friend\'s paid order is shipped') }}</option>
                             <option value="signup" @selected(old('reward_trigger', $settings->reward_trigger) === 'signup')>{{ __('Immediately when the friend registers') }}</option>
                         </select>
                     </div>
@@ -113,6 +114,21 @@
                     <div>
                         <label class="{{ $label }}">{{ __('Minimum order amount') }} ({{ $currency }})</label>
                         <input type="number" step="0.01" min="0" name="min_order_amount" value="{{ old('min_order_amount', (float) $settings->min_order_amount) }}" class="{{ $input }}">
+                    </div>
+                </div>
+            </section>
+
+            <section class="{{ $card }} space-y-4">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Sign-up milestone bonus') }}</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Each time a customer\'s referred friends who have logged in reach this number, the customer earns the bonus. It repeats: at 50, 100, 150 and so on. Leave the number empty to turn it off.') }}</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label class="{{ $label }}">{{ __('Every N referred sign-ups') }}</label>
+                        <input type="number" min="1" name="signup_milestone_count" value="{{ old('signup_milestone_count', $settings->signup_milestone_count) }}" placeholder="{{ __('Off') }}" class="{{ $input }}">
+                    </div>
+                    <div>
+                        <label class="{{ $label }}">{{ __('Bonus amount') }} ({{ $currency }})</label>
+                        <input type="number" step="0.01" min="0" name="signup_milestone_reward" value="{{ old('signup_milestone_reward', (float) $settings->signup_milestone_reward) }}" class="{{ $input }}">
                     </div>
                 </div>
             </section>

@@ -70,6 +70,7 @@ Schedule::call(fn () => app(TrackingService::class)->due()->each(fn ($shipment) 
 
 Schedule::call(fn () => app(MetaPagePostService::class)->publishDue())->name('meta-page-posts')->everyMinute()->withoutOverlapping();
 Schedule::call(fn () => app(TikTokPostService::class)->refreshPending())->name('tiktok-post-status')->everyMinute()->withoutOverlapping();
+Schedule::command('horizon:snapshot')->everyFiveMinutes();
 
 Artisan::command('commerce:order-template-drafts', function (): void {
     $count = 0;

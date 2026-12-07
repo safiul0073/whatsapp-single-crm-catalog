@@ -30,7 +30,7 @@ class ReferralAdminRequest extends FormRequest
         return match ($this->route()->getActionMethod()) {
             'saveSettings' => [
                 'enabled' => ['boolean'],
-                'reward_trigger' => ['required', 'in:signup,delivered_order'],
+                'reward_trigger' => ['required', 'in:signup,delivered_order,shipped_order'],
                 'reward_scope' => ['required', 'in:first_order,every_order'],
                 'reward_type' => ['required', 'in:fixed,percent,percent_capped'],
                 'reward_value' => $this->input('reward_type') === 'fixed' ? $money : ['required', 'numeric', 'min:0', 'max:100'],
@@ -42,6 +42,8 @@ class ReferralAdminRequest extends FormRequest
                 'max_redeem_percent' => ['required', 'integer', 'min:0', 'max:100'],
                 'min_spend_balance' => $money,
                 'max_referrals_per_customer' => ['nullable', 'integer', 'min:1', 'max:100000'],
+                'signup_milestone_count' => ['nullable', 'integer', 'min:1', 'max:100000'],
+                'signup_milestone_reward' => $money,
                 'terms' => ['nullable', 'string', 'max:5000'],
             ],
             'saveSlab' => [

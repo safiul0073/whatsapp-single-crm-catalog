@@ -48,7 +48,7 @@ class ReferralAdminController extends Controller
                 'total' => (clone $all)->count(),
                 'pending' => (clone $all)->where('status', 'pending')->count(),
                 'credited' => (clone $all)->where('status', 'credited')->count(),
-                'rewarded' => OrderMoney::decimal((int) RewardLedgerEntry::query()->where('workspace_id', $w)->whereIn('type', ['referral_reward', 'target_bonus'])->sum('amount_minor'), $store->precision()),
+                'rewarded' => OrderMoney::decimal((int) RewardLedgerEntry::query()->where('workspace_id', $w)->whereIn('type', ['referral_reward', 'target_bonus', 'signup_milestone'])->sum('amount_minor'), $store->precision()),
                 'cashin_pending' => CashinRequest::query()->where('workspace_id', $w)->where('status', 'pending')->count(),
                 'cashin_pending_amount' => OrderMoney::decimal((int) CashinRequest::query()->where('workspace_id', $w)->where('status', 'pending')->sum('amount_minor'), $store->precision()),
             ],

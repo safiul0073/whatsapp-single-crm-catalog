@@ -1669,3 +1669,111 @@ it('tells the tracker when a held guest order still needs payment proof', functi
         ->assertJsonPath('data.awaiting_guest_payment', false)
         ->assertJsonPath('data.total', null);
 });
+
+it('pays the referrer a repeating bonus each time their referred sign-ups reach the milestone', function (): void {
+    $settings = ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_value' => 0, 'signup_milestone_count' => 2, 'signup_milestone_reward' => 5]);
+    $code = app(ReferralService::class)->codeFor($this->customer)->code;
+    $balance = fn (): int => app(RewardWalletService::class)->balance($this->store->id, $this->customer->id);
+    $join = function (int $n) use ($code): void {
+        [$friend] = storefrontCustomer($this, 'Friend '.$n, '+88017100000'.str_pad((string) $n, 2, '0', STR_PAD_LEFT));
+        expect(app(ReferralService::class)->attach($friend, $code))->not->toBeNull();
+    };
+
+    $join(1);
+    expect($balance())->toBe(0);
+    $this->getJson('/api/storefront/v1/me/referral', $this->auth)->assertOk()
+        ->assertJsonPath('data.milestone.every', 2)->assertJsonPath('data.milestone.referred', 1)->assertJsonPath('data.milestone.remaining', 1);
+    $join(2);
+    expect($balance())->toBe(500);
+    $join(3);
+    expect($balance())->toBe(500);
+    $join(4);
+    expect($balance())->toBe(1000);
+    expect(RewardLedgerEntry::query()->where('type', 'signup_milestone')->count())->toBe(2);
+
+    $settings->update(['signup_milestone_count' => 5]);
+    $join(5);
+    expect($balance())->toBe(1500);
+    expect(RewardLedgerEntry::query()->where('type', 'signup_milestone')->count())->toBe(3);
+
+    $settings->update(['signup_milestone_count' => null]);
+    $this->getJson('/api/storefront/v1/me/referral', $this->auth)->assertOk()->assertJsonPath('data.milestone', null);
+    $this->getJson('/api/storefront/v1/referral/program', $this->headers)->assertOk()->assertJsonPath('data.signup_milestone_count', null);
+});
+
+it('credits the referral reward once the paid first order ships when the store chooses that trigger', function (): void {
+    ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'percent', 'reward_value' => 10, 'max_redeem_percent' => 100]);
+    $referrer = $this->customer;
+    $code = app(ReferralService::class)->codeFor($referrer)->code;
+    [$friend, $friendAuth] = storefrontCustomer($this, 'Friend', '+8801700000009');
+    app(ReferralService::class)->attach($friend, $code);
+    $this->customer = $friend;
+    $this->auth = $friendAuth;
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    Coupon::query()->create(['workspace_id' => $this->store->id, 'code' => 'SAVE10', 'type' => 'percentage', 'value' => 10, 'min_order' => 0, 'active' => true]);
+    $this->postJson('/api/storefront/v1/cart/coupon', ['code' => 'SAVE10'], $headers)->assertOk();
+    app(RewardWalletService::class)->post($this->store->id, $friend->id, 600, 'adjustment');
+    $order = Order::query()->findOrFail($this->postJson('/api/storefront/v1/checkout/orders', [...$data, 'use_rewards' => true], $headers)->assertCreated()->json('data.id'));
+
+    // 10% of the 40.00 subtotal less the 4.00 coupon; spending the 6.00 reward balance does not lower it.
+    $transaction = ReferralTransaction::query()->where('order_id', $order->id)->firstOrFail();
+    expect($transaction->reward_minor)->toBe(360)->and($transaction->order_amount_minor)->toBe(3600);
+
+    $order->update(['status' => 'shipped', 'payment_state' => 'unpaid']);
+    app(ReferralService::class)->orderStatusChanged($order);
+    expect($transaction->fresh()->status)->toBe('pending');
+
+    $order->update(['payment_state' => 'paid']);
+    app(ReferralService::class)->orderStatusChanged($order);
+    expect($transaction->fresh()->status)->toBe('credited');
+    expect(app(RewardWalletService::class)->balance($this->store->id, $referrer->id))->toBe(360);
+
+    $second = Order::query()->create([...$order->only(['workspace_id', 'contact_id', 'currency', 'subtotal', 'total', 'source']), 'number' => 'SECOND-1', 'status' => 'awaiting_payment']);
+    expect(app(ReferralService::class)->orderPlaced($second, $friend))->toBeNull();
+});
+
+it('still waits for delivery when the store rewards delivered orders', function (): void {
+    ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_trigger' => 'delivered_order', 'reward_type' => 'fixed', 'reward_value' => 10]);
+    $code = app(ReferralService::class)->codeFor($this->customer)->code;
+    [$friend, $friendAuth] = storefrontCustomer($this, 'Friend', '+8801700000009');
+    app(ReferralService::class)->attach($friend, $code);
+    $this->customer = $friend;
+    $this->auth = $friendAuth;
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    $order = Order::query()->findOrFail($this->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated()->json('data.id'));
+
+    $order->update(['status' => 'shipped', 'payment_state' => 'paid']);
+    app(ReferralService::class)->orderStatusChanged($order);
+    expect(ReferralTransaction::query()->where('order_id', $order->id)->value('status'))->toBe('pending');
+    app(OrderWorkflowService::class)->transition($order, 'completed');
+    expect(ReferralTransaction::query()->where('order_id', $order->id)->value('status'))->toBe('credited');
+});
+
+it('takes the reward balance again when an expired order is reopened and returns it when an order is deleted', function (): void {
+    ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'max_redeem_percent' => 100]);
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    $wallet = app(RewardWalletService::class);
+    $wallet->post($this->store->id, $this->customer->id, 1000, 'adjustment');
+    $order = Order::query()->findOrFail($this->postJson('/api/storefront/v1/checkout/orders', [...$data, 'use_rewards' => true], $headers)->assertCreated()->json('data.id'));
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(0)->and($order->rewardWalletAmount())->toBe('10.00');
+
+    app(OrderWorkflowService::class)->transition($order, 'cancelled');
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
+    $order->events()->create(['key' => 'hold_expired', 'label' => 'Payment window expired', 'occurred_at' => now()]);
+    app(OrderWorkflowService::class)->transition($order->fresh(), 'awaiting_payment');
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(0);
+
+    app(OrderWorkflowService::class)->transition($order->fresh(), 'cancelled');
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
+    $order->events()->create(['key' => 'hold_expired', 'label' => 'Payment window expired', 'occurred_at' => now()]);
+    $wallet->post($this->store->id, $this->customer->id, -500, 'adjustment');
+    expect(fn () => app(OrderWorkflowService::class)->transition($order->fresh(), 'awaiting_payment'))->toThrow(ValidationException::class);
+    $wallet->post($this->store->id, $this->customer->id, 500, 'adjustment');
+    app(OrderWorkflowService::class)->transition($order->fresh(), 'awaiting_payment');
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(0);
+
+    app(OrderWorkflowService::class)->delete($order->fresh());
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
+    app(RewardWalletService::class)->refundOrderRedemption($this->store->id, $order);
+    expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
+});

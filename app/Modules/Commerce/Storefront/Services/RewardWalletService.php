@@ -2,13 +2,16 @@
 
 namespace App\Modules\Commerce\Storefront\Services;
 
+use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\RewardLedgerEntry;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RewardWalletService
 {
@@ -60,11 +63,61 @@ class RewardWalletService
         return max(0, min($balance, intdiv($payableMinor * $settings->max_redeem_percent, 100)));
     }
 
-    public function refundOrderRedemption(int $workspace, Model $order): void
+    /**
+     * Give back whatever reward balance the order still holds. Works on the net of all its redeem and refund
+     * entries, so an order that is cancelled, reopened and cancelled again is refunded exactly once each time.
+     */
+    public function refundOrderRedemption(int $workspace, Model $order, string $note = 'Order cancelled'): void
     {
-        $spent = RewardLedgerEntry::query()->where('workspace_id', $workspace)->where('idempotency_key', 'redeem:order:'.$order->getKey())->first();
-        if ($spent) {
-            $this->post($workspace, $spent->customer_id, -$spent->amount_minor, 'redeem_refund', 'redeem-refund:order:'.$order->getKey(), $order, 'Order cancelled');
+        $entries = $this->redemptionEntries($workspace, $order);
+        $held = -(int) $entries->sum('amount_minor');
+        if ($held <= 0) {
+            return;
         }
+        $refunds = $entries->where('type', 'redeem_refund')->count();
+        $key = 'redeem-refund:order:'.$order->getKey().($refunds > 0 ? ':'.$refunds : '');
+        $this->post($workspace, $entries->first()->customer_id, $held, 'redeem_refund', $key, $order, $note);
+    }
+
+    /**
+     * Take the reward balance again for a reopened order whose earlier redemption was refunded.
+     *
+     * @throws ValidationException when the customer no longer has enough balance
+     */
+    public function redeemOrderAgain(int $workspace, Order $order): void
+    {
+        $entries = $this->redemptionEntries($workspace, $order);
+        if ($entries->isEmpty()) {
+            return;
+        }
+        $precision = $order->moneyPrecision();
+        $applied = (int) collect($order->adjustments ?? [])
+            ->filter(fn (mixed $a): bool => is_array($a) && ($a['type'] ?? null) === 'reward_wallet')
+            ->sum(fn (array $a): int => OrderMoney::minor((string) ($a['amount'] ?? '0'), $precision));
+        $needed = $applied + (int) $entries->sum('amount_minor');
+        if ($needed <= 0) {
+            return;
+        }
+        $customer = $entries->first()->customer_id;
+        Customer::query()->where('workspace_id', $workspace)->lockForUpdate()->findOrFail($customer);
+        if ($this->balance($workspace, $customer) < $needed) {
+            throw ValidationException::withMessages(['status' => 'The customer no longer has enough reward balance to reopen this order.']);
+        }
+        $redeems = $entries->where('type', 'redeem')->count();
+        $this->post($workspace, $customer, -$needed, 'redeem', 'redeem:order:'.$order->getKey().':'.$redeems, $order, 'Used on reopened order '.$order->number);
+    }
+
+    /**
+     * @return Collection<int, RewardLedgerEntry>
+     */
+    private function redemptionEntries(int $workspace, Model $order): Collection
+    {
+        return RewardLedgerEntry::query()
+            ->where('workspace_id', $workspace)
+            ->where('source_type', $order->getMorphClass())
+            ->where('source_id', $order->getKey())
+            ->whereIn('type', ['redeem', 'redeem_refund'])
+            ->orderBy('id')
+            ->get();
     }
 }
