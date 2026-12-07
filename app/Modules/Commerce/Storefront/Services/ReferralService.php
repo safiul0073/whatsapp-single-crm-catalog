@@ -39,6 +39,8 @@ class ReferralService
             'cashin_enabled' => false,
             'min_cashin_balance' => 0,
             'cashin_methods' => [],
+            'signup_milestone_count' => null,
+            'signup_milestone_reward' => 0,
         ]);
     }
 
@@ -82,9 +84,52 @@ class ReferralService
                 $transaction = ReferralTransaction::query()->create(['workspace_id' => $referee->workspace_id, 'referral_id' => $referral->id, 'reward_minor' => $reward, 'currency' => $store->currency, 'status' => 'pending']);
                 $this->credit($transaction);
             }
+            $this->awardSignupMilestone($settings, $referral);
 
             return $referral;
         });
+    }
+
+    /**
+     * How close a referrer is to the next sign-up milestone bonus, or null when the store has none.
+     *
+     * @return array{every: int, reward: string, referred: int, remaining: int}|null
+     */
+    public function milestoneProgress(ReferralSetting $settings, Customer $referrer): ?array
+    {
+        $every = (int) $settings->signup_milestone_count;
+        if (! $settings->enabled || $every < 1 || (float) $settings->signup_milestone_reward <= 0) {
+            return null;
+        }
+        $referred = $this->activeReferralCount($referrer->workspace_id, $referrer->id);
+
+        return ['every' => $every, 'reward' => (string) $settings->signup_milestone_reward, 'referred' => $referred, 'remaining' => $every - ($referred % $every)];
+    }
+
+    /**
+     * Pay the referrer a fixed bonus each time their referred sign-ups reach a multiple of the store's milestone.
+     * The key holds the milestone size, so changing it never pays a level twice or pays past levels again.
+     */
+    private function awardSignupMilestone(ReferralSetting $settings, Referral $referral): void
+    {
+        $every = (int) $settings->signup_milestone_count;
+        if ($every < 1 || (float) $settings->signup_milestone_reward <= 0) {
+            return;
+        }
+        $workspace = $referral->workspace_id;
+        $referrer = $referral->referrer_customer_id;
+        Customer::query()->where('workspace_id', $workspace)->lockForUpdate()->findOrFail($referrer);
+        $count = $this->activeReferralCount($workspace, $referrer);
+        if ($count === 0 || $count % $every !== 0) {
+            return;
+        }
+        $reward = OrderMoney::minor($settings->signup_milestone_reward, StoreOrderSetting::forWorkspace($workspace)->precision());
+        $this->wallet->post($workspace, $referrer, $reward, 'signup_milestone', "milestone:{$every}:{$referrer}:".intdiv($count, $every), $referral, "Bonus for {$count} referred sign-ups");
+    }
+
+    private function activeReferralCount(int $workspace, int $referrer): int
+    {
+        return Referral::query()->where('workspace_id', $workspace)->where('referrer_customer_id', $referrer)->where('status', 'active')->count();
     }
 
     /**
@@ -163,13 +208,15 @@ class ReferralService
         }
         $store = StoreOrderSetting::forWorkspace($customer->workspace_id);
         $precision = $store->precision();
-        $amount = OrderMoney::minor($order->subtotal, $precision);
+        $subtotal = OrderMoney::minor($order->subtotal, $precision);
+        $discount = min($subtotal, $this->priceDiscountMinor($order, $precision));
+        $amount = $subtotal - $discount;
         $rule = $this->rule($referral->referrer_customer_id, $customer->workspace_id);
         if ($amount < OrderMoney::minor($rule?->min_order_amount ?? $settings->min_order_amount, $precision)) {
             return null;
         }
 
-        $commission = $this->orderCommission($order, $settings, $rule, $amount, $precision);
+        $commission = $this->orderCommission($order, $settings, $rule, $subtotal, $discount, $precision);
 
         return ReferralTransaction::query()->firstOrCreate(['referral_id' => $referral->id, 'order_id' => $order->id], [
             'workspace_id' => $customer->workspace_id,
@@ -184,12 +231,29 @@ class ReferralService
     public function orderStatusChanged(Order $order): void
     {
         if ($order->status === 'cancelled') {
-            $this->wallet->refundOrderRedemption($order->workspace_id, $order);
-            ReferralTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->update(['status' => 'cancelled']);
+            $this->orderVoided($order);
         }
-        if ($order->status === 'completed') {
+        $shippedAndPaid = $order->status === 'shipped' && $order->payment_state === 'paid' && $this->settings($order->workspace_id)->reward_trigger === 'shipped_order';
+        if ($order->status === 'completed' || $shippedAndPaid) {
             ReferralTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->get()->each(fn (ReferralTransaction $t) => $this->credit($t));
         }
+    }
+
+    /**
+     * Return the reward balance an order used and drop the referrer's pending reward, for a cancelled or deleted order.
+     */
+    public function orderVoided(Order $order, string $note = 'Order cancelled'): void
+    {
+        $this->wallet->refundOrderRedemption($order->workspace_id, $order, $note);
+        ReferralTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->update(['status' => 'cancelled']);
+    }
+
+    /**
+     * Bring back the referrer's reward when an order cancelled by an expired payment window is reopened.
+     */
+    public function orderReopened(Order $order): void
+    {
+        ReferralTransaction::query()->where('order_id', $order->id)->where('status', 'cancelled')->update(['status' => 'pending']);
     }
 
     public function credit(ReferralTransaction $transaction): void
@@ -248,28 +312,37 @@ class ReferralService
 
     /**
      * Commission for one order: items whose product has its own commission earn it per item, and the rest of the
-     * order earns the default rule (the referrer's own rule, else the store setting). The breakdown snapshots the
+     * order earns the default rule (the referrer's own rule, else the store setting). Percentages apply to the
+     * amount left after coupon and welcome discounts, spread over the lines by value. The breakdown snapshots the
      * rule behind every amount, so later changes to products or settings never rewrite this earning.
      *
      * @return array{reward_minor: int, breakdown: array{lines: list<array<string, mixed>>, default: array<string, mixed>|null}}
      */
-    private function orderCommission(Order $order, ReferralSetting $settings, ?ReferralCustomerRule $rule, int $subtotalMinor, int $precision): array
+    private function orderCommission(Order $order, ReferralSetting $settings, ?ReferralCustomerRule $rule, int $subtotalMinor, int $discountMinor, int $precision): array
     {
-        $lines = [];
+        $items = [];
         $productLinesMinor = 0;
-        $productRewardMinor = 0;
         foreach ($order->items()->with('variant.product:id,referral_commission_type,referral_commission_value')->get() as $item) {
             $product = $item->variant?->product;
-            $type = $product?->referral_commission_type;
-            if (! in_array($type, ['fixed', 'percent'], true) || $product->referral_commission_value === null) {
+            if (! in_array($product?->referral_commission_type, ['fixed', 'percent'], true) || $product->referral_commission_value === null) {
                 continue;
             }
             $lineMinor = OrderMoney::minor($item->line_total, $precision);
+            $productLinesMinor += $lineMinor;
+            $items[] = [$item, $product, $lineMinor];
+        }
+        $restMinor = max(0, $subtotalMinor - $productLinesMinor);
+        $shares = OrderMoney::allocate($discountMinor, [...array_map(fn (array $i): int => $i[2], $items), 'rest' => $restMinor]);
+
+        $lines = [];
+        $productRewardMinor = 0;
+        foreach ($items as $index => [$item, $product, $lineMinor]) {
+            $type = $product->referral_commission_type;
+            $netMinor = max(0, $lineMinor - $shares[$index]);
             $quantity = (int) $item->quantity;
             $amountMinor = $type === 'fixed'
                 ? OrderMoney::minor($product->referral_commission_value, $precision) * $quantity
-                : intdiv($lineMinor * (int) round((float) $product->referral_commission_value * 100), 10000);
-            $productLinesMinor += $lineMinor;
+                : intdiv($netMinor * (int) round((float) $product->referral_commission_value * 100), 10000);
             $productRewardMinor += $amountMinor;
             $lines[] = [
                 'product_id' => $product->id,
@@ -277,23 +350,25 @@ class ReferralService
                 'name' => $item->product_name,
                 'quantity' => $quantity,
                 'line_total_minor' => $lineMinor,
+                'net_minor' => $netMinor,
                 'type' => $type,
                 'value' => (string) $product->referral_commission_value,
                 'commission_minor' => $amountMinor,
             ];
         }
 
-        $restMinor = max(0, $subtotalMinor - $productLinesMinor);
+        $restNetMinor = max(0, $restMinor - $shares['rest']);
         $default = null;
         $defaultRewardMinor = 0;
         if ($restMinor > 0) {
-            $defaultRewardMinor = $this->reward($settings, $rule, $restMinor, $precision);
+            $defaultRewardMinor = $this->reward($settings, $rule, $restNetMinor, $precision);
             $default = [
                 'source' => $rule ? 'referrer_rule' : 'store',
                 'type' => $rule?->reward_type ?? $settings->reward_type,
                 'value' => (string) ($rule?->reward_value ?? $settings->reward_value),
                 'cap' => ($rule ? $rule->reward_cap : $settings->reward_cap) === null ? null : (string) ($rule ? $rule->reward_cap : $settings->reward_cap),
                 'base_minor' => $restMinor,
+                'net_minor' => $restNetMinor,
                 'commission_minor' => $defaultRewardMinor,
             ];
         }
@@ -302,6 +377,17 @@ class ReferralService
             'reward_minor' => $productRewardMinor + $defaultRewardMinor,
             'breakdown' => ['lines' => $lines, 'default' => $default],
         ];
+    }
+
+    /**
+     * Coupon and welcome discounts on the order, in minor units. Reward-wallet spend is a way of paying, so it
+     * does not lower the referrer's commission.
+     */
+    private function priceDiscountMinor(Order $order, int $precision): int
+    {
+        return (int) collect($order->adjustments ?? [])
+            ->filter(fn (mixed $a): bool => is_array($a) && in_array($a['type'] ?? null, ['coupon', 'referral_welcome'], true))
+            ->sum(fn (array $a): int => OrderMoney::minor((string) ($a['amount'] ?? '0'), $precision));
     }
 
     private function reward(ReferralSetting $settings, ?ReferralCustomerRule $rule, int $orderMinor, int $precision): int

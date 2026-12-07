@@ -118,3 +118,17 @@ it('shows a refund request to the owner and completes it by manual payout', func
     $member = User::factory()->create();
     $this->actingAs($member)->get(route('user.commerce.refunds.show', $refund->id))->assertNotFound();
 });
+
+it('saves the sign-up milestone bonus and the shipped-order trigger from referral settings', function (): void {
+    $settings = ['enabled' => '1', 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'percent', 'reward_value' => 10, 'min_order_amount' => 0, 'referee_discount_type' => 'none', 'referee_discount_value' => 0, 'referee_min_order' => 0, 'max_redeem_percent' => 50, 'min_spend_balance' => 0, 'signup_milestone_count' => 50, 'signup_milestone_reward' => 200];
+
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'signup_milestone_count' => 0])->assertSessionHasErrors('signup_milestone_count');
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'reward_trigger' => 'never'])->assertSessionHasErrors('reward_trigger');
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), $settings)->assertSessionHasNoErrors();
+
+    $saved = ReferralSetting::query()->where('workspace_id', $this->workspace->id)->firstOrFail();
+    expect($saved->reward_trigger)->toBe('shipped_order')
+        ->and($saved->signup_milestone_count)->toBe(50)
+        ->and((float) $saved->signup_milestone_reward)->toBe(200.0);
+    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index'))->assertOk()->assertSee('Sign-up milestone bonus');
+});

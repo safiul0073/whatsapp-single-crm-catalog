@@ -1,0 +1,93 @@
+name: Deploy Marketing App to VPS (Envoy)
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to deploy via Envoy"
+        required: true
+        default: "production"
+
+concurrency:
+  group: vps-marketing-deployment
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy via Envoy
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || vars.DEPLOY_PORT || '22' }}
+      DEPLOY_BASE_DIR: ${{ vars.DEPLOY_BASE_DIR || '/var/www/marketing-app' }}
+      DEPLOY_REPO: ${{ vars.DEPLOY_REPO || format('git@github.com:{0}.git', github.repository) }}
+      KEEP_RELEASES: ${{ vars.KEEP_RELEASES || '5' }}
+      DEPLOY_PHP_VERSION_FILE: ${{ vars.DEPLOY_PHP_VERSION_FILE || '/etc/marketing-php-version' }}
+      DEPLOY_HORIZON_SERVICE: ${{ vars.DEPLOY_HORIZON_SERVICE || 'marketing-horizon' }}
+      DEPLOY_REVERB_SERVICE: ${{ vars.DEPLOY_REVERB_SERVICE || 'marketing-reverb' }}
+      TARGET_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.ref_name }}
+
+    steps:
+      - name: Validate deployment configuration
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          missing=0
+          for var in DEPLOY_SSH_KEY DEPLOY_HOST DEPLOY_USER; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required GitHub secret/variable: $var" >&2
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Check out Envoy configuration
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ vars.RUNNER_PHP_VERSION || '8.4' }}
+          coverage: none
+
+      - name: Install Laravel Envoy
+        run: |
+          composer global require laravel/envoy --no-interaction --no-progress
+          echo "$(composer global config bin-dir --absolute)" >> "$GITHUB_PATH"
+
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cat <<EOF > ~/.ssh/config
+          Host $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+          EOF
+          chmod 600 ~/.ssh/config
+          if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Run Envoy deploy story
+        run: envoy run deploy --branch="$TARGET_BRANCH"

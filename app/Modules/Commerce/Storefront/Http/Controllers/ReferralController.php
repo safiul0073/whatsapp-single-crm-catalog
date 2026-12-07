@@ -41,6 +41,8 @@ class ReferralController extends Controller
             'referee_min_order' => $s->referee_min_order,
             'max_redeem_percent' => $s->max_redeem_percent,
             'min_spend_balance' => $s->min_spend_balance,
+            'signup_milestone_count' => $s->signup_milestone_count ?: null,
+            'signup_milestone_reward' => $s->signup_milestone_reward,
             'terms' => $s->terms,
             'store_type' => StoreFeatures::type($w),
             'refunds_enabled' => app(RefundRequestService::class)->enabled($w),
@@ -55,9 +57,12 @@ class ReferralController extends Controller
         $referrals = Referral::query()->where('workspace_id', $c->workspace_id)->where('referrer_customer_id', $c->id)->with('referee.contact')->latest()->limit(100)->get();
         $transactions = ReferralTransaction::query()->where('workspace_id', $c->workspace_id)->whereIn('referral_id', $referrals->pluck('id'))->get();
 
+        $settings = $this->referrals->settings($c->workspace_id);
+
         return response()->json(['data' => [
-            'enabled' => $this->referrals->settings($c->workspace_id)->enabled,
+            'enabled' => $settings->enabled,
             'code' => $this->referrals->codeFor($c)->code,
+            'milestone' => $this->referrals->milestoneProgress($settings, $c),
             'stats' => [
                 'referrals' => $referrals->count(),
                 'pending' => $transactions->where('status', 'pending')->count(),
