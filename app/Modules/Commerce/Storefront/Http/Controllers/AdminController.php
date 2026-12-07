@@ -7,18 +7,21 @@ use App\Modules\Chatbots\Models\ChatbotWidget;
 use App\Modules\Commerce\Mail\InquiryReplyMail;
 use App\Modules\Commerce\Models\Brand;
 use App\Modules\Commerce\Models\Category;
+use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\AdminRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\ChatChannelsRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\LiveAdminRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\PushSettingsRequest;
+use App\Modules\Commerce\Storefront\Http\Requests\PushTestRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\ReplyInquiryRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\TrackingSettingsRequest;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Jobs\VerifyStoreDomainJob;
 use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\CouponUsage;
+use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\LiveStream;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
@@ -360,27 +363,32 @@ class AdminController extends Controller
     }
 
     /**
-     * Sends a test alert to the signed-in owner's phones registered for this store.
+     * Sends a test alert to the phones a store customer signed in on, found by
+     * the phone number they signed in with (e.g. the owner's own customer account).
      */
-    public function testPush(Request $r, StorePushService $push): RedirectResponse
+    public function testPush(PushTestRequest $r, StorePushService $push): RedirectResponse
     {
         $w = $this->workspace($r);
         if ($push->messaging($w) === null) {
             return $this->redirectTab($r, 'push', 'Turn push on and save a complete Firebase setup first.', 'error');
         }
-        $user = $r->user();
-        if (! $user->deviceTokens()->where(fn ($q) => $q->where('workspace_id', $w)->orWhereNull('workspace_id'))->exists()) {
-            return $this->redirectTab($r, 'push', 'No phone registered yet: open the store app, sign in as owner and allow notifications in Settings.', 'error');
+        $customer = Customer::query()->where('workspace_id', $w)->where('verified_phone', $r->phone())->first();
+        $devices = $customer === null ? collect() : MobileCustomerDevice::query()
+            ->where('workspace_id', $w)
+            ->where('customer_reference', 'storefront:'.$customer->id)
+            ->get();
+        if ($devices->isEmpty()) {
+            return $this->redirectTab($r, 'push', 'No phone registered for '.$r->phone().': open the store app, sign in with this number and allow notifications.', 'error');
         }
         try {
-            $user->notifyNow(new MobileAlert('Test notification', 'Push notifications are working for this store.', ['type' => 'test'], $w));
+            $devices->each(fn (MobileCustomerDevice $device) => $device->notifyNow(new MobileAlert('Test notification', 'Push notifications are working for this store.', ['type' => 'test'], $w)));
         } catch (\Throwable $exception) {
             report($exception);
 
             return $this->redirectTab($r, 'push', 'Firebase rejected the test: '.Str::limit($exception->getMessage(), 180), 'error');
         }
 
-        return $this->redirectTab($r, 'push', 'Test notification sent to your registered phones.');
+        return $this->redirectTab($r, 'push', 'Test notification sent to '.$devices->count().' '.Str::plural('phone', $devices->count()).'.');
     }
 
     public function editor(Request $r, int $id): View
@@ -749,6 +757,6 @@ class AdminController extends Controller
 
     private function invalidate(int $w): void
     {
-        RevalidateStorefront::dispatch($w, ['all']);
+        RevalidateStorefront::dispatchAfterResponse($w, ['all']);
     }
 }

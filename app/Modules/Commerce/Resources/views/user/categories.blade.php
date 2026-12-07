@@ -72,7 +72,7 @@
                 </form>
             </section>
 
-            <section class="section-card rounded-md!">
+            <section class="section-card rounded-md!" x-data="categoryTreeDnd">
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 class="heading-5 text-title">{{ __('All categories') }}</h2>
@@ -110,10 +110,32 @@
                                 <span>{{ __('Category') }}</span>
                                 <span class="hidden pr-[4.75rem] sm:block">{{ __('Products · Sub · Status') }}</span>
                             </div>
-                            <ul class="-mb-px">
+                            <div class="border-b border-dashed border-neutral-200 px-3 py-2 text-center text-xs text-body transition-colors" :class="overId === 'root' ? 'bg-primary/10 text-primary' : (dragId ? 'bg-section/60' : '')" @dragover="over($event, null)" @dragleave="leave(null)" @drop="drop($event, null)">
+                                <i class="ph ph-arrow-line-up mr-1 align-[-1px]"></i>{{ __('Drag a category onto another to make it a sub-category, or drop it here to make it a main category.') }}
+                            </div>
+                            <ul class="-mb-px" data-root-list>
                                 @include('commerce::user.partials.category-tree', ['categories' => $categories->whereNull('parent_id'), 'allCategories' => $categories, 'productTypes' => $productTypes])
                             </ul>
                         </div>
+
+                        <form method="POST" action="{{ route('user.commerce.categories.hierarchy') }}" class="sticky bottom-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-white p-3 shadow-lg" x-show="changeCount() > 0" x-cloak @submit="saving = true">
+                            @csrf
+                            @method('PUT')
+                            <template x-for="(move, index) in moves()" :key="move.id">
+                                <span>
+                                    <input type="hidden" :name="'moves[' + index + '][id]'" :value="move.id">
+                                    <input type="hidden" :name="'moves[' + index + '][parent_id]'" :value="move.parentId">
+                                </span>
+                            </template>
+                            <p class="text-sm font-medium text-title">
+                                <i class="ph ph-tree-structure mr-1 text-primary"></i>
+                                <span x-text="changeCount()"></span> {{ __('unsaved structure change(s)') }}
+                            </p>
+                            <div class="flex gap-2">
+                                <button type="button" class="btn btn-sm btn-outline rounded-sm!" @click="cancel()">{{ __('Cancel') }}</button>
+                                <button type="submit" class="btn btn-sm btn-primary rounded-sm!">{{ __('Save structure') }}</button>
+                            </div>
+                        </form>
                     @endif
                 </div>
             </section>

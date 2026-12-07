@@ -74,6 +74,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::delete('product-types/{productType}', [CommerceController::class, 'destroyProductType'])->middleware('permission:commerce.products.manage')->name('product-types.destroy');
     Route::get('categories', [CommerceController::class, 'categories'])->middleware('permission:commerce.products.view')->name('categories.index');
     Route::post('categories', [CommerceController::class, 'storeCategory'])->middleware('permission:commerce.products.manage')->name('categories.store');
+    Route::put('categories/hierarchy', [CommerceController::class, 'updateCategoryHierarchy'])->middleware('permission:commerce.products.manage')->name('categories.hierarchy');
     Route::put('categories/{category}', [CommerceController::class, 'updateCategory'])->middleware('permission:commerce.products.manage')->name('categories.update');
     Route::delete('categories/bulk', [CommerceController::class, 'bulkDestroyCategories'])->middleware('permission:commerce.products.manage')->name('categories.bulk-destroy');
     Route::delete('categories/{category}', [CommerceController::class, 'destroyCategory'])->middleware('permission:commerce.products.manage')->name('categories.destroy');

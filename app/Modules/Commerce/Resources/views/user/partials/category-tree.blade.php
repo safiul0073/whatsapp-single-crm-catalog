@@ -1,14 +1,17 @@
 @php($depth = $depth ?? 0)
 @foreach($categories as $category)
     @php($isDeletable = $category->products_count === 0)
-    <li x-data="{ editing: false, expanded: {{ $depth === 0 ? 'true' : 'false' }} }" data-category-row="{{ $category->id }}">
-        <div @class([
+    <li x-data="{ editing: false, expanded: {{ $depth === 0 ? 'true' : 'false' }} }" data-category-row="{{ $category->id }}" data-depth="{{ $depth }}" data-original-parent="{{ $category->parent_id }}">
+        <div data-category-line draggable="true" @dragstart.stop="start($event, {{ $category->id }})" @dragend.stop="end()" @dragover.stop="over($event, {{ $category->id }})" @dragleave.stop="leave({{ $category->id }})" @drop.stop="drop($event, {{ $category->id }})" :class="{ 'opacity-40': dragId === '{{ $category->id }}', 'bg-primary/10 ring-2 ring-inset ring-primary': overId === '{{ $category->id }}' }" @class([
             'group flex items-center gap-3 border-b border-neutral-100 py-2.5 pr-3 transition-colors hover:bg-section/60',
             'pl-3' => $depth === 0,
             'pl-10' => $depth === 1,
             'pl-[4.25rem]' => $depth === 2,
             'pl-24' => $depth >= 3,
         ])>
+            <span class="grid h-7 w-5 shrink-0 cursor-grab place-items-center text-neutral-400 active:cursor-grabbing" title="{{ __('Drag onto another category to nest it') }}" aria-hidden="true">
+                <i class="ph ph-dots-six-vertical text-base"></i>
+            </span>
             <input type="checkbox" class="app-checkbox shrink-0" value="{{ $category->id }}" x-model="selectedCategories" aria-label="{{ __('Select :category', ['category' => $category->name]) }}" @disabled(! $isDeletable)>
 
             @if($category->children_count > 0)
@@ -113,7 +116,7 @@
         </form>
 
         @if($category->children_count > 0)
-            <ul x-show="expanded" x-cloak>
+            <ul data-children x-show="expanded" x-cloak>
                 @include('commerce::user.partials.category-tree', ['categories' => $allCategories->where('parent_id', $category->id), 'allCategories' => $allCategories, 'productTypes' => $productTypes, 'depth' => $depth + 1])
             </ul>
         @endif

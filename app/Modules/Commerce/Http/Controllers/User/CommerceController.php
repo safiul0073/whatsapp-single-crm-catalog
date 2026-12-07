@@ -7,6 +7,7 @@ use App\Modules\Commerce\Http\Requests\AudienceRequest;
 use App\Modules\Commerce\Http\Requests\BrandRequest;
 use App\Modules\Commerce\Http\Requests\BulkDeleteCommerceRequest;
 use App\Modules\Commerce\Http\Requests\CatalogRequest;
+use App\Modules\Commerce\Http\Requests\CategoryHierarchyRequest;
 use App\Modules\Commerce\Http\Requests\CategoryRequest;
 use App\Modules\Commerce\Http\Requests\CommerceSettingsRequest;
 use App\Modules\Commerce\Http\Requests\CustomerAccountRequest;
@@ -56,6 +57,7 @@ use App\Modules\Commerce\Services\ProductService;
 use App\Modules\Commerce\Services\ProductTranslationService;
 use App\Modules\Commerce\Services\ProductTypeService;
 use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
@@ -288,8 +290,14 @@ class CommerceController extends Controller
     public function updateCategory(CategoryRequest $request, Category $category): RedirectResponse
     {
         $this->assertWorkspace($request, $category->workspace_id);
+        $parentId = $request->integer('parent_id') ?: null;
+        $parents = Category::query()->where('workspace_id', $category->workspace_id)->pluck('parent_id', 'id')->map(fn ($parentId): ?int => $parentId === null ? null : (int) $parentId)->all();
+        $parents[$category->id] = $parentId;
+        if ($this->categoryHasCycle($parents, $category->id)) {
+            throw ValidationException::withMessages(['parent_id' => __('A category cannot be placed inside its own sub-category.')]);
+        }
         $data = [
-            'parent_id' => $request->integer('parent_id') ?: null,
+            'parent_id' => $parentId,
             'product_type_id' => $request->integer('product_type_id') ?: null,
             'name' => $request->string('name')->toString(),
             'slug' => Str::slug($request->string('name')->toString()),
@@ -301,6 +309,53 @@ class CommerceController extends Controller
         $category->update($data);
 
         return back()->with('success', __('Category updated.'));
+    }
+
+    public function updateCategoryHierarchy(CategoryHierarchyRequest $request): RedirectResponse
+    {
+        $workspace = $this->workspaces->current($request->user());
+        $parents = Category::query()->where('workspace_id', $workspace->id)->pluck('parent_id', 'id')->map(fn ($parentId): ?int => $parentId === null ? null : (int) $parentId)->all();
+
+        $changes = [];
+        foreach ($request->validated('moves') as $move) {
+            $id = (int) $move['id'];
+            $parentId = isset($move['parent_id']) ? (int) $move['parent_id'] : null;
+            $parents[$id] = $parentId;
+            $changes[$id] = $parentId;
+        }
+
+        foreach (array_keys($changes) as $id) {
+            if ($this->categoryHasCycle($parents, $id)) {
+                throw ValidationException::withMessages(['moves' => __('A category cannot be placed inside its own sub-category.')]);
+            }
+        }
+
+        DB::transaction(function () use ($changes, $workspace): void {
+            foreach ($changes as $id => $parentId) {
+                Category::query()->where('workspace_id', $workspace->id)->whereKey($id)->update(['parent_id' => $parentId]);
+            }
+        });
+        RevalidateStorefront::dispatch($workspace->id, ['all'])->afterCommit();
+
+        return back()->with('success', __('Category structure updated.'));
+    }
+
+    /**
+     * @param  array<int, int|null>  $parents
+     */
+    private function categoryHasCycle(array $parents, int $id): bool
+    {
+        $seen = [];
+        $current = $parents[$id] ?? null;
+        while ($current !== null) {
+            if ($current === $id || isset($seen[$current])) {
+                return true;
+            }
+            $seen[$current] = true;
+            $current = $parents[$current] ?? null;
+        }
+
+        return false;
     }
 
     public function destroyCategory(Request $request, Category $category): RedirectResponse
@@ -324,6 +379,7 @@ class CommerceController extends Controller
         }
 
         Category::query()->whereKey($categories->modelKeys())->delete();
+        RevalidateStorefront::dispatch($workspace->id, ['all']);
 
         return back()->with('success', trans_choice(':count category deleted.|:count categories deleted.', $categories->count(), ['count' => $categories->count()]));
     }

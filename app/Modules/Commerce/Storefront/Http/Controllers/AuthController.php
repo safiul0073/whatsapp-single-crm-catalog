@@ -122,6 +122,27 @@ class AuthController extends Controller
         return response()->json(['data' => $this->customers->session($customer)]);
     }
 
+    /**
+     * Adds a WhatsApp-verified phone to a signed-in customer (e.g. one who joined with Facebook) so order
+     * notifications and invoices can reach them. A number that already belongs to another contact is refused.
+     */
+    public function linkPhone(AuthRequest $r, string $id): JsonResponse
+    {
+        $workspace = $r->attributes->get('store_workspace')->id;
+        $customer = $r->attributes->get('store_customer');
+        $result = $this->whatsapp->verify($workspace, $id, $r->validated());
+
+        return response()->json(['data' => DB::transaction(function () use ($workspace, $id, $r, $result, $customer): array {
+            $this->consume($workspace, $id, $r->input('session_binding'), $result['grant']);
+            $taken = Contact::query()->where('workspace_id', $workspace)->where('phone', $result['phone'])->whereKeyNot($customer->contact_id)->exists();
+            abort_if($taken, 409, 'This WhatsApp number already belongs to another account. Sign in with WhatsApp instead.');
+            Contact::query()->where('workspace_id', $workspace)->lockForUpdate()->findOrFail($customer->contact_id)->update(['phone' => $result['phone']]);
+            $customer->update(['verified_phone' => $result['phone'], 'verified_at' => now()]);
+
+            return $this->customers->session($customer->refresh(), true);
+        })]);
+    }
+
     public function logout(Request $r): JsonResponse
     {
         $r->attributes->get('store_customer')->currentAccessToken()->delete();

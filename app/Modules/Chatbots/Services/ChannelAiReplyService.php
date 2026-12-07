@@ -103,8 +103,10 @@ class ChannelAiReplyService
         $workspace = Workspace::query()->find($account->workspace_id);
         $settings = $workspace ? $this->channelSettings($workspace, $account->provider) : ['enabled' => false, 'chatbot_id' => null];
 
+        $autoResumeAttempt = $this->handoff->canAutoResume($conversation);
+
         // Human-handled conversations and expired WhatsApp 24h windows are never auto-answered.
-        if (! $settings['enabled'] || $conversation->assigned_to !== null || $conversation->isAiPaused()
+        if (! $settings['enabled'] || $conversation->assigned_to !== null || ($conversation->isAiPaused() && ! $autoResumeAttempt)
             || ($account->provider === 'whatsapp' && $conversation->session_expires_at && $conversation->session_expires_at->isPast())) {
             return null;
         }
@@ -131,6 +133,14 @@ class ChannelAiReplyService
         if ($draft['handoff'] ?? false) {
             $reason = $draft['handoff_reason'] ?? null;
 
+            if ($autoResumeAttempt) {
+                if ($reason === Conversation::AI_PAUSE_CUSTOMER_REQUEST) {
+                    $conversation->pauseAi(Conversation::AI_PAUSE_CUSTOMER_REQUEST);
+                }
+
+                return null;
+            }
+
             // Technical AI failures stay silent so a team member can answer; they never switch on Human takeover.
             if (! in_array($reason, HumanHandoffService::PAUSING_REASONS, true)) {
                 return null;
@@ -142,6 +152,10 @@ class ChannelAiReplyService
             }
 
             return $reply;
+        }
+
+        if ($autoResumeAttempt) {
+            $conversation->resumeAi();
         }
 
         $reply = $this->send($account, $conversation, $recipient, $chatbot, ['type' => 'text', 'body' => (string) $draft['reply']]);

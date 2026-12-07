@@ -558,6 +558,11 @@ it('saves navigation menus with mega-menu styles, badges, and nested sub-links',
                 'href' => '/track-order',
                 'mega' => 'none',
             ],
+            [
+                'label' => 'Winter',
+                'href' => '/category/winter',
+                'mega' => 'category',
+            ],
         ],
     ]);
 
@@ -570,7 +575,8 @@ it('saves navigation menus with mega-menu styles, badges, and nested sub-links',
         ->first();
 
     expect($menu)->not->toBeNull()
-        ->and($menu->items)->toHaveCount(2)
+        ->and($menu->items)->toHaveCount(3)
+        ->and($menu->items[2]['mega'])->toBe('category')
         ->and($menu->items[0]['label'])->toBe('Summer Edit')
         ->and($menu->items[0]['mega'])->toBe('custom')
         ->and($menu->items[0]['badge'])->toBe('HOT')

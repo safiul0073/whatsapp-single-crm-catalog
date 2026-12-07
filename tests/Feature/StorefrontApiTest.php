@@ -495,6 +495,32 @@ it('consumes OTP grants once and rejects expired grants', function (): void {
     $this->postJson($url, $payload, $this->headers)->assertUnprocessable();
 });
 
+it('lets a signed-in customer without a phone link a WhatsApp-verified number', function (): void {
+    $fbContact = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $this->store->id, 'name' => 'Facebook customer', 'source' => 'website', 'opt_in_status' => 'unknown']));
+    $fbCustomer = app(CustomerService::class)->enroll($fbContact);
+    $fbCustomer->update(['facebook_id' => 'fb-123']);
+    $auth = [...$this->headers, 'Authorization' => 'Bearer '.$fbCustomer->createToken('fb', ['storefront'], now()->addDay())->plainTextToken];
+    $grant = str_repeat('g', 64);
+    $mock = Mockery::mock(WhatsAppCustomerAuthService::class);
+    $mock->shouldReceive('verify')->andReturnUsing(fn (int $workspace, string $id): array => ['phone' => WhatsAppAuthChallenge::query()->findOrFail($id)->phone, 'grant' => $grant]);
+    app()->instance(WhatsAppCustomerAuthService::class, $mock);
+    $linkChallenge = function (string $phone) use ($grant): string {
+        $id = (string) Str::uuid();
+        WhatsAppAuthChallenge::query()->create(['id' => $id, 'workspace_id' => $this->store->id, 'phone' => $phone, 'session_hash' => hash('sha256', str_repeat('b', 32)), 'code_hash' => 'x', 'expires_at' => now()->addMinutes(5), 'verified_at' => now(), 'grant_hash' => hash('sha256', $grant), 'grant_expires_at' => now()->addMinutes(10), 'consented_at' => now()]);
+
+        return '/api/storefront/v1/auth/whatsapp/challenges/'.$id.'/link';
+    };
+    $payload = ['code' => '123456', 'session_binding' => str_repeat('b', 32)];
+
+    $this->postJson($linkChallenge('+8801799999999'), $payload, $this->headers)->assertUnauthorized();
+    $this->postJson($linkChallenge($this->contact->phone), $payload, $auth)->assertStatus(409);
+    expect($fbContact->fresh()->phone)->toBeNull();
+
+    $this->postJson($linkChallenge('+8801799999999'), $payload, $auth)->assertOk()
+        ->assertJsonPath('data.customer.phone', '+8801799999999')->assertJsonPath('data.customer.verified', true);
+    expect($fbContact->fresh()->phone)->toBe('+8801799999999')->and($fbCustomer->fresh()->verified_phone)->toBe('+8801799999999');
+});
+
 it('allows password setup only after fresh OTP verification', function (): void {
     $settings = StorefrontSetting::query()->where('workspace_id', $this->store->id)->firstOrFail();
     $settings->update(['config' => [...$settings->config, 'password_login' => true]]);

@@ -26,6 +26,8 @@ class OrderInvoiceWhatsAppService
 
     public const SKIPPED_NO_CHANNEL = 'no_whatsapp_channel';
 
+    public const SKIPPED_NO_PHONE = 'no_phone';
+
     public const SKIPPED_WINDOW = 'outside_24h_window';
 
     public const SKIPPED_ALREADY_SENT = 'already_sent';
@@ -60,6 +62,9 @@ class OrderInvoiceWhatsAppService
             return $this->result(self::SKIPPED_CONTACT);
         }
         $phone = $order->customer_snapshot['phone'] ?? $contact->phone;
+        if (blank($phone) || blank($contact->phone)) {
+            return $this->result(self::SKIPPED_NO_PHONE);
+        }
         if ($phone !== $contact->phone) {
             return $this->result(self::SKIPPED_CONTACT);
         }
@@ -99,6 +104,10 @@ class OrderInvoiceWhatsAppService
             return $this->result(self::SKIPPED_CONTACT);
         }
 
+        if (blank($contact->phone)) {
+            return $this->result(self::SKIPPED_NO_PHONE);
+        }
+
         $settings = StoreOrderSetting::forWorkspace($invoice->workspace_id);
         $deliver = $this->deliver(
             workspaceId: $invoice->workspace_id,
@@ -129,6 +138,9 @@ class OrderInvoiceWhatsAppService
     {
         if ($contact->blocked_at || $contact->opt_out_at || $contact->opt_in_status === ContactOptInStatus::Unsubscribed) {
             return ['status' => self::SKIPPED_CONTACT, 'message' => 'This number cannot receive WhatsApp messages (blocked or opted out).'];
+        }
+        if (blank($contact->phone)) {
+            return ['status' => self::SKIPPED_NO_PHONE, 'message' => 'This contact has no phone number.'];
         }
 
         $settings = StoreOrderSetting::forWorkspace($order->workspace_id);
@@ -248,6 +260,7 @@ class OrderInvoiceWhatsAppService
             self::SKIPPED_DISABLED => 'WhatsApp order notifications are turned off for this store.',
             self::SKIPPED_CONTACT => 'This customer cannot receive WhatsApp messages (blocked, opted out, or phone mismatch).',
             self::SKIPPED_NO_CHANNEL => 'No connected WhatsApp channel for this store.',
+            self::SKIPPED_NO_PHONE => 'This customer has no verified WhatsApp number yet. Ask them to add and verify it in their account, or copy the invoice link and share it instead.',
             self::SKIPPED_WINDOW => 'WhatsApp blocked the invoice because the customer has not messaged in the last 24 hours. Click "Create ready-made template" in Order settings so blocked invoices are resent as an approved template, or copy the invoice link and share it instead.',
             self::SKIPPED_ALREADY_SENT => 'The invoice was already sent.',
             self::FAILED => 'WhatsApp could not send the invoice.'.($detail !== '' ? ' '.$detail : ''),
