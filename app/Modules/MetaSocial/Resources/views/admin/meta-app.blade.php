@@ -77,6 +77,9 @@
                     <x-forms.input :label="__('Graph API Version')" name="meta_graph_api_version" :value="$settings['meta_graph_api_version']" placeholder="v24.0" required />
                     <x-forms.input :label="__('Webhook Base URL')" name="meta_webhook_base_url" :value="$settings['meta_webhook_base_url']" placeholder="https://app.example.com" :hint="__('Leave empty to use the application URL.')" />
                     <x-forms.input :label="__('Default Webhook Verify Token')" name="meta_default_verify_token" :value="$settings['meta_default_verify_token']" :placeholder="__('Optional default token')" />
+                    <div class="md:col-span-2">
+                        <x-forms.textarea :label="__('Forward Messenger & Instagram Webhooks To')" name="meta_social_webhook_forward_urls" :value="$settings['meta_social_webhook_forward_urls'] ?? ''" rows="2" placeholder="https://app.other-platform.com" :hint="__('Other platforms using this same Meta app, one per line. Page and Instagram events for accounts not connected here are forwarded to them. Fill this only on the platform the Meta dashboard webhook points to; all platforms need the same App Secret and Default Webhook Verify Token.')" />
+                    </div>
                 </div>
             </section>
 

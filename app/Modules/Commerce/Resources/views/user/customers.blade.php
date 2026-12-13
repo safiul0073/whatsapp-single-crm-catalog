@@ -21,6 +21,7 @@
         search: {{ Js::from((string) request('search', '')) }},
         from: {{ Js::from((string) request('from', '')) }},
         to: {{ Js::from((string) request('to', '')) }},
+        sales: {{ Js::from((string) request('sales', '')) }},
         loadingList: false,
         listController: null,
         total: {{ Js::from($customers->total()) }},
@@ -51,6 +52,9 @@
             }
             if (this.to) {
                 url.searchParams.set('to', this.to);
+            }
+            if (this.sales) {
+                url.searchParams.set('sales', this.sales);
             }
             return url.toString();
         },
@@ -189,11 +193,16 @@
                     </button>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <select name="sales" x-model="sales" @change="fetchList(searchUrl())" class="form-input !h-9 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Sales status') }}">
+                        <option value="">{{ __('All customers') }}</option>
+                        <option value="sold">{{ __('Sold') }}</option>
+                        <option value="unsold">{{ __('Unsold') }}</option>
+                    </select>
                     <x-forms.filters.date-range class="basis-full sm:basis-auto" />
-                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to" x-cloak>
+                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales" x-cloak>
                         <span x-text="total"></span> {{ __('matches') }}
                     </span>
-                    <button type="button" x-show="search !== '' || from || to" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
+                    <button type="button" x-show="search !== '' || from || to || sales" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
                         <i class="ph ph-arrow-counter-clockwise text-base"></i>
                         <span>{{ __('Reset') }}</span>
                     </button>

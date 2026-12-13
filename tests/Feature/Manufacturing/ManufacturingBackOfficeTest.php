@@ -8,12 +8,14 @@ use App\Modules\Commerce\Storefront\Models\StorefrontMenu;
 use App\Modules\Commerce\Storefront\Models\StorefrontPage;
 use App\Modules\Commerce\Storefront\Models\StorefrontSection;
 use App\Modules\Commerce\Storefront\Services\CmsService;
+use App\Modules\Manufacturing\Models\GalleryItem;
 use App\Modules\Manufacturing\Models\Inquiry;
 use App\Modules\Manufacturing\Models\ManufacturingOrder;
 use App\Modules\Manufacturing\Models\ManufacturingSetting;
 use App\Modules\Manufacturing\Models\Quotation;
 use App\Modules\Manufacturing\Services\QuotationService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\Media\Models\Media;
 use App\Modules\Workspaces\Models\WorkspaceRole;
 use App\Modules\Workspaces\Models\WorkspaceRolePermission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -211,4 +213,33 @@ it('tells the storefront when custom orders are on so it can show the Custom Ord
     expect($cms->settings($this->workspace->id)['manufacturing_enabled'])->toBeFalse();
     $this->put(route('user.manufacturing.settings.update'), ['enabled' => '1', ...$form])->assertSessionHasNoErrors();
     expect($cms->settings($this->workspace->id)['manufacturing_enabled'])->toBeTrue();
+});
+
+it('saves the factory profile and manages the gallery for the own workspace only', function (): void {
+    $library = fn (User $user, string $type = 'image'): int => Media::query()->create(['name' => 'f', 'file_name' => 'f.jpg', 'original_name' => 'f.jpg', 'mime_type' => 'image/jpeg', 'extension' => 'jpg', 'type' => $type, 'size' => 10, 'disk' => 'public', 'path' => 'media/f.jpg', 'uploaded_by' => $user->id])->id;
+    $this->get(route('user.manufacturing.factory.edit'))->assertOk()->assertSee(__('Factory profile & gallery'));
+    $this->put(route('user.manufacturing.factory.profile.update'), [
+        'name' => 'Knit Co', 'about' => 'Since 2005', 'established_year' => '2005', 'machines' => "Juki\n\nBrother", 'highlights' => "In-house QC | Every piece\nFast sampling",
+        'cover_media_id' => $library($this->owner),
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $profile = ManufacturingSetting::forWorkspace($this->workspace->id)->resolvedProfile();
+    expect($profile['machines'])->toBe(['Juki', 'Brother'])
+        ->and($profile['highlights'])->toBe([['title' => 'In-house QC', 'text' => 'Every piece'], ['title' => 'Fast sampling', 'text' => '']])
+        ->and($profile['established_year'])->toBe('2005');
+
+    $this->put(route('user.manufacturing.factory.profile.update'), ['cover_media_id' => $library(User::factory()->create())])->assertSessionHasErrors('cover_media_id');
+
+    $this->post(route('user.manufacturing.factory.gallery.store'), ['media_id' => $library($this->owner), 'category' => 'factory', 'caption' => 'Floor', 'active' => '1'])->assertSessionHasNoErrors();
+    $item = GalleryItem::query()->sole();
+    expect($item->workspace_id)->toBe($this->workspace->id)->and($item->active)->toBeTrue();
+    $this->put(route('user.manufacturing.factory.gallery.update', $item), ['category' => 'team', 'active' => '0'])->assertSessionHasNoErrors();
+    expect($item->refresh()->category)->toBe('team')->and($item->active)->toBeFalse()->and($item->caption)->toBeNull();
+
+    $stranger = User::factory()->create();
+    $foreign = GalleryItem::query()->create(['workspace_id' => app(WorkspaceResolver::class)->current($stranger)->id, 'media_id' => $library($stranger), 'category' => 'team']);
+    $this->delete(route('user.manufacturing.factory.gallery.destroy', $foreign))->assertNotFound();
+    $this->delete(route('user.manufacturing.factory.gallery.destroy', $item))->assertRedirect();
+    expect(GalleryItem::query()->count())->toBe(1);
+
+    $this->actingAs(($this->member)('Merchandiser'))->get(route('user.manufacturing.factory.edit'))->assertForbidden();
 });

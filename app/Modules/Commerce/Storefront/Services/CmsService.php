@@ -213,7 +213,7 @@ class CmsService
                 ['label' => 'All Products', 'href' => '/products', 'mega' => 'none', 'badge' => '', 'children' => []],
                 ['label' => 'New Arrivals', 'href' => '/collections/new-arrivals', 'mega' => 'none', 'badge' => '', 'children' => []],
                 ['label' => 'Special Deals', 'href' => '/collections/deals', 'mega' => 'none', 'badge' => '', 'children' => []],
-                ['label' => 'Custom Packs', 'href' => '/packs', 'mega' => 'none', 'badge' => 'MIX', 'children' => []],
+                ['label' => 'Open Deals', 'href' => '/open-deals', 'mega' => 'none', 'badge' => null, 'children' => []],
                 ['label' => 'Live & Videos', 'href' => '/live', 'mega' => 'none', 'badge' => 'LIVE', 'children' => []],
                 ['label' => 'Journal', 'href' => '/blog', 'mega' => 'none', 'badge' => '', 'children' => []],
             ],

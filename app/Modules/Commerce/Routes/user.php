@@ -22,6 +22,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
         Route::get('pack-templates/create', [PackTemplateAdminController::class, 'create'])->name('pack-templates.create');
         Route::post('pack-templates', [PackTemplateAdminController::class, 'save'])->name('pack-templates.store');
         Route::get('pack-templates/{id}/edit', [PackTemplateAdminController::class, 'edit'])->name('pack-templates.edit');
+        Route::put('pack-templates/smartbox', [PackTemplateAdminController::class, 'saveSmartBox'])->name('pack-templates.smartbox');
         Route::put('pack-templates/{id}', [PackTemplateAdminController::class, 'save'])->name('pack-templates.update');
         Route::delete('pack-templates/{id}', [PackTemplateAdminController::class, 'destroy'])->name('pack-templates.destroy');
     });
@@ -61,11 +62,13 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::post('products/{product}/catalog', [CommerceController::class, 'syncProductCatalog'])->middleware('permission:commerce.catalog.manage')->name('products.catalog.sync');
     Route::put('products/{product}/publish', [CommerceController::class, 'publish'])->middleware('permission:commerce.products.manage')->name('products.publish');
     Route::post('products/media', [CommerceController::class, 'uploadMedia'])->middleware('permission:commerce.products.manage')->name('products.media.upload');
+    Route::put('products/bulk/kind', [CommerceController::class, 'bulkKindProducts'])->middleware('permission:commerce.products.manage')->name('products.bulk-kind');
     Route::delete('products/bulk', [CommerceController::class, 'bulkDestroyProducts'])->middleware('permission:commerce.products.manage')->name('products.bulk-destroy');
     Route::delete('products/{product}', [CommerceController::class, 'destroy'])->middleware('permission:commerce.products.manage')->name('products.destroy');
     Route::get('inventory', [InventoryController::class, 'index'])->middleware('permission:commerce.products.view')->name('inventory.index');
     Route::get('inventory/products/{product}', [InventoryController::class, 'product'])->middleware('permission:commerce.products.view')->name('inventory.product');
     Route::delete('inventory/products/{product}/colors', [InventoryController::class, 'destroyColor'])->middleware('permission:commerce.products.manage')->name('inventory.colors.destroy');
+    Route::post('inventory/products/{product}/colors/retail', [InventoryController::class, 'moveToRetail'])->middleware('permission:commerce.products.manage')->name('inventory.colors.retail');
     Route::patch('inventory/variants/{variant}', [InventoryController::class, 'adjust'])->middleware('permission:commerce.products.manage')->name('inventory.adjust');
     Route::get('inventory/variants/{variant}/history', [InventoryController::class, 'history'])->middleware('permission:commerce.products.view')->name('inventory.history');
     Route::get('product-types', [CommerceController::class, 'productTypes'])->middleware('permission:commerce.products.view')->name('product-types.index');
@@ -165,6 +168,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::middleware('permission:commerce.orders.update')->group(function () use ($controller): void {
         Route::get('orders/{order}/edit', [$controller, 'edit'])->name('orders.edit');
         Route::put('orders/{order}/items', [$controller, 'update'])->name('orders.update');
+        Route::post('orders/{order}/edit-preview', [$controller, 'previewEdit'])->name('orders.edit-preview');
         Route::post('orders/{order}/boxes', [$controller, 'retailBox'])->name('orders.boxes.store');
         Route::put('orders/{order}/boxes/packed-all', [$controller, 'packedAll'])->name('orders.boxes.packed-all');
         Route::put('orders/{order}/boxes/{box}/packed', [$controller, 'packed'])->name('orders.boxes.packed');
@@ -176,6 +180,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::get('orders/{order}/packing-slip', [OrderManagementController::class, 'slip'])->middleware('permission:commerce.orders.view')->name('orders.packing-slip');
     Route::get('orders/{order}/invoice/print', [OrderManagementController::class, 'invoicePrint'])->middleware('permission:commerce.orders.view')->name('orders.invoice.print');
     Route::get('orders/{order}/invoice', [OrderManagementController::class, 'invoice'])->middleware('permission:commerce.orders.view')->name('orders.invoice');
+    Route::post('orders/{order}/payment-evidence', [OrderManagementController::class, 'updatePaymentEvidence'])->middleware('permission:commerce.orders.payments.manage')->name('orders.payment-evidence');
     Route::get('orders/{order}/receipt', [OrderManagementController::class, 'receipt'])->middleware('permission:commerce.orders.payments.view')->name('orders.receipt');
     Route::delete('orders', [CommerceController::class, 'bulkDestroyOrders'])->name('orders.bulk-destroy');
     Route::delete('orders/{order}', [CommerceController::class, 'destroyOrder'])->name('orders.destroy');

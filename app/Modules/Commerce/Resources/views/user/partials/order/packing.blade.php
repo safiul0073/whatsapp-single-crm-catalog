@@ -38,9 +38,13 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                                     @foreach($productBoxes as $box)
-                                        <article class="min-w-0 space-y-2 rounded-md border border-border-soft bg-bg-elevated p-2" data-pack-card data-pack-id="{{ $box->id }}">
-                                            <div class="space-y-2">
-                                                @foreach($box->contents->groupBy(fn ($content) => $productKey($content->item).'|'.($content->item->attributes['color'] ?? ''))->map(fn ($contents) => $contents->sortBy(fn ($content) => $sizeOrder[strtoupper($content->item->attributes['size'] ?? '')] ?? 99)->values()) as $productColorContents)
+                                        @php
+                                            $boxLines = $box->contents->groupBy(fn ($content) => $productKey($content->item).'|'.($content->item->attributes['color'] ?? ''))->map(fn ($contents) => $contents->sortBy(fn ($content) => $sizeOrder[strtoupper($content->item->attributes['size'] ?? '')] ?? 99)->values());
+                                            $isMixedBox = $boxLines->count() > 1;
+                                        @endphp
+                                        <article class="min-w-0 space-y-2 rounded-md border border-border-soft bg-bg-elevated p-2 {{ $isMixedBox ? 'col-span-full' : '' }}" data-pack-card data-pack-id="{{ $box->id }}">
+                                            <div class="{{ $isMixedBox ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6' : 'space-y-2' }}">
+                                                @foreach($boxLines as $productColorContents)
                                                     @php
                                                         $packItem = $productColorContents->first()->item;
                                                         $packSizes = $productColorContents->map(fn ($content) => $content->item->attributes['size'] ?? '—');

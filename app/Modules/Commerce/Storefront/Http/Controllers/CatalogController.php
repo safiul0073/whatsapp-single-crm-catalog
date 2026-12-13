@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\Brand;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductOption;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\ProductTypeService;
@@ -16,6 +17,7 @@ use App\Modules\Commerce\Storefront\Services\CatalogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 class CatalogController extends Controller
@@ -108,13 +110,50 @@ class CatalogController extends Controller
     {
         $workspace = $r->attributes->get('store_workspace')->id;
         $all = Category::query()->where('workspace_id', $workspace)->where('is_active', true)->orderBy('name')->get();
-        $data = $all->map(function (Category $category) use ($workspace): array {
+        $brandIds = $this->categoryBrandIds($workspace, $all);
+        $data = $all->map(function (Category $category) use ($workspace, $brandIds): array {
             $type = $this->productTypes->forCategory($category, $workspace);
 
-            return $category->only(['id', 'name', 'slug', 'parent_id', 'image']) + ['product_type' => ['slug' => $type->slug, 'layout' => $type->layout]];
+            return $category->only(['id', 'name', 'slug', 'parent_id', 'image']) + [
+                'product_type' => ['slug' => $type->slug, 'layout' => $type->layout],
+                'brand_ids' => $brandIds[$category->id] ?? [],
+            ];
         });
 
         return response()->json(['data' => $data]);
+    }
+
+    /**
+     * Active brands sold in each category, rolled up so a parent lists its descendants' brands too.
+     *
+     * @param  Collection<int, Category>  $categories
+     * @return array<int, list<int>>
+     */
+    private function categoryBrandIds(int $workspace, Collection $categories): array
+    {
+        $pairs = Product::query()
+            ->where('workspace_id', $workspace)
+            ->where('status', 'active')
+            ->where('visibility', 'published')
+            ->whereNotNull('category_id')
+            ->whereNotNull('brand_id')
+            ->whereHas('brandRecord', fn ($b) => $b->where('is_active', true))
+            ->distinct()
+            ->get(['category_id', 'brand_id']);
+
+        $parents = $categories->pluck('parent_id', 'id')->all();
+        $result = [];
+        foreach ($pairs as $pair) {
+            $id = (int) $pair->category_id;
+            $seen = [];
+            while ($id && array_key_exists($id, $parents) && ! isset($seen[$id])) {
+                $seen[$id] = true;
+                $result[$id][(int) $pair->brand_id] = true;
+                $id = (int) $parents[$id];
+            }
+        }
+
+        return array_map(fn (array $ids): array => array_keys($ids), $result);
     }
 
     public function category(Request $r, string $slug): JsonResponse
@@ -195,6 +234,6 @@ class CatalogController extends Controller
 
     public function sitemap(Request $r): JsonResponse
     {
-        return response()->json(['data' => $this->catalog->query($r->attributes->get('store_workspace')->id)->select('id', 'slug', 'updated_at')->setEagerLoads([])->orderBy('id')->paginate(1000)]);
+        return response()->json(['data' => $this->catalog->query($r->attributes->get('store_workspace')->id, ['selling_mode' => 'all'])->select('id', 'slug', 'updated_at')->setEagerLoads([])->orderBy('id')->paginate(1000)]);
     }
 }

@@ -9,9 +9,13 @@ use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderPackingService;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\UnifiedOrderService;
+use App\Modules\Commerce\Storefront\Models\PackTemplate;
+use App\Modules\Commerce\Storefront\Services\PackSelectionService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -176,4 +180,149 @@ it('edits only the products and keeps the customer address and discounts', funct
         ->and($order->contact_id)->toBe($before->contact_id)
         ->and($order->shipping_address)->toEqual($before->shipping_address)
         ->and($order->shipping_method_id)->toBe($before->shipping_method_id);
+});
+
+it('shows the payment proof card and the improved line helpers on the edit page', function () {
+    $order = ($this->createOrder)([($this->wholesale)(1)]);
+
+    $this->get(route('user.commerce.orders.edit', $order))->assertOk()
+        ->assertSee('data-payment-proof-card', false)
+        ->assertSee(route('user.commerce.orders.payment-evidence', $order), false)
+        ->assertSee('data-line-short-stock', false)
+        ->assertSee('data-merge-hint', false)
+        ->assertSee('No payment proof submitted yet.');
+});
+
+it('lets staff add payment proof to an order from the edit page', function () {
+    Storage::fake('local');
+    $order = ($this->createOrder)([($this->wholesale)(1)]);
+    $order->update(['payment_state' => 'unpaid']);
+
+    $this->post(route('user.commerce.orders.payment-evidence', $order), [
+        'transaction_id' => 'TRX-100',
+        'amount' => '18.00',
+        'receipts' => [UploadedFile::fake()->image('proof.png')],
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $order->refresh();
+    expect($order->payment_state)->toBe('submitted')
+        ->and($order->payment_evidence['transaction_id'])->toBe('TRX-100')
+        ->and($order->payment_evidence['receipts'])->toHaveCount(1)
+        ->and($order->events()->where('key', 'payment_evidence_updated')->exists())->toBeTrue();
+    Storage::disk('local')->assertExists($order->payment_evidence['receipts'][0]['path']);
+});
+
+it('appends or replaces payment screenshots and keeps a paid state', function () {
+    Storage::fake('local');
+    $order = ($this->createOrder)([($this->wholesale)(1)]);
+    $old = UploadedFile::fake()->image('old.png')->store('commerce-receipts', 'local');
+    $order->update(['payment_state' => 'paid', 'payment_evidence' => ['transaction_id' => 'OLD', 'receipts' => [['path' => $old, 'name' => 'old.png']]]]);
+
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['receipts' => [UploadedFile::fake()->image('extra.png')]])->assertSessionHasNoErrors();
+    expect($order->fresh()->payment_evidence['receipts'])->toHaveCount(2)->and($order->fresh()->payment_state)->toBe('paid');
+
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['replace_receipts' => 1, 'receipts' => [UploadedFile::fake()->image('new.png')]])->assertSessionHasNoErrors();
+    $order->refresh();
+    expect($order->payment_evidence['receipts'])->toHaveCount(1)
+        ->and($order->payment_evidence['receipts'][0]['name'])->toBe('new.png')
+        ->and($order->payment_evidence['transaction_id'])->toBe('OLD');
+    Storage::disk('local')->assertMissing($old);
+});
+
+it('validates payment proof uploads', function () {
+    Storage::fake('local');
+    $order = ($this->createOrder)([($this->wholesale)(1)]);
+
+    $this->post(route('user.commerce.orders.payment-evidence', $order), [])->assertSessionHasErrors('receipts');
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['receipts' => [UploadedFile::fake()->create('proof.pdf', 10, 'application/pdf')]])->assertSessionHasErrors('receipts.0');
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['receipts' => [UploadedFile::fake()->image('big.png')->size(5000)]])->assertSessionHasErrors('receipts.0');
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['payment_method_id' => 'missing', 'transaction_id' => 'X'])->assertSessionHasErrors('payment_method_id');
+});
+
+it('does not let another workspace update payment proof', function () {
+    $order = ($this->createOrder)([($this->wholesale)(1)]);
+    $this->actingAs(User::factory()->create());
+
+    $this->post(route('user.commerce.orders.payment-evidence', $order), ['transaction_id' => 'X'])->assertNotFound();
+    expect($order->fresh()->payment_evidence)->toBeNull();
+});
+
+describe('custom order boxes', function () {
+    beforeEach(function () {
+        $this->product->update(['default_unit_weight_kg' => 0.5]);
+        $this->smallBox = PackTemplate::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Small box', 'published' => true, 'max_weight_kg' => 2]);
+        $this->bigBox = PackTemplate::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Big box', 'published' => true, 'max_weight_kg' => 10]);
+        [$s, $m] = [$this->variants[0], $this->variants[1]];
+        $this->boxOrder = function (array $items, ?PackTemplate $template = null): Order {
+            $resolved = app(PackSelectionService::class)->validate($this->workspace->id, ['type' => 'custom_pack', 'template_id' => ($template ?? $this->smallBox)->id, 'pack_count' => 1, 'items' => $items]);
+
+            return ($this->createOrder)($resolved['orders']);
+        };
+        $this->boxItems = [['variant_id' => $s->id, 'quantity' => 2], ['variant_id' => $m->id, 'quantity' => 1]];
+        $this->editBoxes = fn (Order $order, array $data) => $this->put(route('user.commerce.orders.update', $order), array_merge(['submission_reference' => (string) Str::uuid()], $data));
+    });
+
+    it('opens a custom box as one editable box card with pieces per size', function () {
+        $order = ($this->boxOrder)($this->boxItems);
+
+        $this->get(route('user.commerce.orders.edit', $order))->assertOk()
+            ->assertSee('data-order-box', false)
+            ->assertSee('Add product to box')
+            ->assertSee(route('user.commerce.orders.edit-preview', $order), false)
+            ->assertViewHas('orderGroups', [])
+            ->assertViewHas('orderBoxes', fn (array $boxes): bool => count($boxes) === 1
+                && $boxes[0]['template_id'] === $this->smallBox->id && $boxes[0]['name'] === 'Small box' && $boxes[0]['pack_count'] === 1
+                && collect($boxes[0]['items'])->pluck('quantity', 'variant_id')->all() === [$this->variants[0]->id => 2, $this->variants[1]->id => 1])
+            ->assertViewHas('boxTemplates', fn (array $templates): bool => array_column($templates, 'name') === ['Small box', 'Big box']);
+    });
+
+    it('prices the edit of a box order next to a kept pack instead of failing on wholesale', function () {
+        $this->product->update(['ws_enabled' => false, 'selling_mode' => 'retail']);
+        $order = ($this->boxOrder)($this->boxItems);
+
+        $this->postJson(route('user.commerce.orders.edit-preview', $order), [
+            'submission_reference' => (string) Str::uuid(),
+            'boxes' => [['template_id' => $this->smallBox->id, 'pack_count' => 1, 'items' => [['variant_id' => $this->variants[0]->id, 'quantity' => 3]]]],
+        ])->assertOk()->assertJsonPath('data.subtotal', '30.00');
+
+        // The order's own held stock counts as available to it, so an unchanged box is not shown as short.
+        $this->variants[0]->update(['stock_quantity' => 2]);
+        $kept = $order->groups()->first();
+        $preview = $this->postJson(route('user.commerce.orders.edit-preview', $order), [
+            'submission_reference' => (string) Str::uuid(),
+            'groups' => [['product_id' => $this->product->id, 'mode' => 'retail', 'keep_group_id' => $kept->id]],
+        ])->assertOk()->assertJsonPath('data.subtotal', '30.00')->json('data.availability');
+        expect(collect($preview)->firstWhere('variant_id', $this->variants[0]->id))->toMatchArray(['required' => 2, 'available' => 2]);
+    });
+
+    it('saves changed pieces in a box as one box and moves it up a size when it gets heavier', function () {
+        $order = ($this->boxOrder)($this->boxItems);
+        [$s, $m, $l] = $this->variants->all();
+
+        ($this->editBoxes)($order, ['boxes' => [['template_id' => $this->bigBox->id, 'pack_count' => 1, 'items' => [
+            ['variant_id' => $s->id, 'quantity' => 4], ['variant_id' => $m->id, 'quantity' => 1], ['variant_id' => $l->id, 'quantity' => 3],
+        ]]]])->assertSessionHasNoErrors()->assertRedirect(route('user.commerce.orders.show', $order));
+
+        $order->refresh()->load('groups', 'items');
+        expect($order->items->pluck('quantity', 'variant_id')->all())->toEqual([$s->id => 4, $m->id => 1, $l->id => 3])
+            ->and($order->groups)->toHaveCount(1)
+            ->and($order->groups->first()->mode)->toBe('retail')
+            ->and($order->groups->first()->pack_snapshot['name'])->toBe('Big box')
+            ->and((float) $order->groups->first()->pack_snapshot['weight_kg'])->toBe(4.0)
+            ->and($order->boxes()->count())->toBe(1)
+            ->and((float) $order->subtotal)->toBe(80.0);
+    });
+
+    it('refuses a box heavier than its size or with no pieces and keeps the order as it was', function () {
+        $order = ($this->boxOrder)($this->boxItems);
+        $subtotal = $order->subtotal;
+
+        ($this->editBoxes)($order, ['boxes' => [['template_id' => $this->smallBox->id, 'pack_count' => 1, 'items' => [['variant_id' => $this->variants[0]->id, 'quantity' => 5]]]]])
+            ->assertSessionHasErrors(['boxes.0' => 'This box holds up to 2.00 kg; your items weigh 2.50 kg. Remove items or choose a bigger box.']);
+        ($this->editBoxes)($order, ['boxes' => [['template_id' => $this->smallBox->id, 'pack_count' => 1, 'items' => []]]])
+            ->assertSessionHasErrors('boxes.0.items');
+        ($this->editBoxes)($order, [])->assertSessionHasErrors('groups');
+
+        expect($order->fresh()->subtotal)->toBe($subtotal)->and((int) $order->items()->sum('quantity'))->toBe(3);
+    });
 });

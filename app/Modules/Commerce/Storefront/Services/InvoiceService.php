@@ -491,7 +491,7 @@ class InvoiceService
 
                 $rows[] = [
                     'title' => $isCustom ? '['.$packName.'] '.(string) $group->product_name : (string) $group->product_name,
-                    'subtitle' => ($isCustom ? 'Custom Pack ('.$packName.')' : 'Wholesale Pack').'  |  Color: '.$colorName.'  |  '.$pcsPerPack.' pcs/pack',
+                    'subtitle' => ($isCustom ? ($group->mode === 'retail' ? 'Custom Box (' : 'Custom Pack (').$packName.')' : 'Wholesale Pack').'  |  Color: '.$colorName.'  |  '.$pcsPerPack.($group->mode === 'retail' ? ' pcs/box' : ' pcs/pack'),
                     'breakdown' => 'Size Breakdown: '.implode(', ', $sizeParts),
                     'type_label' => $isCustom ? $boxCount.' Custom Pack(s)' : $boxCount.' Pack(s)',
                     'qty' => $totalPcs.' pcs',

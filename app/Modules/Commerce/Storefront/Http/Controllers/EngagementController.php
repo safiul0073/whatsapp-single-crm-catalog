@@ -14,6 +14,7 @@ use App\Modules\SystemNotifications\Models\SystemNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class EngagementController extends Controller
@@ -48,7 +49,42 @@ class EngagementController extends Controller
         $w = $r->attributes->get('store_workspace')->id;
         $p = $catalog->query($w, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
 
-        return response()->json(['data' => ProductReview::query()->where('workspace_id', $w)->where('product_id', $p->id)->where('status', 'approved')->latest()->paginate(20, ['id', 'rating', 'body', 'created_at'])]);
+        return response()->json(['data' => ProductReview::query()->where('workspace_id', $w)->where('product_id', $p->id)->where('status', 'approved')->latest()->paginate(20, ['id', 'rating', 'body', 'media', 'created_at'])
+            ->through(fn (ProductReview $review): array => [...$review->only(['id', 'rating', 'body']), 'created_at' => $review->created_at?->toIso8601String(), 'media' => $review->mediaUrls()])]);
+    }
+
+    /**
+     * Every approved product review of the store, newest first, with a rating summary.
+     */
+    public function storeReviews(Request $r): JsonResponse
+    {
+        $w = $r->attributes->get('store_workspace')->id;
+        $base = ProductReview::query()->where('workspace_id', $w)->where('status', 'approved');
+        $counts = (clone $base)->selectRaw('rating, COUNT(*) as total')->groupBy('rating')->pluck('total', 'rating');
+        $total = (int) $counts->sum();
+        $distribution = collect(range(5, 1))->mapWithKeys(fn (int $star): array => [$star => (int) ($counts[$star] ?? 0)]);
+        $average = $total > 0 ? round($counts->reduce(fn (int $carry, $n, $star): int => $carry + ((int) $star * (int) $n), 0) / $total, 1) : 0;
+
+        $page = (clone $base)
+            ->with(['product:id,name,slug,primary_media_id', 'product.primaryMedia', 'customer:id,contact_id', 'customer.contact:id,name'])
+            ->latest()
+            ->paginate(20, ['id', 'product_id', 'customer_id', 'rating', 'body', 'media', 'created_at']);
+
+        $page->through(fn (ProductReview $review): array => [
+            'id' => $review->id,
+            'rating' => $review->rating,
+            'body' => $review->body,
+            'media' => $review->mediaUrls(),
+            'created_at' => $review->created_at?->toIso8601String(),
+            'customer_name' => Str::of((string) $review->customer?->contact?->name)->trim()->before(' ')->value() ?: null,
+            'product' => $review->product ? [
+                'name' => $review->product->name,
+                'slug' => $review->product->slug,
+                'image' => $review->product->primaryMedia?->variantUrl('thumb') ?? $review->product->primaryMedia?->url,
+            ] : null,
+        ]);
+
+        return response()->json(['data' => $page, 'summary' => ['average' => $average, 'total' => $total, 'distribution' => $distribution]]);
     }
 
     public function review(EngagementRequest $r, string $slug, CatalogService $catalog): JsonResponse
@@ -56,18 +92,48 @@ class EngagementController extends Controller
         $c = $r->attributes->get('store_customer');
         $p = $catalog->query($c->workspace_id, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
         abort_unless($this->hasConfirmedPurchase($c, $p->id), 403, 'Only customers with a confirmed or delivered order of this product can review it.');
-        $review = ProductReview::query()->updateOrCreate(['workspace_id' => $c->workspace_id, 'customer_id' => $c->id, 'product_id' => $p->id], [...$r->validated(), 'status' => 'pending']);
+        $keys = ['workspace_id' => $c->workspace_id, 'customer_id' => $c->id, 'product_id' => $p->id];
+        $current = collect(ProductReview::query()->where($keys)->first(['id', 'media'])?->media ?? []);
+        $keep = $current->whereIn('path', (array) $r->validated('keep_media', []))->values();
+        $added = collect($r->file('media', []))->map(fn ($file): array => [
+            'path' => $file->store('reviews/'.$c->workspace_id, 'public'),
+            'type' => str_starts_with((string) $file->getMimeType(), 'video/') ? 'video' : 'image',
+        ]);
+        $removed = $current->pluck('path')->diff($keep->pluck('path'))->filter()->all();
+        if ($removed !== []) {
+            Storage::disk('public')->delete($removed);
+        }
+        $media = $keep->concat($added)->values()->all();
 
-        return response()->json(['data' => $review], 201);
+        $review = ProductReview::query()->updateOrCreate($keys, [
+            'rating' => $r->validated('rating'),
+            'body' => $r->validated('body'),
+            'media' => $media === [] ? null : $media,
+            'status' => 'pending',
+        ]);
+
+        return response()->json(['data' => [...$review->only(['id', 'rating', 'body', 'status']), 'media' => $this->mediaPayload($review)]], 201);
     }
 
     public function reviewEligibility(Request $r, string $slug, CatalogService $catalog): JsonResponse
     {
         $c = $r->attributes->get('store_customer');
         $p = $catalog->query($c->workspace_id, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
-        $existing = ProductReview::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->where('product_id', $p->id)->first(['rating', 'body', 'status']);
+        $existing = ProductReview::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->where('product_id', $p->id)->first(['rating', 'body', 'status', 'media']);
 
-        return response()->json(['data' => ['can_review' => $this->hasConfirmedPurchase($c, $p->id), 'review' => $existing]]);
+        return response()->json(['data' => ['can_review' => $this->hasConfirmedPurchase($c, $p->id), 'review' => $existing ? [...$existing->only(['rating', 'body', 'status']), 'media' => $this->mediaPayload($existing)] : null]]);
+    }
+
+    /**
+     * Attached files with their stored path, so an edit can say which ones to keep.
+     *
+     * @return list<array{type: string, url: string, path: string}>
+     */
+    private function mediaPayload(ProductReview $review): array
+    {
+        return collect($review->media ?? [])->filter(fn ($m): bool => is_array($m) && filled($m['path'] ?? null))
+            ->map(fn (array $m): array => ['type' => ($m['type'] ?? 'image') === 'video' ? 'video' : 'image', 'url' => Storage::disk('public')->url($m['path']), 'path' => $m['path']])
+            ->values()->all();
     }
 
     /**

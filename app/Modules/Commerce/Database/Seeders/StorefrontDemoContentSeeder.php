@@ -55,7 +55,7 @@ class StorefrontDemoContentSeeder extends Seeder
                 [
                     'slug' => 'faq-wholesale-pack-builder',
                     'question' => 'How does the custom wholesale garment pack builder work?',
-                    'answer' => '<p>Our proprietary <a href="/packs">Custom Packs Builder</a> lets brand owners, streetwear boutiques, and print shops create bundled garment orders (hoodies, t-shirts, fleece joggers) in quantities of 12, 24, 50, or 100 units at direct-from-factory tiered pricing.</p>',
+                    'answer' => '<p>Our proprietary <a href="/open-deals">Custom Packs Builder</a> lets brand owners, streetwear boutiques, and print shops create bundled garment orders (hoodies, t-shirts, fleece joggers) in quantities of 12, 24, 50, or 100 units at direct-from-factory tiered pricing.</p>',
                 ],
                 [
                     'slug' => 'faq-mix-and-match-packs',

@@ -9,6 +9,7 @@ use App\Modules\Commerce\Http\Requests\SharePackingSlipRequest;
 use App\Modules\Commerce\Http\Requests\StoreCustomerAuthSettingsRequest;
 use App\Modules\Commerce\Http\Requests\StoreOrderSettingsRequest;
 use App\Modules\Commerce\Http\Requests\StorePaymentServicesRequest;
+use App\Modules\Commerce\Http\Requests\UpdateOrderPaymentEvidenceRequest;
 use App\Modules\Commerce\Http\Requests\UpdateOrderRequest;
 use App\Modules\Commerce\Jobs\SendPackingSlipWhatsApp;
 use App\Modules\Commerce\Models\Catalog;
@@ -26,7 +27,9 @@ use App\Modules\Commerce\Services\OrderWhatsAppTemplateFallbackService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
+use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\InvoiceService;
+use App\Modules\Commerce\Storefront\Services\PackSelectionService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
@@ -46,7 +49,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class OrderManagementController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected PackSelectionService $packs) {}
 
     public function create(Request $request, ?Order $order = null): View
     {
@@ -68,22 +71,47 @@ class OrderManagementController extends Controller
         $form = $this->orderFormData($workspace);
         $availableProductIds = $form['products']->pluck('id')->all();
         $orderGroups = [];
+        $orderBoxes = [];
         $unavailableLines = [];
+        $isBox = fn ($group): bool => $group->mode === 'retail' && ! empty($group->pack_snapshot);
+        $boxGroupIds = $order->groups->filter($isBox)->pluck('id')->all();
+        $unavailableBoxVariants = $this->packs->unavailableCustomVariantIds($workspace->id, $order->items->whereIn('group_id', $boxGroupIds)->pluck('variant_id')->all());
         foreach ($order->groups as $group) {
             $label = trim($group->product_name.' · '.($group->color_name ?? ''), ' ·');
+            if ($isBox($group)) {
+                // A custom order box: its product-colour lines share one box, so they are edited together.
+                $snapshot = $group->pack_snapshot;
+                $key = (string) ($snapshot['cart_group_id'] ?? $snapshot['pack_instance_id'] ?? (($snapshot['template_id'] ?? 'custom').':'.json_encode($snapshot['selection'] ?? [])));
+                $boxes = max(1, (int) $group->box_count);
+                $orderBoxes[$key] ??= ['key' => $key, 'template_id' => $snapshot['template_id'] ?? null, 'name' => $snapshot['name'] ?? __('Custom box'), 'pack_count' => $boxes, 'items' => []];
+                foreach ($order->items->where('group_id', $group->id) as $item) {
+                    if (in_array($item->variant_id, $unavailableBoxVariants, true)) {
+                        $unavailableLines[] = trim($label.' · '.($item->attributes['size'] ?? ''), ' ·');
+
+                        continue;
+                    }
+                    $orderBoxes[$key]['items'][] = ['product_id' => $group->product_id, 'color_id' => $group->color_id, 'variant_id' => $item->variant_id, 'quantity' => intdiv((int) $item->quantity, $boxes)];
+                }
+
+                continue;
+            }
             if (! in_array($group->product_id, $availableProductIds, true)) {
                 $unavailableLines[] = $label;
 
                 continue;
             }
             $orderGroups[] = match (true) {
-                ! empty($group->pack_snapshot) => ['product_id' => $group->product_id, 'mode' => 'wholesale', 'color_id' => $group->color_id, 'box_count' => $group->box_count, 'keep_group_id' => $group->id, 'locked' => true, 'label' => $label.' · '.($group->pack_snapshot['name'] ?? __('Pack')).' × '.$group->box_count],
+                ! empty($group->pack_snapshot) => ['product_id' => $group->product_id, 'mode' => $group->mode, 'color_id' => $group->color_id, 'box_count' => $group->box_count, 'keep_group_id' => $group->id, 'locked' => true, 'label' => $label.' · '.($group->pack_snapshot['name'] ?? __('Pack')).' × '.$group->box_count,
+                    'contents' => collect($group->ratio ?? [])->map(fn ($quantity, $size): string => $size.$quantity)->implode(' ').' · '.$group->pieces_per_box.' '.__('pcs/box')],
                 $group->mode === 'retail' => ['product_id' => $group->product_id, 'mode' => 'retail', 'variant_id' => $order->items->firstWhere('group_id', $group->id)?->variant_id, 'quantity' => (int) $group->quantity],
                 default => ['product_id' => $group->product_id, 'mode' => 'wholesale', 'color_id' => $group->color_id, 'box_count' => $group->box_count],
             };
         }
+        $orderBoxes = array_values(array_filter($orderBoxes, fn (array $box): bool => $box['items'] !== []));
+        $boxTemplates = PackTemplate::query()->where('workspace_id', $workspace->id)->where('published', true)->whereNotNull('max_weight_kg')->orderBy('max_weight_kg')->orderBy('position')
+            ->get()->map(fn (PackTemplate $template): array => ['id' => $template->id, 'name' => $template->name, 'max_weight_kg' => (float) $template->max_weight_kg, 'min_weight_kg' => $template->min_weight_kg !== null ? (float) $template->min_weight_kg : null])->values()->all();
 
-        return view('commerce::user.create-order', array_merge($form, ['completingOrder' => null, 'editingOrder' => $order, 'orderGroups' => $orderGroups, 'unavailableLines' => $unavailableLines]));
+        return view('commerce::user.create-order', array_merge($form, ['completingOrder' => null, 'editingOrder' => $order, 'orderGroups' => $orderGroups, 'orderBoxes' => $orderBoxes, 'boxTemplates' => $boxTemplates, 'unavailableLines' => array_values(array_unique($unavailableLines)), 'canManagePayments' => $request->user()->can('commerce.orders.payments.manage'), 'paymentMethods' => StoreOrderSetting::paymentMethods($workspace->id, true)]));
     }
 
     public function update(UpdateOrderRequest $request, Order $order, UnifiedOrderService $orders): RedirectResponse
@@ -94,6 +122,61 @@ class OrderManagementController extends Controller
         return redirect()->route('user.commerce.orders.show', $order)->with('success', __('Order updated.'));
     }
 
+    public function updatePaymentEvidence(UpdateOrderPaymentEvidenceRequest $request, Order $order, UnifiedOrderService $orders): RedirectResponse
+    {
+        $this->assertOrder($request, $order);
+        $data = $request->validated();
+        $evidence = $order->payment_evidence ?? [];
+        $method = filled($data['payment_method_id'] ?? null)
+            ? collect(StoreOrderSetting::paymentMethods($order->workspace_id, true))->firstWhere('id', $data['payment_method_id'])
+            : ($evidence['method'] ?? null);
+        if (filled($data['payment_method_id'] ?? null) && ! $method) {
+            throw ValidationException::withMessages(['payment_method_id' => __('Choose an available payment method.')]);
+        }
+        $existing = collect($evidence['receipts'] ?? [])->values();
+        if ($existing->isEmpty() && filled($evidence['receipt_path'] ?? null)) {
+            $existing = collect([['path' => $evidence['receipt_path'], 'name' => basename($evidence['receipt_path'])]]);
+        }
+        $replace = $request->boolean('replace_receipts');
+        $uploads = $request->file('receipts', []);
+        $kept = $replace && $uploads ? collect() : $existing;
+        if ($kept->count() + count($uploads) > 5) {
+            throw ValidationException::withMessages(['receipts' => __('An order can keep up to 5 payment screenshots. Replace the current ones instead.')]);
+        }
+        if ($kept->isEmpty() && ! $uploads && blank($data['transaction_id'] ?? ($evidence['transaction_id'] ?? null))) {
+            throw ValidationException::withMessages(['receipts' => __('Add a payment screenshot or a transaction ID.')]);
+        }
+        $stored = [];
+        try {
+            foreach ($uploads as $file) {
+                $stored[] = ['path' => $file->store('commerce-receipts', 'local'), 'name' => $file->getClientOriginalName()];
+            }
+            $order->update([
+                'payment_state' => $order->payment_state === 'unpaid' ? 'submitted' : $order->payment_state,
+                'payment_evidence' => array_merge(collect($evidence)->except('receipt_path')->all(), [
+                    'method' => $method,
+                    'transaction_id' => $data['transaction_id'] ?? ($evidence['transaction_id'] ?? null),
+                    'amount' => $data['amount'] ?? ($evidence['amount'] ?? null),
+                    'note' => $data['note'] ?? ($evidence['note'] ?? null),
+                    'receipts' => $kept->concat($stored)->values()->all(),
+                ]),
+            ]);
+        } catch (\Throwable $exception) {
+            foreach ($stored as $receipt) {
+                Storage::disk('local')->delete($receipt['path']);
+            }
+            throw $exception;
+        }
+        if ($replace && $uploads) {
+            foreach ($existing as $receipt) {
+                Storage::disk('local')->delete($receipt['path']);
+            }
+        }
+        $orders->event($order, 'payment_evidence_updated', 'Payment proof updated by staff');
+
+        return back()->with('success', __('Payment proof updated.'));
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -101,7 +184,7 @@ class OrderManagementController extends Controller
     {
         $wholesaleEnabled = StoreFeatures::wholesaleEnabled($workspace->id);
         $retailEnabled = StoreFeatures::retailEnabled($workspace->id);
-        $products = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')->with(['variants.color', 'colors.swatchMedia'])->get()
+        $products = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')->with(['variants.color', 'colors.swatchMedia', 'primaryMedia'])->get()
             ->when(! $retailEnabled, fn ($items) => $items->filter(fn (Product $product): bool => $product->isWholesaleEnabled())->values())
             ->map(fn ($product) => [
                 'id' => $product->id, 'name' => $product->name, 'mode' => match (true) {
@@ -118,6 +201,7 @@ class OrderManagementController extends Controller
                     'sku' => $variant->sku,
                     'price' => $variant->price,
                     'stock' => (int) $variant->stock_quantity,
+                    'weight' => $this->packs->unitWeight($variant),
                 ])->values(),
                 'colors' => $product->colors->map(fn ($color) => [
                     'id' => $color->id,
@@ -127,9 +211,18 @@ class OrderManagementController extends Controller
                     'stock' => (int) $product->variants->where('status', 'active')->where('color_id', $color->id)->sum('stock_quantity'),
                 ]),
                 'ratios' => $product->getEffectiveSizeRatios(), 'multiplier' => $product->ws_ratio_multiplier ?? 1, 'minimum' => $product->ws_main_moq ?? 1,
+                'retail' => $product->isRetailEnabled(), 'image_url' => $product->primaryMedia?->isImage() ? $product->primaryMedia->url : null,
             ]);
 
         return ['wholesaleEnabled' => $wholesaleEnabled, 'retailEnabled' => $retailEnabled, 'products' => $products, 'contacts' => Contact::query()->where('workspace_id', $workspace->id)->orderBy('name')->get(), 'settings' => StoreOrderSetting::forWorkspace($workspace->id), 'workspaceId' => $workspace->id];
+    }
+
+    public function previewEdit(UpdateOrderRequest $request, Order $order, UnifiedOrderService $orders): JsonResponse
+    {
+        $this->assertOrder($request, $order);
+        abort_unless($order->isEditable(), 422, 'This order can no longer be edited.');
+
+        return response()->json(['data' => $orders->previewEdit($order, $this->workspaces->current($request->user()), $request->validated())]);
     }
 
     public function preview(CreateUnifiedOrderRequest $request, UnifiedOrderService $orders): JsonResponse

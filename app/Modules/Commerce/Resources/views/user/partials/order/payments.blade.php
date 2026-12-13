@@ -12,6 +12,7 @@
                     'unpaid' => 'badge-danger',
                     'partially_paid' => 'badge-warning',
                     'paid' => 'badge-success',
+                    'declined' => 'badge-danger',
                     default => 'badge-soft',
                 },
             ])>

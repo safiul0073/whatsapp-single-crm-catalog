@@ -18,6 +18,10 @@
                     </x-ui.button>
                 @endcan
                 @can('manufacturing.settings.manage')
+                    <x-ui.button size="sm" variant="outline" href="{{ route('user.manufacturing.factory.edit') }}">
+                        <i class="ph ph-images text-base"></i>
+                        <span>{{ __('Factory & gallery') }}</span>
+                    </x-ui.button>
                     <x-ui.button size="sm" variant="outline" href="{{ route('user.manufacturing.settings.edit') }}">
                         <i class="ph ph-gear text-base"></i>
                         <span>{{ __('Settings') }}</span>

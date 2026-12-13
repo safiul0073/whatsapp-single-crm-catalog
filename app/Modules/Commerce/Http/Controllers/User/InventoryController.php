@@ -5,11 +5,13 @@ namespace App\Modules\Commerce\Http\Controllers\User;
 use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Http\Requests\InventoryAdjustmentRequest;
 use App\Modules\Commerce\Http\Requests\InventoryColorRemovalRequest;
+use App\Modules\Commerce\Http\Requests\InventoryMoveToRetailRequest;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\InventoryService;
 use App\Modules\Commerce\Services\ProductService;
+use App\Modules\Commerce\Services\RetailTransferService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +19,7 @@ use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory, protected ProductService $products) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory, protected ProductService $products, protected RetailTransferService $retail) {}
 
     public function index(Request $request): View
     {
@@ -69,6 +71,20 @@ class InventoryController extends Controller
         ] + $this->productPayload($request, $product));
     }
 
+    public function moveToRetail(InventoryMoveToRetailRequest $request, Product $product): JsonResponse
+    {
+        $this->assertWorkspace($request, $product->workspace_id);
+        $data = $request->validated();
+        $sizes = $data['sizes'];
+        $copy = $this->retail->move($product, (string) ($data['color'] ?? ''), $sizes, $request->user()->id, $data['idempotency_key']);
+
+        return response()->json([
+            'message' => trans_choice(':count piece moved to :product.|:count pieces moved to :product.', array_sum(array_column($sizes, 'quantity')), ['count' => array_sum(array_column($sizes, 'quantity')), 'product' => $copy->name]),
+            'retail_edit_url' => route('user.commerce.products.edit', ['product' => $copy, 'step' => 5]),
+            'summary' => $this->inventory->summary($product->workspace_id),
+        ] + $this->productPayload($request, $product));
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -80,6 +96,7 @@ class InventoryController extends Controller
             'name' => $product->name,
             'edit_url' => $canManage ? route('user.commerce.products.edit', ['product' => $product, 'step' => 5]) : null,
             'remove_color_url' => $canManage ? route('user.commerce.inventory.colors.destroy', $product) : null,
+            'move_to_retail_url' => $canManage && $product->isWholesaleEnabled() ? route('user.commerce.inventory.colors.retail', $product) : null,
         ] + $this->inventory->matrix($product);
     }
 

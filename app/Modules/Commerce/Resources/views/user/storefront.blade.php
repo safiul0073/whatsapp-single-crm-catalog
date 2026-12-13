@@ -570,7 +570,7 @@
                 </button>
                 <div x-show="open" x-transition.origin.top.right x-cloak class="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-900">
                     <a href="{{ route('user.commerce.pack-templates.index') }}" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800">
-                        <i class="ph ph-package text-base text-neutral-400"></i>{{ __('Custom Pack Templates') }}
+                        <i class="ph ph-package text-base text-neutral-400"></i>{{ __('Custom Order Boxes') }}
                     </a>
                     <a href="{{ route('user.commerce.products.index') }}" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800">
                         <i class="ph ph-tag text-base text-neutral-400"></i>{{ __('Manage Catalog') }}
@@ -3544,6 +3544,19 @@
                             <p class="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed font-medium">
                                 "{{ $review->body }}"
                             </p>
+                            @if($review->mediaUrls() !== [])
+                                <div class="flex flex-wrap gap-2 pt-1">
+                                    @foreach($review->mediaUrls() as $item)
+                                        @if($item['type'] === 'video')
+                                            <video src="{{ $item['url'] }}" controls preload="metadata" class="h-20 w-28 rounded-lg bg-black object-cover"></video>
+                                        @else
+                                            <a href="{{ $item['url'] }}" target="_blank" rel="noopener">
+                                                <img src="{{ $item['url'] }}" alt="{{ __('Review photo') }}" class="h-20 w-20 rounded-lg object-cover border border-neutral-200 dark:border-neutral-700">
+                                            </a>
+                                        @endif
+                                    @endforeach
+                                </div>
+                            @endif
                         </div>
 
                         <form method="POST" action="{{ route('user.commerce.storefront.reviews.update', $review->id) }}" class="flex items-center gap-2 shrink-0">

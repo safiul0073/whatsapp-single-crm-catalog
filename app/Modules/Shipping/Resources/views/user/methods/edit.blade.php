@@ -77,6 +77,12 @@
                             <label class="form-label font-semibold text-neutral-700" for="estimated_delivery_max_days">{{ __('Max Delivery Days') }}</label>
                             <input id="estimated_delivery_max_days" type="number" min="0" class="form-input w-full mt-1" name="estimated_delivery_max_days" value="{{ old('estimated_delivery_max_days', $method->estimated_delivery_max_days) }}" form="methodForm">
                         </div>
+
+                        <div>
+                            <label class="form-label font-semibold text-neutral-700" for="round_up_to_kg">{{ __('Bill weight in steps of (kg)') }}</label>
+                            <input id="round_up_to_kg" type="number" step="0.001" min="0" max="100" class="form-input w-full mt-1" name="round_up_to_kg" value="{{ old('round_up_to_kg', $method->round_up_to_kg) }}" placeholder="0.5" form="methodForm">
+                            <p class="mt-1 text-xs text-neutral-500">{{ __('Chargeable weight is rounded up to this step (DHL uses 0.5 kg). Leave blank to bill the exact weight.') }}</p>
+                        </div>
                         
                         <div class="pt-2 border-t border-neutral-100">
                             <label class="flex items-center gap-2 mt-2">

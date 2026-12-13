@@ -118,13 +118,15 @@ return new class extends Migration
             $t->text('description')->nullable();
             $t->boolean('published')->default(false);
             $t->unsignedInteger('position')->default(0);
-            $t->json('product_ids');
+            $t->json('product_ids')->nullable();
             foreach (['min_pieces', 'min_products', 'min_colors', 'min_sizes', 'min_variant_quantity'] as $field) {
                 $t->unsignedInteger($field)->default(1);
             }
             $t->unsignedInteger('max_pieces')->nullable();
             $t->decimal('target_weight_kg', 8, 3)->nullable();
             $t->decimal('weight_tolerance_kg', 8, 3)->default(0.5);
+            $t->decimal('max_weight_kg', 8, 3)->nullable();
+            $t->decimal('min_weight_kg', 8, 3)->nullable();
             $t->timestamps();
         });
         Schema::create('commerce_cart_groups', function (Blueprint $t): void {

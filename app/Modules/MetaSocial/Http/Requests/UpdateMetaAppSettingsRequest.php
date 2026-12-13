@@ -30,6 +30,7 @@ class UpdateMetaAppSettingsRequest extends FormRequest
             'meta_social_messenger_config_id' => ['nullable', 'string', 'max:255'],
             'meta_social_instagram_config_id' => ['nullable', 'string', 'max:255'],
             'meta_social_embedded_signup_enabled' => ['nullable', 'boolean'],
+            'meta_social_webhook_forward_urls' => ['nullable', 'string', 'max:2000'],
         ];
     }
 
@@ -55,7 +56,7 @@ class UpdateMetaAppSettingsRequest extends FormRequest
                 'whatsapp_auto_sync_templates' => $this->boolean('whatsapp_auto_sync_templates'),
                 'whatsapp_auto_sync_phone_numbers' => $this->boolean('whatsapp_auto_sync_phone_numbers'),
             ],
-            'social' => $only(['meta_social_messenger_config_id', 'meta_social_instagram_config_id']) + [
+            'social' => $only(['meta_social_messenger_config_id', 'meta_social_instagram_config_id', 'meta_social_webhook_forward_urls']) + [
                 'meta_social_embedded_signup_enabled' => $this->boolean('meta_social_embedded_signup_enabled'),
             ],
         ];

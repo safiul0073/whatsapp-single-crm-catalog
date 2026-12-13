@@ -4,6 +4,7 @@ namespace App\Modules\Shipping\Services;
 
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingSetting;
 use App\Modules\Shipping\Models\ShippingZoneCountry;
@@ -18,7 +19,7 @@ class ShippingCalculatorService
      * @param  array  $items  Array of ['product_id' => int, 'variant_id' => int|null, 'quantity' => int]
      * @return array ['total_weight_kg' => float, 'items' => array]
      */
-    public function calculateCartWeight(Workspace $workspace, array $items): array
+    public function calculateCartWeight(Workspace $workspace, array $items, ?float $packagingKg = null): array
     {
         $totalWeight = 0.0;
         $totalVolumetricAir = 0.0;
@@ -57,7 +58,7 @@ class ShippingCalculatorService
                     if ($variant->weight_kg !== null) {
                         $unitWeight = (float) $variant->weight_kg;
                     }
-                    if (!empty($variant->package_dimensions)) {
+                    if (! empty($variant->package_dimensions)) {
                         $dimensions = $variant->package_dimensions;
                     }
                 }
@@ -95,7 +96,9 @@ class ShippingCalculatorService
         // Add packaging weight
         $settings = ShippingSetting::query()->where('workspace_id', $workspace->id)->first();
         $packagingWeight = 0.0;
-        if ($settings && $settings->is_packaging_weight_enabled) {
+        if ($packagingKg !== null) {
+            $packagingWeight = max(0.0, $packagingKg);
+        } elseif ($settings && $settings->is_packaging_weight_enabled) {
             $packagingWeight = (float) $settings->default_packaging_weight_kg;
         }
 
@@ -112,9 +115,12 @@ class ShippingCalculatorService
     /**
      * Retrieve applicable shipping options for a destination and weight data.
      *
+     * Sample rates (temporary rate sheets) are left out unless $includeSample is set, so they never price a
+     * live checkout. Even when included they are only used where the zone has no real rate for the weight.
+     *
      * @return Collection<ShippingRate>
      */
-    public function getAvailableRates(Workspace $workspace, string $countryCode, array $weightData): Collection
+    public function getAvailableRates(Workspace $workspace, string $countryCode, array $weightData, bool $includeSample = false): Collection
     {
         // 1. Find the shipping zone for this country
         $zoneCountry = ShippingZoneCountry::query()
@@ -129,23 +135,24 @@ class ShippingCalculatorService
 
         // 2. Fetch ALL active rates for this zone
         $rates = ShippingRate::query()
-            ->with('method')
+            ->with(['method', 'zone'])
             ->where('workspace_id', $workspace->id)
             ->where('shipping_zone_id', $zoneCountry->zone->id)
             ->where('is_active', true)
+            ->when(! $includeSample, fn ($query) => $query->where('is_sample', false))
             ->whereHas('method', fn ($query) => $query->where('is_active', true))
             ->get();
 
         // 3. Filter in PHP based on Chargeable Weight for each method type
-        return $rates->filter(function (ShippingRate $rate) use ($weightData) {
+        $matching = $rates->filter(function (ShippingRate $rate) use ($weightData) {
             $methodType = strtolower($rate->method->type ?? 'air');
-            
+
             $physicalWeight = $weightData['total_physical_weight_kg'];
-            $volumetricWeight = $methodType === 'sea' 
-                ? $weightData['total_volumetric_sea_kg'] 
+            $volumetricWeight = $methodType === 'sea'
+                ? $weightData['total_volumetric_sea_kg']
                 : $weightData['total_volumetric_air_kg'];
 
-            $chargeableWeight = max($physicalWeight, $volumetricWeight);
+            $chargeableWeight = $this->roundUp(max($physicalWeight, $volumetricWeight), $rate->method?->round_up_to_kg);
 
             // Temporarily store chargeable weight on the rate for later use
             $rate->chargeable_weight_kg = $chargeableWeight;
@@ -160,18 +167,56 @@ class ShippingCalculatorService
             if ($rate->max_weight_kg !== null && $chargeableWeight > $rate->max_weight_kg) {
                 return false;
             }
+
             return true;
         })->values();
+
+        $real = $matching->reject(fn (ShippingRate $rate): bool => (bool) $rate->is_sample)->values();
+
+        return $real->isNotEmpty() ? $real : $matching;
+    }
+
+    /**
+     * Chargeable weight rounded up to the carrier's billing step (DHL bills in 0.5 kg steps).
+     */
+    public function roundUp(float $kg, mixed $step): float
+    {
+        $step = (float) $step;
+        if ($step <= 0 || $kg <= 0) {
+            return $kg;
+        }
+
+        return round(ceil(round($kg / $step, 6)) * $step, 3);
+    }
+
+    /**
+     * Price of a rate for its chargeable weight, in minor units: the slab price, the per-kg part, then the
+     * zone's fuel surcharge percent and flat extra charge. Checkout and every estimate use this one formula.
+     */
+    public function rateMinor(ShippingRate $rate, int $precision = 2, ?float $chargeableKg = null): int
+    {
+        $weight = (int) ceil(($chargeableKg ?? (float) $rate->chargeable_weight_kg) * 1000);
+        $base = OrderMoney::minor($rate->price ?? 0, $precision) + intdiv(OrderMoney::minor($rate->price_per_kg ?? 0, $precision) * $weight + 500, 1000);
+        $zone = $rate->zone;
+        $surcharge = $zone?->fuel_surcharge_percent ? intdiv($base * OrderMoney::minor($zone->fuel_surcharge_percent, 2) + 5000, 10000) : 0;
+        $extra = $zone?->extra_charge ? OrderMoney::minor($zone->extra_charge, $precision) : 0;
+
+        return $base + $surcharge + $extra;
+    }
+
+    public function rateTotal(ShippingRate $rate, ?float $chargeableKg = null): float
+    {
+        return $this->rateMinor($rate, 2, $chargeableKg) / 100;
     }
 
     /**
      * Generate a full shipping quote.
      */
-    public function getQuote(Workspace $workspace, array $cartItems, string $countryCode, ?int $selectedMethodId = null): array
+    public function getQuote(Workspace $workspace, array $cartItems, string $countryCode, ?int $selectedMethodId = null, bool $includeSample = false, ?float $packagingKg = null): array
     {
-        $weightData = $this->calculateCartWeight($workspace, $cartItems);
+        $weightData = $this->calculateCartWeight($workspace, $cartItems, $packagingKg);
 
-        $rates = $this->getAvailableRates($workspace, $countryCode, $weightData);
+        $rates = $this->getAvailableRates($workspace, $countryCode, $weightData, $includeSample);
 
         $selectedRate = null;
         if ($selectedMethodId) {
@@ -181,18 +226,10 @@ class ShippingCalculatorService
         // If no method selected or valid, pick the cheapest by default
         if (! $selectedRate && $rates->isNotEmpty()) {
             // Sort by calculated dynamic price
-            $selectedRate = $rates->sortBy(function (ShippingRate $rate) {
-                return (float) $rate->price + ((float) $rate->price_per_kg * $rate->chargeable_weight_kg);
-            })->first();
+            $selectedRate = $rates->sortBy(fn (ShippingRate $rate): int => $this->rateMinor($rate))->first();
         }
 
-        $shippingPrice = 0.0;
-        if ($selectedRate) {
-            $basePrice = (float) $selectedRate->price;
-            $pricePerKg = (float) $selectedRate->price_per_kg;
-            $chargeableWeight = $selectedRate->chargeable_weight_kg;
-            $shippingPrice = round($basePrice + ($pricePerKg * $chargeableWeight), 2);
-        }
+        $shippingPrice = $selectedRate ? $this->rateTotal($selectedRate) : 0.0;
 
         return [
             'weight_data' => $weightData,
@@ -200,6 +237,7 @@ class ShippingCalculatorService
             'selected_rate' => $selectedRate,
             'shipping_price' => $shippingPrice,
             'shipping_currency' => $selectedRate ? $selectedRate->currency : 'USD',
+            'rates_are_sample' => (bool) $selectedRate?->is_sample,
         ];
     }
 }

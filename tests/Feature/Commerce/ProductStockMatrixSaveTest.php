@@ -25,7 +25,7 @@ function stockMatrixProduct(array $colors, array $sizes): Product
 {
     test()->post(route('user.commerce.products.store'), [
         'name' => 'Kids Set', 'status' => 'active', 'single_piece_price' => 20, 'wholesale_price' => 12,
-        'selling_mode' => 'both', 'country_of_origin' => 'BD', 'short_description' => 'Set',
+        'selling_mode' => 'wholesale', 'country_of_origin' => 'BD', 'short_description' => 'Set',
     ])->assertSessionHasNoErrors();
 
     $product = Product::query()->sole();
@@ -151,4 +151,28 @@ it('shows the live variant stock in the matrix when an archived duplicate exists
     ])->assertSessionHasNoErrors();
 
     expect($product->variants()->where('sku', 'NEW-KHAKI-S')->value('stock_quantity'))->toBe(12);
+});
+
+it('hides and shows a color through the matrix toggle', function (): void {
+    $product = stockMatrixProduct(['Black', 'Beige'], ['S', 'M']);
+    $payload = [
+        'name' => 'Kids Set', 'moq' => 1,
+        'stock_matrix_colors' => ['Black', 'Beige'],
+        'stock_matrix_sizes' => ['S', 'M'],
+        'stock_matrix' => [[3, 2], [5, 7]],
+    ];
+    $statuses = fn (): array => $product->variants()->get()
+        ->mapWithKeys(fn ($variant): array => [$variant->attributes['color'].'|'.$variant->attributes['size'] => $variant->status])
+        ->all();
+
+    $this->put(route('user.commerce.products.details.update', $product), $payload + ['stock_matrix_disabled' => [0, 1]])->assertSessionHasNoErrors();
+
+    expect($statuses())->toBe(['Black|S' => 'active', 'Black|M' => 'active', 'Beige|S' => 'inactive', 'Beige|M' => 'inactive'])
+        ->and(stockByColorAndSize($product))->toMatchArray(['Beige|S' => 5, 'Beige|M' => 7]);
+
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 5]))->assertOk()->assertSee('name="stock_matrix_disabled[1]" :value="isColorDisabled(1) ? 1 : 0" value="1"', false);
+
+    $this->put(route('user.commerce.products.details.update', $product), $payload + ['stock_matrix_disabled' => [0, 0]])->assertSessionHasNoErrors();
+
+    expect(array_unique(array_values($statuses())))->toBe(['active']);
 });

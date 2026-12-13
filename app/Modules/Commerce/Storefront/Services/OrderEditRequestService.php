@@ -101,13 +101,13 @@ class OrderEditRequestService
      */
     public function editLines(Order $order): array
     {
-        $order->loadMissing(['groups', 'items']);
+        $order->loadMissing(['groups', 'items.variant.product.gallery.media', 'items.variant.product.primaryMedia', 'items.variant.color.swatchMedia']);
         $precision = $order->moneyPrecision();
 
         return $order->groups->map(function ($group) use ($order, $precision): array {
             $items = $order->items->where('group_id', $group->id);
             $line = match (true) {
-                ! empty($group->pack_snapshot) => ['product_id' => $group->product_id, 'mode' => 'wholesale', 'color_id' => $group->color_id, 'box_count' => (int) $group->box_count, 'keep_group_id' => $group->id, 'locked' => true],
+                ! empty($group->pack_snapshot) => ['product_id' => $group->product_id, 'mode' => $group->mode, 'color_id' => $group->color_id, 'box_count' => (int) $group->box_count, 'keep_group_id' => $group->id, 'locked' => true],
                 $group->mode === 'retail' => ['product_id' => $group->product_id, 'mode' => 'retail', 'variant_id' => $items->first()?->variant_id, 'quantity' => (int) $group->quantity],
                 default => ['product_id' => $group->product_id, 'mode' => 'wholesale', 'color_id' => $group->color_id, 'box_count' => (int) $group->box_count],
             };
@@ -119,6 +119,7 @@ class OrderEditRequestService
                 'color_name' => $group->color_name ?? ($first?->attributes['color'] ?? null),
                 'size' => $group->mode === 'retail' ? ($first?->attributes['size'] ?? null) : null,
                 'pack_name' => $group->pack_snapshot['name'] ?? null,
+                'image_url' => $first ? ($first->productImages()[0]['url'] ?? null) : null,
                 'unit_price' => $first ? OrderMoney::decimal(OrderMoney::minor((string) $first->unit_price, $precision), $precision) : null,
                 'line_total' => OrderMoney::decimal($lineTotal, $precision),
             ]);
@@ -195,7 +196,7 @@ class OrderEditRequestService
             'adjustments' => $order->adjustments ?? [],
             'shipping_address' => array_replace(['country' => ''], $order->shipping_address ?? []),
             'shipping_method_id' => $order->shipping_method_id,
-            'groups' => $this->expandKeptGroups($order, $data['groups']),
+            'groups' => $this->orders->expandKeptGroups($order, $data['groups']),
         ]);
         $precision = $order->moneyPrecision();
         $previous = OrderMoney::minor((string) ($order->total ?? '0'), $precision);
@@ -248,25 +249,6 @@ class OrderEditRequestService
 
             return $updated;
         });
-    }
-
-    /**
-     * @param  array<int, array<string, mixed>>  $groups
-     * @return array<int, array<string, mixed>>
-     */
-    private function expandKeptGroups(Order $order, array $groups): array
-    {
-        return array_map(function (array $selection) use ($order): array {
-            if (empty($selection['keep_group_id'])) {
-                unset($selection['keep_group_id']);
-
-                return $selection;
-            }
-            $kept = $order->groups->firstWhere('id', (int) $selection['keep_group_id']);
-            abort_unless($kept && ! empty($kept->pack_snapshot), 422, 'A kept pack does not belong to this order.');
-
-            return ['product_id' => $kept->product_id, 'mode' => 'wholesale', 'color_id' => $kept->color_id, 'box_count' => $kept->box_count, 'size_quantities' => $kept->ratio, 'pack_snapshot' => $kept->pack_snapshot];
-        }, $groups);
     }
 
     /**

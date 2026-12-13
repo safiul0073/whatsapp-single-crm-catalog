@@ -7,6 +7,7 @@ use App\Modules\Commerce\Storefront\Models\StoreDomain;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Manufacturing\Jobs\NotifyManufacturingEvent;
+use App\Modules\Manufacturing\Models\GalleryItem;
 use App\Modules\Manufacturing\Models\Inquiry;
 use App\Modules\Manufacturing\Models\ManufacturingSetting;
 use App\Modules\Manufacturing\Models\ProductType;
@@ -14,6 +15,7 @@ use App\Modules\Manufacturing\Models\Quotation;
 use App\Modules\Manufacturing\Services\CostingService;
 use App\Modules\Manufacturing\Services\ManufacturingNumberService;
 use App\Modules\Manufacturing\Services\QuotationService;
+use App\Modules\Media\Models\Media;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -198,4 +200,31 @@ it('numbers inquiries per workspace and skips numbers already taken', function (
     expect($numbers->next($this->store->id, 'inquiry'))->toBe('MFG-00002')
         ->and($numbers->next($this->store->id, 'inquiry'))->toBe('MFG-00003')
         ->and($numbers->next($this->other->id, 'inquiry'))->toBe('MFG-00001');
+});
+
+it('serves the factory profile and gallery publicly, per store, without hidden items', function (): void {
+    $media = fn (string $type, string $path): int => Media::query()->create(['name' => $path, 'file_name' => $path, 'original_name' => $path, 'mime_type' => $type === 'video' ? 'video/mp4' : 'image/jpeg', 'extension' => 'jpg', 'type' => $type, 'size' => 10, 'disk' => 'local', 'path' => $path])->id;
+    ManufacturingSetting::forWorkspace($this->store->id)->update(['profile' => ['name' => 'One Knit', 'about' => 'We knit.', 'machines' => ['Juki'], 'highlights' => [['title' => 'QC', 'text' => 'Every piece']], 'cover_media_id' => $media('image', 'cover.jpg')]]);
+    $gallery = GalleryItem::class;
+    $gallery::query()->create(['workspace_id' => $this->store->id, 'media_id' => $media('image', 'a.jpg'), 'category' => 'factory', 'caption' => 'Floor', 'product_type_id' => $this->type->id]);
+    $gallery::query()->create(['workspace_id' => $this->store->id, 'media_id' => $media('video', 'b.mp4'), 'category' => 'production']);
+    $gallery::query()->create(['workspace_id' => $this->store->id, 'media_id' => $media('image', 'c.jpg'), 'category' => 'team', 'active' => false]);
+    $gallery::query()->create(['workspace_id' => $this->other->id, 'media_id' => $media('image', 'd.jpg'), 'category' => 'team']);
+
+    $this->getJson('/api/storefront/v1/manufacturing/config', $this->headers)->assertOk()
+        ->assertJsonPath('data.has_factory_profile', true)->assertJsonPath('data.gallery_count', 2);
+    $this->getJson('/api/storefront/v1/manufacturing/factory', $this->headers)->assertOk()
+        ->assertJsonPath('data.profile.name', 'One Knit')
+        ->assertJsonPath('data.profile.machines', ['Juki'])
+        ->assertJsonPath('data.profile.highlights.0.title', 'QC')
+        ->assertJsonMissingPath('data.profile.cover_media_id')
+        ->assertJsonPath('data.product_types.0.name', 'Oversized T-shirt')
+        ->assertJsonPath('data.gallery_count', 2)
+        ->assertJsonPath('data.gallery.0.product_type.name', 'Oversized T-shirt');
+    expect($this->getJson('/api/storefront/v1/manufacturing/factory', $this->headers)->json('data.profile.cover_url'))->toContain('cover.jpg');
+    $this->getJson('/api/storefront/v1/manufacturing/gallery', $this->headers)->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonPath('categories', ['factory', 'production'])->assertJsonPath('data.1.kind', 'video');
+    $this->getJson('/api/storefront/v1/manufacturing/gallery?category=production', $this->headers)->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson('/api/storefront/v1/manufacturing/factory', [...$this->headers, 'X-Store-Host' => 'two.localhost'])->assertNotFound();
+    $this->getJson('/api/v1/mobile/storefront/manufacturing/gallery', ['X-Store-Host' => 'one.localhost'])->assertOk();
 });

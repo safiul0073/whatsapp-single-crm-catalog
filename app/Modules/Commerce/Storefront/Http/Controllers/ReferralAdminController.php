@@ -56,6 +56,9 @@ class ReferralAdminController extends Controller
             'slabs' => ReferralTargetSlab::query()->where('workspace_id', $w)->orderBy('min_referrals')->get(),
             'rules' => ReferralCustomerRule::query()->where('workspace_id', $w)->with('customer.contact')->latest('id')->get(),
             'wallets' => $balances,
+            'bonuses' => RewardLedgerEntry::query()->where('workspace_id', $w)->whereIn('type', ['signup_milestone', 'target_bonus'])->with('customer.contact')->latest('id')->paginate(25, ['*'], 'bonuses_page')->withQueryString(),
+            'historyCustomer' => $r->filled('wallet') ? Customer::query()->where('workspace_id', $w)->with('contact')->find($r->integer('wallet')) : null,
+            'history' => $r->filled('wallet') ? RewardLedgerEntry::query()->where('workspace_id', $w)->where('customer_id', $r->integer('wallet'))->latest('id')->paginate(50, ['*'], 'history_page')->withQueryString() : null,
             'cashins' => CashinRequest::query()->where('workspace_id', $w)->when($r->filled('cashin_status'), fn (Builder $q) => $q->where('status', $r->input('cashin_status')))->with('customer.contact')->latest('id')->paginate(25, ['*'], 'cashins_page')->withQueryString(),
         ]);
     }

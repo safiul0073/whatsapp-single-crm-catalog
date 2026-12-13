@@ -89,7 +89,7 @@ it('renders the improved storefront management dashboard with live preview and s
     $response->assertSee('Journal &amp; FAQs', false);
     $response->assertSee('Customer Inquiries', false);
     $response->assertSee(route('user.commerce.pack-templates.index'));
-    $response->assertSee('Custom Pack Templates');
+    $response->assertSee('Custom Order Boxes');
 });
 
 it('smoothly saves updated storefront settings including colors and relative logo paths', function (): void {
@@ -583,7 +583,7 @@ it('saves navigation menus with mega-menu styles, badges, and nested sub-links',
         ->and($menu->items[0]['children'])->toHaveCount(2);
 });
 
-it('renders the custom pack templates settings pages including separate create and edit forms', function (): void {
+it('renders the custom order box pages and saves boxes by weight capacity', function (): void {
     $user = User::query()->create([
         'id' => 20,
         'name' => 'Pack Admin',
@@ -608,47 +608,49 @@ it('renders the custom pack templates settings pages including separate create a
 
     $template = PackTemplate::query()->create([
         'workspace_id' => $workspace->id,
-        'name' => 'Existing Bundle',
-        'description' => 'Test bundle description',
-        'min_pieces' => 12,
-        'max_pieces' => 24,
-        'min_products' => 2,
-        'min_colors' => 2,
-        'min_sizes' => 2,
-        'min_variant_quantity' => 1,
-        'product_ids' => [],
+        'name' => 'Large Box',
+        'description' => 'Fits about 40 t-shirts',
+        'max_weight_kg' => 20,
+        'min_weight_kg' => 15,
         'published' => true,
         'position' => 1,
     ]);
+    PackTemplate::query()->create(['workspace_id' => $workspace->id, 'name' => 'Small Box', 'max_weight_kg' => 5, 'published' => true, 'position' => 2]);
 
-    // Index Page
-    $indexResponse = $this->actingAs($user)->get(route('user.commerce.pack-templates.index'));
-    $indexResponse->assertOk();
-    $indexResponse->assertSee('Custom Pack Templates');
-    $indexResponse->assertSee('Create Template');
-    $indexResponse->assertSee('Existing Bundle');
-    $indexResponse->assertSee(route('user.commerce.pack-templates.create'));
-    $indexResponse->assertSee(route('user.commerce.pack-templates.edit', $template->id));
-    $indexResponse->assertSee(route('user.commerce.storefront.index'));
+    $this->actingAs($user)->get(route('user.commerce.pack-templates.index'))
+        ->assertOk()
+        ->assertSee('Custom order boxes')
+        ->assertSeeInOrder(['Small Box', 'Large Box'])
+        ->assertSee('Min 15 kg')
+        ->assertSee(route('user.commerce.pack-templates.create'))
+        ->assertSee(route('user.commerce.pack-templates.edit', $template->id))
+        ->assertSee(route('user.commerce.inventory.index'));
 
-    // Dedicated Create Page
-    $createResponse = $this->actingAs($user)->get(route('user.commerce.pack-templates.create'));
-    $createResponse->assertOk();
-    $createResponse->assertSee('Create Custom Pack Template');
-    $createResponse->assertSee('Back to Custom Pack Templates');
-    $createResponse->assertSee('Rule Calculator');
-    $createResponse->assertSee('Eligible Wholesale Products');
-    $createResponse->assertSee('Filter products by name...');
-    $createResponse->assertSee('Create Pack Template');
+    $this->actingAs($user)->get(route('user.commerce.pack-templates.create'))
+        ->assertOk()
+        ->assertSee('Back to custom order boxes')
+        ->assertSee('Box capacity (kg)')
+        ->assertSee('Minimum fill (kg, optional)')
+        ->assertSee('Create box');
 
-    // Dedicated Edit Page
-    $editResponse = $this->actingAs($user)->get(route('user.commerce.pack-templates.edit', $template->id));
-    $editResponse->assertOk();
-    $editResponse->assertSee('Edit Custom Pack Template');
-    $editResponse->assertSee('Existing Bundle');
-    $editResponse->assertSee('Back to Custom Pack Templates');
-    $editResponse->assertSee('Rule Calculator');
-    $editResponse->assertSee('Update Pack Template');
+    $this->actingAs($user)->get(route('user.commerce.pack-templates.edit', $template->id))
+        ->assertOk()
+        ->assertSee('Large Box')
+        ->assertSee('Update box');
+
+    $this->actingAs($user)->post(route('user.commerce.pack-templates.store'), ['name' => 'No capacity', 'published' => '1'])
+        ->assertSessionHasErrors('max_weight_kg');
+    $this->actingAs($user)->post(route('user.commerce.pack-templates.store'), ['name' => 'Upside down', 'max_weight_kg' => 5, 'min_weight_kg' => 5, 'published' => '1'])
+        ->assertSessionHasErrors('min_weight_kg');
+    $this->actingAs($user)->post(route('user.commerce.pack-templates.store'), ['name' => 'Medium Box', 'max_weight_kg' => '10.5', 'min_weight_kg' => '8', 'published' => '1', 'position' => 3])
+        ->assertRedirect(route('user.commerce.pack-templates.index'));
+    $this->actingAs($user)->put(route('user.commerce.pack-templates.update', $template->id), ['name' => 'Large Box', 'max_weight_kg' => 25, 'min_weight_kg' => '', 'published' => '0', 'position' => 1])
+        ->assertRedirect(route('user.commerce.pack-templates.index'));
+
+    expect(PackTemplate::query()->where('name', 'Medium Box')->sole()->only(['max_weight_kg', 'min_weight_kg', 'published']))
+        ->toBe(['max_weight_kg' => 10.5, 'min_weight_kg' => 8.0, 'published' => true])
+        ->and($template->fresh()->only(['max_weight_kg', 'min_weight_kg', 'published']))
+        ->toBe(['max_weight_kg' => 25.0, 'min_weight_kg' => null, 'published' => false]);
 });
 
 it('allows store owners to publish blog posts, FAQs, and review/delete customer inquiries', function (): void {

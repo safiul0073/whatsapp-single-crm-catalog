@@ -73,6 +73,7 @@ function commerceProduct(int $workspaceId): Product
         'audience' => 'adult',
         'country_of_origin' => 'BD',
         'status' => 'active',
+        'selling_mode' => 'both',
         'options' => [
             ['name' => 'Size', 'code' => 'size', 'values' => ['M', 'L']],
             ['name' => 'Material', 'code' => 'material', 'values' => ['Polyester']],
@@ -377,6 +378,7 @@ it('creates a resumable draft and persists its gallery through wizard routes', f
 
     $response = $this->actingAs($context['user'])->post(route('user.commerce.products.store'), [
         'name' => 'Everyday Oxford Shirt',
+        'selling_mode' => 'retail',
         'brand_id' => $brand->id,
         'description' => 'A versatile cotton shirt.',
         'condition' => 'new',

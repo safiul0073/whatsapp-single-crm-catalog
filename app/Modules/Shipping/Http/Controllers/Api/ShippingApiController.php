@@ -41,7 +41,7 @@ class ShippingApiController extends Controller
                 'rate_id' => $rate->id,
                 'name' => $rate->method->name,
                 'carrier' => $rate->method->carrier,
-                'price' => round((float) $rate->price + ((float) $rate->price_per_kg * ($rate->chargeable_weight_kg ?? 0)), 2),
+                'price' => $this->calculator->rateTotal($rate),
                 'currency' => $rate->currency,
                 'estimated_delivery' => $this->formatEstimatedDelivery($rate->method->estimated_delivery_min_days, $rate->method->estimated_delivery_max_days),
             ]),
@@ -81,7 +81,7 @@ class ShippingApiController extends Controller
             'available_rates' => $quote['available_rates']->map(fn ($rate) => [
                 'id' => $rate->method->id,
                 'name' => $rate->method->name,
-                'price' => round((float) $rate->price + ((float) $rate->price_per_kg * ($rate->chargeable_weight_kg ?? 0)), 2),
+                'price' => $this->calculator->rateTotal($rate),
                 'currency' => $rate->currency,
             ]),
         ]);

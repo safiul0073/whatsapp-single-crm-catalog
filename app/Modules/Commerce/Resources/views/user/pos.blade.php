@@ -57,7 +57,7 @@
                 @endif
                 <p x-show="searching" class="text-sm text-body" role="status">{{ __('Loading products…') }}</p>
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-4">
-                    <template x-for="product in products" :key="product.id">
+                    <template x-for="product in modeProducts()" :key="product.id">
                         <button type="button" class="pos-tile group" @click="openProduct(product, $event.currentTarget)" :disabled="busy || !canSell(product)" :aria-label="`Select ${product.name}`" x-data="{ imageFailed: false }">
                             <span class="pos-tile-image">
                                 <img x-show="product.image_url && !imageFailed" :src="product.image_url" :alt="product.name" class="h-full w-full object-contain transition group-hover:scale-[1.03]" loading="lazy" x-on:error="imageFailed = true">
@@ -72,7 +72,7 @@
                         </button>
                     </template>
                 </div>
-                <p x-show="!searching && !products.length" class="py-10 text-center text-sm text-body">{{ __('No available products match this search.') }}</p>
+                <p x-show="!searching && !modeProducts().length" class="py-10 text-center text-sm text-body">{{ __('No available products match this search.') }}</p>
             </section>
 
             {{-- Cart & checkout --}}

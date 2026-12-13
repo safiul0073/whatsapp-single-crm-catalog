@@ -18,6 +18,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\PushController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReceiverPortalController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundRequestController;
+use App\Modules\Commerce\Storefront\Http\Controllers\SearchController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrackingController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalController;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateCustomer;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Route;
 
 $storefrontRoutes = function (): void {
     Route::get('pack-templates', [PackController::class, 'templates']);
+    Route::post('pack-boxes/estimate', [PackController::class, 'estimate'])->middleware('throttle:120,1');
     Route::get('geo/postal-lookup', [GeoController::class, 'postalLookup']);
     Route::get('catalog/menu', [CatalogController::class, 'menu']);
     Route::get('catalog/categories', [CatalogController::class, 'categories']);
@@ -39,6 +41,8 @@ $storefrontRoutes = function (): void {
     Route::get('catalog/products/filters', [CatalogController::class, 'filters']);
     Route::get('catalog/products/{slug}', [CatalogController::class, 'show']);
     Route::get('catalog/search/suggest', [CatalogController::class, 'suggest']);
+    Route::get('search', [SearchController::class, 'index']);
+    Route::get('search/popular', [SearchController::class, 'popular']);
     Route::get('catalog/collections/{key}', [CatalogController::class, 'collection']);
     Route::get('catalog/recent-orders', [CatalogController::class, 'recentOrders']);
     Route::get('catalog/sitemap', [CatalogController::class, 'sitemap']);
@@ -94,6 +98,7 @@ $storefrontRoutes = function (): void {
     Route::get('blogs', [EngagementController::class, 'blogs']);
     Route::get('blogs/{slug}', [EngagementController::class, 'blog']);
     Route::get('faqs', [EngagementController::class, 'faqs']);
+    Route::get('catalog/reviews', [EngagementController::class, 'storeReviews']);
     Route::get('catalog/products/{slug}/reviews', [EngagementController::class, 'reviews']);
     Route::middleware(AuthenticateReceiver::class)->prefix('receiver')->group(function (): void {
         Route::post('logout', [ReceiverPortalController::class, 'logout']);

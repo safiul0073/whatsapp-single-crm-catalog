@@ -6,6 +6,7 @@ use App\Modules\Commerce\Database\Seeders\StorefrontBlogSeeder;
 use App\Modules\Commerce\Jobs\SendMetaEvent;
 use App\Modules\Commerce\Jobs\SendMetaPurchaseEvent;
 use App\Modules\Commerce\Jobs\SendTikTokPurchaseEvent;
+use App\Modules\Commerce\Models\Brand;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Models\Order;
@@ -35,6 +36,7 @@ use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\LegacyMapping;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
+use App\Modules\Commerce\Storefront\Models\Referral;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\ReferralTransaction;
 use App\Modules\Commerce\Storefront\Models\RefundRequest;
@@ -91,7 +93,7 @@ beforeEach(function (): void {
     $this->contact = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $this->store->id, 'name' => 'Customer', 'phone' => '+8801700000000', 'source' => 'website', 'opt_in_status' => 'unknown']));
     $this->customer = app(CustomerService::class)->enroll($this->contact, true);
     $this->auth = [...$this->headers, 'Authorization' => 'Bearer '.$this->customer->createToken('test', ['storefront'], now()->addDay())->plainTextToken];
-    $this->product = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Shirt', 'slug' => 'shirt', 'sku' => 'shirt', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 20]);
+    $this->product = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Shirt', 'slug' => 'shirt', 'sku' => 'shirt', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 20]);
     $this->variant = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $this->product->id, 'sku' => 'shirt-m', 'meta_retailer_id' => 'shirt-m', 'size' => 'M', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
 });
 afterEach(function (): void {
@@ -237,6 +239,11 @@ it('recalculates cart prices and isolates guest tokens', function (): void {
     $this->getJson('/api/storefront/v1/cart', $h)->assertOk()->assertJsonPath('data.subtotal', '60.00');
     $this->getJson('/api/storefront/v1/cart', [...$h, 'X-Store-Host' => 'two.localhost'])->assertNotFound();
 });
+it('sends the suggested resale price with the product for the SmartBox profit estimate', function (): void {
+    $this->getJson('/api/storefront/v1/catalog/products/shirt', $this->headers)->assertOk()->assertJsonPath('data.suggested_resale_price', null);
+    $this->product->update(['suggested_resale_price' => 34.5]);
+    $this->getJson('/api/storefront/v1/catalog/products/shirt', $this->headers)->assertOk()->assertJsonPath('data.suggested_resale_price', '34.50');
+});
 it('clears all items and coupon from the active cart', function (): void {
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->assertCreated()->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token];
@@ -262,7 +269,7 @@ it('keeps draft changes out of published pages and scopes preview tokens', funct
 
 it('hides small sold counts and ranks top sellers by recent real sales with a fallback', function (): void {
     $product = function (string $slug): ProductVariant {
-        $p = Product::query()->create(['workspace_id' => $this->store->id, 'name' => ucfirst($slug), 'slug' => $slug, 'sku' => $slug, 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 20]);
+        $p = Product::query()->create(['workspace_id' => $this->store->id, 'name' => ucfirst($slug), 'slug' => $slug, 'sku' => $slug, 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 20]);
 
         return ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $p->id, 'sku' => $slug.'-m', 'meta_retailer_id' => $slug.'-m', 'size' => 'M', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
     };
@@ -902,8 +909,8 @@ it('serves category-specific attributes, filters and facets for non-apparel prod
     $values = $service->sanitizeValues($jewelryType, ['metal' => 'Gold', 'weight_g' => '4.5', 'bogus' => 'x']);
     expect($values)->toBe(['metal' => 'Gold', 'weight_g' => 4.5]);
 
-    $ring = Product::query()->create(['workspace_id' => $this->store->id, 'category_id' => $child->id, 'name' => 'Gold Ring', 'slug' => 'gold-ring', 'sku' => 'gold-ring', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 500, 'attribute_values' => $values]);
-    Product::query()->create(['workspace_id' => $this->store->id, 'category_id' => $child->id, 'name' => 'Silver Ring', 'slug' => 'silver-ring', 'sku' => 'silver-ring', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 90, 'attribute_values' => ['metal' => 'Silver']]);
+    $ring = Product::query()->create(['workspace_id' => $this->store->id, 'category_id' => $child->id, 'name' => 'Gold Ring', 'slug' => 'gold-ring', 'sku' => 'gold-ring', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 500, 'attribute_values' => $values]);
+    Product::query()->create(['workspace_id' => $this->store->id, 'category_id' => $child->id, 'name' => 'Silver Ring', 'slug' => 'silver-ring', 'sku' => 'silver-ring', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 90, 'attribute_values' => ['metal' => 'Silver']]);
 
     $this->getJson('/api/storefront/v1/catalog/products/gold-ring', $this->headers)
         ->assertOk()
@@ -940,7 +947,7 @@ it('rejects invalid attribute values and treats untyped categories as apparel', 
 it('filters products by option value and exposes option facets', function (): void {
     $shade = fn (Product $product, string $value) => ProductOption::query()->create(['workspace_id' => $this->store->id, 'product_id' => $product->id, 'name' => 'Shade', 'code' => 'shade', 'position' => 0])
         ->values()->create(['workspace_id' => $this->store->id, 'value' => $value, 'position' => 0]);
-    $make = fn (string $slug) => Product::query()->create(['workspace_id' => $this->store->id, 'name' => $slug, 'slug' => $slug, 'sku' => $slug, 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 10]);
+    $make = fn (string $slug) => Product::query()->create(['workspace_id' => $this->store->id, 'name' => $slug, 'slug' => $slug, 'sku' => $slug, 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 10]);
     $shade($make('lip-red'), 'Red');
     $shade($make('lip-nude'), 'Nude');
 
@@ -1228,6 +1235,23 @@ it('derives product rating and reviews_count from approved reviews only', functi
     $five->delete();
     expect((float) $this->product->fresh()->rating)->toBe(0.0)
         ->and($this->product->fresh()->reviews_count)->toBe(0);
+});
+
+it('lists every approved review of the store with a rating summary', function (): void {
+    ProductReview::withoutEvents(function (): void {
+        ProductReview::query()->create(['workspace_id' => $this->store->id, 'customer_id' => $this->customer->id, 'product_id' => $this->product->id, 'rating' => 5, 'body' => 'Great', 'status' => 'approved']);
+        ProductReview::query()->create(['workspace_id' => $this->store->id, 'customer_id' => ratingReviewer($this, '+8801700000002')->id, 'product_id' => $this->product->id, 'rating' => 4, 'body' => 'Good', 'status' => 'approved']);
+        ProductReview::query()->create(['workspace_id' => $this->store->id, 'customer_id' => ratingReviewer($this, '+8801700000003')->id, 'product_id' => $this->product->id, 'rating' => 1, 'body' => 'Hidden', 'status' => 'pending']);
+    });
+
+    $this->getJson('/api/storefront/v1/catalog/reviews', $this->headers)->assertOk()
+        ->assertJsonCount(2, 'data.data')
+        ->assertJsonPath('data.data.0.product.slug', 'shirt')
+        ->assertJsonPath('summary.total', 2)
+        ->assertJsonPath('summary.average', 4.5)
+        ->assertJsonPath('summary.distribution.5', 1)
+        ->assertJsonPath('summary.distribution.1', 0)
+        ->assertJsonMissing(['body' => 'Hidden']);
 });
 
 it('backfills fake rating defaults with the refresh-ratings command', function (): void {
@@ -1701,6 +1725,35 @@ it('pays the referrer a repeating bonus each time their referred sign-ups reach 
     $this->getJson('/api/storefront/v1/referral/program', $this->headers)->assertOk()->assertJsonPath('data.signup_milestone_count', null);
 });
 
+it('pays each login bonus level once and repeats the last level', function (): void {
+    ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_value' => 0, 'signup_milestone_tiers' => [['count' => 2, 'reward' => '5'], ['count' => 3, 'reward' => '10']]]);
+    $code = app(ReferralService::class)->codeFor($this->customer)->code;
+    $balance = fn (): int => app(RewardWalletService::class)->balance($this->store->id, $this->customer->id);
+    $join = function (int $n) use ($code): void {
+        [$friend] = storefrontCustomer($this, 'Friend '.$n, '+88017100000'.str_pad((string) $n, 2, '0', STR_PAD_LEFT));
+        app(ReferralService::class)->attach($friend, $code);
+    };
+
+    $join(1);
+    $this->getJson('/api/storefront/v1/me/referral', $this->auth)->assertOk()
+        ->assertJsonPath('data.milestone.next.count', 2)->assertJsonPath('data.milestone.next.remaining', 1)
+        ->assertJsonPath('data.milestone.tiers.1.reward', '10')->assertJsonPath('data.milestone.repeat_every', 3);
+    $join(2);
+    expect($balance())->toBe(500);
+    $join(3);
+    expect($balance())->toBe(1500);
+    $join(4);
+    $join(5);
+    expect($balance())->toBe(1500);
+    $this->getJson('/api/storefront/v1/me/referral', $this->auth)->assertOk()
+        ->assertJsonPath('data.milestone.next.count', 6)->assertJsonPath('data.milestone.remaining', 1)->assertJsonPath('data.milestone.every', 3)
+        ->assertJsonPath('data.milestone.tiers.1.reached', true);
+    $join(6);
+    expect($balance())->toBe(2500);
+    $this->getJson('/api/storefront/v1/referral/program', $this->headers)->assertOk()
+        ->assertJsonPath('data.signup_milestone_tiers.0.count', 2)->assertJsonPath('data.signup_milestone_count', 2);
+});
+
 it('credits the referral reward once the paid first order ships when the store chooses that trigger', function (): void {
     ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'percent', 'reward_value' => 10, 'max_redeem_percent' => 100]);
     $referrer = $this->customer;
@@ -1776,4 +1829,98 @@ it('takes the reward balance again when an expired order is reopened and returns
     expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
     app(RewardWalletService::class)->refundOrderRedemption($this->store->id, $order);
     expect($wallet->balance($this->store->id, $this->customer->id))->toBe(1000);
+});
+
+it('counts an invited friend toward the login bonus only after they finish logging in', function (): void {
+    ReferralSetting::query()->create(['workspace_id' => $this->store->id, 'enabled' => true, 'reward_value' => 0, 'signup_milestone_count' => 2, 'signup_milestone_reward' => 5]);
+    $code = app(ReferralService::class)->codeFor($this->customer)->code;
+    $balance = fn (): int => app(RewardWalletService::class)->balance($this->store->id, $this->customer->id);
+    $binding = str_repeat('b', 32);
+    $grant = str_repeat('g', 64);
+    $mock = Mockery::mock(WhatsAppCustomerAuthService::class);
+    $mock->shouldReceive('verify')->andReturnUsing(fn (int $workspace, string $id): array => ['phone' => WhatsAppAuthChallenge::query()->findOrFail($id)->phone, 'grant' => $grant]);
+    app()->instance(WhatsAppCustomerAuthService::class, $mock);
+    $challenge = function (string $phone, bool $verified) use ($binding, $grant): string {
+        $id = (string) Str::uuid();
+        WhatsAppAuthChallenge::query()->create(['id' => $id, 'workspace_id' => $this->store->id, 'phone' => $phone, 'session_hash' => hash('sha256', $binding), 'code_hash' => hash('sha256', '123456'), 'expires_at' => now()->addMinutes(5), 'verified_at' => $verified ? now() : null, 'grant_hash' => $verified ? hash('sha256', $grant) : null, 'grant_expires_at' => $verified ? now()->addMinutes(10) : null, 'consented_at' => now()]);
+
+        return '/api/storefront/v1/auth/whatsapp/challenges/'.$id.'/verify';
+    };
+    $login = function (string $phone) use ($challenge, $binding, $code) {
+        Contact::withoutEvents(fn () => Contact::query()->firstOrCreate(['workspace_id' => $this->store->id, 'phone' => $phone], ['name' => 'Friend', 'source' => 'website', 'opt_in_status' => 'unknown']));
+
+        return $this->postJson($challenge($phone, true), ['code' => '123456', 'session_binding' => $binding, 'referral_code' => $code], $this->headers)->assertOk();
+    };
+
+    // A friend who only asked for a code and never finished logging in is not counted.
+    $challenge('+8801711000001', false);
+    $login('+8801711000002');
+    expect(Referral::query()->where('referrer_customer_id', $this->customer->id)->count())->toBe(1)->and($balance())->toBe(0);
+
+    $login('+8801711000003');
+    expect($balance())->toBe(500);
+    expect(RewardLedgerEntry::query()->where('type', 'signup_milestone')->sole()->note)->toBe('Bonus: 2 invited friends logged in');
+
+    // The same friend logging in again does not pay again.
+    $login('+8801711000003');
+    expect($balance())->toBe(500);
+});
+
+it('lists the brands sold in each category, rolled up to parent categories', function (): void {
+    $parent = Category::query()->create(['workspace_id' => $this->store->id, 'name' => 'Winter', 'slug' => 'winter', 'is_active' => true]);
+    $child = Category::query()->create(['workspace_id' => $this->store->id, 'name' => 'Men', 'slug' => 'winter-men', 'parent_id' => $parent->id, 'is_active' => true]);
+    $brand = Brand::query()->create(['workspace_id' => $this->store->id, 'name' => 'Acme', 'slug' => 'acme', 'is_active' => true]);
+    $hidden = Brand::query()->create(['workspace_id' => $this->store->id, 'name' => 'Draftco', 'slug' => 'draftco', 'is_active' => true]);
+    $base = ['workspace_id' => $this->store->id, 'category_id' => $child->id, 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 100];
+    Product::query()->create($base + ['brand_id' => $brand->id, 'name' => 'Coat', 'slug' => 'coat', 'sku' => 'coat', 'status' => 'active']);
+    Product::query()->create($base + ['brand_id' => $hidden->id, 'name' => 'Draft', 'slug' => 'draft', 'sku' => 'draft', 'status' => 'draft']);
+
+    $categories = collect($this->getJson('/api/storefront/v1/catalog/categories', $this->headers)->assertOk()->json('data'))->keyBy('slug');
+
+    expect($categories['winter-men']['brand_ids'])->toBe([$brand->id])
+        ->and($categories['winter']['brand_ids'])->toBe([$brand->id]);
+});
+
+function reviewBuyer($test): void
+{
+    $order = Order::query()->create(['workspace_id' => $test->store->id, 'contact_id' => $test->customer->contact_id, 'number' => 'R-'.Str::random(6), 'status' => 'completed', 'currency' => 'BDT', 'subtotal' => 20, 'total' => 20, 'customer_snapshot' => ['name' => 'Buyer']]);
+    $order->items()->create(['workspace_id' => $test->store->id, 'variant_id' => $test->variant->id, 'retailer_id' => 'shirt-m', 'sku' => 'shirt-m', 'product_name' => 'Shirt', 'quantity' => 1, 'unit_price' => 20, 'line_total' => 20]);
+}
+
+it('stores review photos and videos and shows them once approved', function (): void {
+    Storage::fake('public');
+    reviewBuyer($this);
+    $slug = $this->product->slug;
+
+    $this->post("/api/storefront/v1/catalog/products/{$slug}/reviews", [
+        'rating' => 5, 'body' => 'Lovely',
+        'media' => [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->create('b.mp4', 500, 'video/mp4')],
+    ], [...$this->auth, 'Accept' => 'application/json'])->assertCreated()->assertJsonCount(2, 'data.media')->assertJsonPath('data.media.1.type', 'video');
+
+    $review = ProductReview::query()->firstOrFail();
+    expect($review->media)->toHaveCount(2);
+    Storage::disk('public')->assertExists($review->media[0]['path']);
+
+    $this->getJson('/api/storefront/v1/catalog/reviews', $this->headers)->assertJsonCount(0, 'data.data');
+    $review->update(['status' => 'approved']);
+    $this->getJson('/api/storefront/v1/catalog/reviews', $this->headers)->assertJsonCount(2, 'data.data.0.media');
+    $this->getJson("/api/storefront/v1/catalog/products/{$slug}/reviews", $this->headers)->assertJsonPath('data.data.0.media.0.type', 'image');
+
+    $keep = $review->media[1]['path'];
+    $dropped = $review->media[0]['path'];
+    $this->post("/api/storefront/v1/catalog/products/{$slug}/reviews", ['rating' => 4, 'body' => 'Still good', 'keep_media' => [$keep]], [...$this->auth, 'Accept' => 'application/json'])
+        ->assertCreated()->assertJsonCount(1, 'data.media');
+    Storage::disk('public')->assertMissing($dropped);
+    Storage::disk('public')->assertExists($keep);
+});
+
+it('rejects review attachments of the wrong type or too many', function (): void {
+    Storage::fake('public');
+    reviewBuyer($this);
+    $url = "/api/storefront/v1/catalog/products/{$this->product->slug}/reviews";
+    $h = [...$this->auth, 'Accept' => 'application/json'];
+
+    $this->post($url, ['rating' => 5, 'body' => 'x', 'media' => [UploadedFile::fake()->create('a.pdf', 10, 'application/pdf')]], $h)->assertUnprocessable()->assertJsonValidationErrors('media.0');
+    $six = array_map(fn (int $i) => UploadedFile::fake()->image("p{$i}.jpg"), range(1, 6));
+    $this->post($url, ['rating' => 5, 'body' => 'x', 'media' => $six], $h)->assertUnprocessable()->assertJsonValidationErrors('media');
 });

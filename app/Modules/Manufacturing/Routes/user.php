@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Manufacturing\Http\Controllers\User\DashboardController;
+use App\Modules\Manufacturing\Http\Controllers\User\FactoryController;
 use App\Modules\Manufacturing\Http\Controllers\User\InquiryController;
 use App\Modules\Manufacturing\Http\Controllers\User\OrderController;
 use App\Modules\Manufacturing\Http\Controllers\User\ReportController;
@@ -59,5 +60,12 @@ Route::prefix('manufacturing')->name('manufacturing.')->group(function (): void 
         Route::delete('product-types/{productType}', 'destroyProductType')->name('product-types.destroy');
         Route::post('storefront/banner', 'addBanner')->name('storefront.banner');
         Route::post('storefront/menu', 'addMenuLink')->name('storefront.menu');
+    });
+    Route::middleware('permission:manufacturing.settings.manage')->prefix('factory')->name('factory.')->controller(FactoryController::class)->group(function (): void {
+        Route::get('/', 'edit')->name('edit');
+        Route::put('profile', 'updateProfile')->name('profile.update');
+        Route::post('gallery', 'storeGalleryItem')->name('gallery.store');
+        Route::put('gallery/{galleryItem}', 'updateGalleryItem')->name('gallery.update');
+        Route::delete('gallery/{galleryItem}', 'destroyGalleryItem')->name('gallery.destroy');
     });
 });

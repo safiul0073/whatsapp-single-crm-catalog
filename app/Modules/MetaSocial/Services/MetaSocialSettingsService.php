@@ -18,6 +18,7 @@ class MetaSocialSettingsService
         'meta_social_embedded_signup_enabled' => '0',
         'meta_social_messenger_config_id' => '',
         'meta_social_instagram_config_id' => '',
+        'meta_social_webhook_forward_urls' => '',
     ];
 
     /**
@@ -73,6 +74,24 @@ class MetaSocialSettingsService
         $value = trim((string) $this->get('meta_social_webhook_base_url', ''));
 
         return $value !== '' ? rtrim($value, '/') : null;
+    }
+
+    /**
+     * Base URLs of other platforms on the same Meta app that should receive Page and Instagram
+     * events this platform has no account for (Meta allows only one callback URL for them).
+     *
+     * @return list<string>
+     */
+    public function forwardUrls(): array
+    {
+        $own = rtrim((string) config('app.url'), '/');
+
+        return collect(preg_split('/[\s,]+/', (string) $this->get('meta_social_webhook_forward_urls', '')) ?: [])
+            ->map(fn (string $url): string => rtrim(trim($url), '/'))
+            ->filter(fn (string $url): bool => str_starts_with($url, 'https://') && filter_var($url, FILTER_VALIDATE_URL) !== false && $url !== $own)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     public function enabled(string $key): bool

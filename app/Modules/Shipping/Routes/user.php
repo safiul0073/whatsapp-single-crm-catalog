@@ -8,6 +8,7 @@ use App\Modules\Shipping\Http\Controllers\User\DocumentController;
 use App\Modules\Shipping\Http\Controllers\User\InvoiceController;
 use App\Modules\Shipping\Http\Controllers\User\PaymentController;
 use App\Modules\Shipping\Http\Controllers\User\QuoteController;
+use App\Modules\Shipping\Http\Controllers\User\RateSheetController;
 use App\Modules\Shipping\Http\Controllers\User\RemoteAreaController;
 use App\Modules\Shipping\Http\Controllers\User\ReportController;
 use App\Modules\Shipping\Http\Controllers\User\ShipmentController;
@@ -26,6 +27,10 @@ Route::middleware('permission:shipping.manage')->group(function () {
     Route::get('shipping/zones/{zone}/edit', [ShippingController::class, 'editZone'])->name('shipping.zones.edit');
     Route::put('shipping/zones/{zone}', [ShippingController::class, 'updateZone'])->name('shipping.zones.update');
     Route::delete('shipping/zones/{zone}', [ShippingController::class, 'destroyZone'])->name('shipping.zones.destroy');
+    Route::get('shipping/rate-sheets', [RateSheetController::class, 'create'])->name('shipping.rate-sheets.create');
+    Route::post('shipping/rate-sheets', [RateSheetController::class, 'store'])->name('shipping.rate-sheets.store');
+    Route::get('shipping/rate-sheets/template', [RateSheetController::class, 'template'])->name('shipping.rate-sheets.template');
+    Route::delete('shipping/rate-sheets/samples', [RateSheetController::class, 'destroySamples'])->name('shipping.rate-sheets.samples.destroy');
     Route::post('shipping/zones/{zone}/rates', [ShippingController::class, 'storeRate'])->name('shipping.rates.store');
     Route::put('shipping/rates/{rate}', [ShippingController::class, 'updateRate'])->name('shipping.rates.update');
     Route::delete('shipping/rates/{rate}', [ShippingController::class, 'destroyRate'])->name('shipping.rates.destroy');
