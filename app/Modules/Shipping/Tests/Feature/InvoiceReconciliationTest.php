@@ -17,6 +17,7 @@ use App\Modules\Workspaces\Enums\WorkspaceMemberStatus;
 use App\Modules\Workspaces\Models\WorkspaceRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -136,7 +137,7 @@ it('records payments against invoices and keeps shipment, invoice and agent bala
         ->and($this->direct->refresh()->payment_status)->toBe('paid')
         ->and($this->agent->refresh()->payment_status)->toBe('clear');
 
-    $statement = $payments->statement($this->agent, now()->subMonth(), now()->addDay());
+    $statement = $payments->statement($this->agent, Carbon::parse('2026-11-01'), now()->addDay());
     expect($statement['entries'])->toHaveCount(3)
         ->and($statement['billed'])->toBe('100.00')
         ->and($statement['paid'])->toBe('100.00')
