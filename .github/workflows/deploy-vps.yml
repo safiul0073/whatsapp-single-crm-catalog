@@ -39,7 +39,7 @@ jobs:
       DEPLOY_REPO: ${{ vars.DEPLOY_REPO || format('git@github.com:{0}.git', github.repository) }}
       KEEP_RELEASES: ${{ vars.KEEP_RELEASES || '5' }}
       DEPLOY_PHP_VERSION_FILE: ${{ vars.DEPLOY_PHP_VERSION_FILE || '/etc/marketing-php-version' }}
-      DEPLOY_HORIZON_SERVICE: ${{ vars.DEPLOY_HORIZON_SERVICE || 'marketing-horizon' }}
+      DEPLOY_QUEUE_SERVICE: ${{ vars.DEPLOY_QUEUE_SERVICE || 'marketing-queue' }}
       DEPLOY_REVERB_SERVICE: ${{ vars.DEPLOY_REVERB_SERVICE || 'marketing-reverb' }}
       TARGET_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.ref_name }}
 
