@@ -219,7 +219,7 @@ class CartService
         $wholesaleQuantities = [];
         $standardGroupIds = [];
         foreach (CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get() as $group) {
-            $mode = $group->selection['type'] === 'retail' ? 'retail' : 'wholesale';
+            $mode = in_array($group->selection['type'], ['retail', 'custom_pack'], true) ? 'retail' : 'wholesale';
             $modes[$group->id] = $mode;
             $errors = [];
             $expanded = null;

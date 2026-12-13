@@ -82,6 +82,7 @@ class ProductResource extends JsonResource
             'short_description' => $this->translated('short_description'),
             'price' => $singlePrice,
             'single_piece_price' => $singlePrice,
+            'suggested_resale_price' => $this->suggested_resale_price !== null ? number_format((float) $this->suggested_resale_price, 2, '.', '') : null,
             'wholesale_price' => $wholesalePrice,
             'selling_mode' => $sellingMode,
             'referral_commission' => app(ReferralService::class)->productCommission($this->resource, $singlePrice),
@@ -111,6 +112,7 @@ class ProductResource extends JsonResource
                 'color_id' => $g->color_id,
             ])),
             'in_stock' => $inStock,
+            'default_unit_weight_kg' => $this->default_unit_weight_kg !== null ? (float) $this->default_unit_weight_kg : null,
             'sold_count' => ($sold = (int) ($this->sold_count ?? 0)) >= CatalogService::soldBadgeMinimum() ? $sold : 0,
             'is_best_seller' => in_array((int) $this->id, app(CatalogService::class)->bestSellerIds((int) $this->workspace_id), true),
             'stock_status' => $inStock ? 'in_stock' : 'out_of_stock',
@@ -126,6 +128,7 @@ class ProductResource extends JsonResource
                 'available_quantity' => $availableByVariant[$v->id],
                 'in_stock' => $availableByVariant[$v->id] > 0,
                 'image' => $v->image,
+                'weight_kg' => $v->weight_kg !== null ? (float) $v->weight_kg : null,
             ]),
             'colors' => $this->colors->map(function ($c) {
                 $colorImg = $c->swatchMedia?->url

@@ -385,9 +385,11 @@ class WorkspaceNavigationRegistry
 
         $workspaceId = app(WorkspaceResolver::class)->current($user)?->id;
 
-        return $feature === 'wholesale'
-            ? StoreFeatures::wholesaleEnabled($workspaceId)
-            : StoreFeatures::typeHas($workspaceId, $feature);
+        return match ($feature) {
+            'wholesale' => StoreFeatures::wholesaleEnabled($workspaceId),
+            'retail' => StoreFeatures::retailEnabled($workspaceId),
+            default => StoreFeatures::typeHas($workspaceId, $feature),
+        };
     }
 
     /**
@@ -924,13 +926,13 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'product audiences target',
                             ],
                             [
-                                'label' => __('Pack Templates'),
+                                'label' => __('Custom Order Boxes'),
                                 'route' => 'user.commerce.pack-templates.index',
                                 'active' => 'user.commerce.pack-templates.*',
                                 'icon' => 'ph-package',
                                 'permission' => 'commerce.pack-templates.manage',
-                                'feature' => 'wholesale',
-                                'keywords' => 'custom pack templates mixed wholesale bundles',
+                                'feature' => 'retail',
+                                'keywords' => 'custom order boxes box weight retail pack templates',
                             ],
                             [
                                 'label' => __('Meta Catalog'),

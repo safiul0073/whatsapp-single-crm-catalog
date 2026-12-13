@@ -38,6 +38,7 @@ class Module extends BasePanelModule
             ['label' => 'Inquiries', 'route' => 'user.manufacturing.inquiries.index'],
             ['label' => 'Orders & production', 'route' => 'user.manufacturing.orders.index'],
             ['label' => 'Reports', 'route' => 'user.manufacturing.reports.index', 'permission' => 'manufacturing.reports.view'],
+            ['label' => 'Factory & gallery', 'route' => 'user.manufacturing.factory.edit', 'permission' => 'manufacturing.settings.manage'],
             ['label' => 'Settings', 'route' => 'user.manufacturing.settings.edit'],
         ]);
     }

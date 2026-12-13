@@ -4,109 +4,89 @@ namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\Product;
-use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\PackTemplateRequest;
+use App\Modules\Commerce\Storefront\Http\Requests\SmartBoxSettingsRequest;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
+use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/**
+ * Custom order boxes: weight-capacity templates customers fill with any retail products.
+ */
 class PackTemplateAdminController extends Controller
 {
     public function __construct(private WorkspaceResolver $workspaces) {}
 
     public function index(Request $r): View
     {
-        $w = $this->workspaces->current($r->user())->id;
-        abort_unless(StoreFeatures::wholesaleEnabled($w), 404);
+        $w = $this->workspace($r);
 
         return view('commerce::user.pack-templates', [
-            'templates' => PackTemplate::query()->where('workspace_id', $w)->orderBy('position')->get(),
-            'products' => Product::query()->where('workspace_id', $w)
-                ->where('ws_enabled', true)
-                ->whereIn('selling_mode', ['wholesale', 'both'])
-                ->with(['variants.color', 'primaryMedia', 'category'])
-                ->orderBy('name')
-                ->get(),
-            'currency' => StoreOrderSetting::catalogCurrency($w),
+            'templates' => PackTemplate::query()->where('workspace_id', $w)->orderByRaw('max_weight_kg IS NULL')->orderBy('max_weight_kg')->orderBy('position')->get(),
+            'retailProducts' => Product::query()->where('workspace_id', $w)->where('status', 'active')->whereIn('selling_mode', ['retail', 'both'])->count(),
+            'retailCopies' => Product::query()->where('workspace_id', $w)->whereNotNull('retail_source_product_id')->count(),
+            'smartbox' => SmartBoxJourneyService::settings($this->workspaces->current($r->user())),
         ]);
     }
 
     public function create(Request $r): View
     {
-        $w = $this->workspaces->current($r->user())->id;
-        abort_unless(StoreFeatures::wholesaleEnabled($w), 404);
+        $this->workspace($r);
 
-        return view('commerce::user.pack-template-form', [
-            'template' => null,
-            'products' => Product::query()->where('workspace_id', $w)
-                ->where('ws_enabled', true)
-                ->whereIn('selling_mode', ['wholesale', 'both'])
-                ->with(['variants.color', 'primaryMedia', 'category'])
-                ->orderBy('name')
-                ->get(),
-            'currency' => StoreOrderSetting::catalogCurrency($w),
-        ]);
+        return view('commerce::user.pack-template-form', ['template' => null]);
     }
 
     public function edit(Request $r, int $id): View
     {
-        $w = $this->workspaces->current($r->user())->id;
-        abort_unless(StoreFeatures::wholesaleEnabled($w), 404);
-        $template = PackTemplate::query()->where('workspace_id', $w)->findOrFail($id);
+        $template = PackTemplate::query()->where('workspace_id', $this->workspace($r))->findOrFail($id);
 
-        return view('commerce::user.pack-template-form', [
-            'template' => $template,
-            'products' => Product::query()->where('workspace_id', $w)
-                ->where('ws_enabled', true)
-                ->whereIn('selling_mode', ['wholesale', 'both'])
-                ->with(['variants.color', 'primaryMedia', 'category'])
-                ->orderBy('name')
-                ->get(),
-            'currency' => StoreOrderSetting::catalogCurrency($w),
-        ]);
+        return view('commerce::user.pack-template-form', ['template' => $template]);
     }
 
     public function save(PackTemplateRequest $r, ?int $id = null): RedirectResponse
     {
-        $w = $this->workspaces->current($r->user())->id;
-        abort_unless(StoreFeatures::wholesaleEnabled($w), 404);
+        $w = $this->workspace($r);
         $template = $id ? PackTemplate::query()->where('workspace_id', $w)->findOrFail($id) : new PackTemplate(['workspace_id' => $w]);
-        $data = $r->validated();
-        unset($data['_edit_id']);
-        $template->fill($data)->save();
+        $template->fill($r->validated())->save();
 
-        $selectedProducts = Product::query()->where('workspace_id', $w)->whereIn('id', $template->product_ids)->with('variants')->get();
-        $inadequate = [];
-        foreach ($selectedProducts as $product) {
-            $qualifyingColors = $product->variants
-                ->where('status', 'active')
-                ->filter(fn ($v) => $v->color_id && $v->size)
-                ->groupBy('color_id')
-                ->filter(fn ($variants) => $variants->pluck('size')->unique()->count() >= $template->min_sizes)
-                ->count();
-            if ($qualifyingColors < $template->min_colors) {
-                $inadequate[] = $product->name;
-            }
-        }
+        return redirect()->route('user.commerce.pack-templates.index')->with('success', $id ? __('Box updated.') : __('Box created.'));
+    }
 
-        $response = redirect()->route('user.commerce.pack-templates.index')->with('success', $id ? 'Custom pack template updated.' : 'Custom pack template created.');
-        if ($inadequate !== []) {
-            $response->with('warning', 'Warning: '.implode(', ', $inadequate).' currently do not have enough active colors/sizes to satisfy this template’s variety requirements.');
-        }
+    /**
+     * SmartBox bar copy on Open Deals: headline, subline and promotional messages, one per line.
+     */
+    public function saveSmartBox(SmartBoxSettingsRequest $r): RedirectResponse
+    {
+        $this->workspace($r);
+        $workspace = $this->workspaces->current($r->user());
+        $settings = $workspace->settings ?? [];
+        $settings['commerce']['smartbox'] = [
+            'enabled' => $r->boolean('enabled'),
+            'headline' => trim((string) $r->validated('headline')),
+            'subline' => trim((string) $r->validated('subline')),
+            'messages' => array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $r->validated('messages')) ?: []))),
+        ];
+        $workspace->forceFill(['settings' => $settings])->save();
 
-        return $response;
+        return redirect()->route('user.commerce.pack-templates.index')->with('success', __('SmartBox settings saved.'));
     }
 
     public function destroy(Request $r, int $id): RedirectResponse
     {
-        $w = $this->workspaces->current($r->user())->id;
-        abort_unless(StoreFeatures::wholesaleEnabled($w), 404);
-        $template = PackTemplate::query()->where('workspace_id', $w)->findOrFail($id);
-        $template->delete();
+        PackTemplate::query()->where('workspace_id', $this->workspace($r))->findOrFail($id)->delete();
 
-        return redirect()->route('user.commerce.pack-templates.index')->with('success', 'Custom pack template deleted.');
+        return redirect()->route('user.commerce.pack-templates.index')->with('success', __('Box deleted.'));
+    }
+
+    private function workspace(Request $r): int
+    {
+        $w = $this->workspaces->current($r->user())->id;
+        abort_unless(StoreFeatures::retailEnabled($w), 404);
+
+        return $w;
     }
 }

@@ -11,12 +11,13 @@
             ['id' => 'processing', 'label' => __('Processing'), 'count' => $processingCount, 'active' => $currentStatus === 'processing'],
             ['id' => 'shipped', 'label' => __('Shipped'), 'count' => $statusCounts->get('shipped', 0) ?? 0, 'active' => $currentStatus === 'shipped'],
             ['id' => 'completed', 'label' => __('Completed'), 'count' => $completedCount, 'active' => $currentStatus === 'completed'],
+            ['id' => 'payment_declined', 'label' => __('Payment Declined'), 'count' => $statusCounts->get('payment_declined', 0) ?? 0, 'active' => $currentStatus === 'payment_declined'],
             ['id' => 'cancelled', 'label' => __('Cancelled'), 'count' => $statusCounts->get('cancelled', 0) ?? 0, 'active' => $currentStatus === 'cancelled'],
         ];
     @endphp
 
     <div
-        class="space-y-6"
+        class="space-y-3"
         x-data="{
             selected: [],
             ids: @js($orders->pluck('id')->map(fn ($id) => (string) $id)->values()),
@@ -62,11 +63,11 @@
         </header>
 
         {{-- Status Filter Tabs --}}
-        <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-border-soft">
+        <div class="flex items-center gap-0 overflow-x-auto pb-0 no-scrollbar border-b border-border-soft">
             @foreach($tabs as $tab)
                 <a
                     href="{{ request()->fullUrlWithQuery(['status' => $tab['id'] ?: null, 'page' => null]) }}"
-                    class="inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-all duration-150 {{ $tab['active'] ? 'bg-primary text-neutral-0 shadow-xs' : 'bg-neutral-0 text-neutral-600 hover:bg-neutral-100 hover:text-title border border-border-soft' }}"
+                    class="inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 {{ $tab['active'] ? 'bg-primary text-neutral-0 shadow-xs' : 'bg-neutral-0 text-neutral-600 hover:bg-neutral-100 hover:text-title border border-border-soft' }}"
                 >
                     <span>{{ $tab['label'] }}</span>
                     <span class="inline-flex h-4 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[10px] font-bold {{ $tab['active'] ? 'bg-white/20 text-white' : 'bg-neutral-100 text-neutral-500' }}">
@@ -127,7 +128,7 @@
                     <div class="min-w-[120px] flex-1 sm:flex-initial lg:w-36">
                         <select name="payment_state" class="form-input !h-9 !py-0 !pl-3 !pr-8 !text-xs rounded-lg border-neutral-200 bg-neutral-0 focus:border-primary focus:ring-2 focus:ring-primary/20" onchange="this.form.requestSubmit()">
                             <option value="">{{ __('All payment states') }}</option>
-                            @foreach(['unpaid' => __('Unpaid'), 'partially_paid' => __('Partially Paid'), 'paid' => __('Paid'), 'submitted' => __('Submitted')] as $stateKey => $stateLabel)
+                            @foreach(['unpaid' => __('Unpaid'), 'partially_paid' => __('Partially Paid'), 'paid' => __('Paid'), 'submitted' => __('Submitted'), 'declined' => __('Declined')] as $stateKey => $stateLabel)
                                 <option value="{{ $stateKey }}" @selected(request('payment_state') === $stateKey)>{{ $stateLabel }}</option>
                             @endforeach
                         </select>
@@ -269,7 +270,7 @@
                                     'awaiting_payment', 'quoted', 'needs_details' => ['bg' => 'bg-amber-50 text-amber-700 border-amber-200', 'dot' => 'bg-amber-500'],
                                     'processing', 'packed' => ['bg' => 'bg-blue-50 text-blue-700 border-blue-200', 'dot' => 'bg-blue-500'],
                                     'shipped' => ['bg' => 'bg-purple-50 text-purple-700 border-purple-200', 'dot' => 'bg-purple-500'],
-                                    'cancelled' => ['bg' => 'bg-rose-50 text-rose-700 border-rose-200', 'dot' => 'bg-rose-500'],
+                                    'cancelled', 'payment_declined' => ['bg' => 'bg-rose-50 text-rose-700 border-rose-200', 'dot' => 'bg-rose-500'],
                                     default => ['bg' => 'bg-neutral-100 text-neutral-700 border-neutral-200', 'dot' => 'bg-neutral-400'],
                                 };
 

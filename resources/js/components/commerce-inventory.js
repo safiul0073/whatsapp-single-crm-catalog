@@ -1,11 +1,87 @@
 import Alpine from 'alpinejs';
 import { closeDrawer, openDrawer, topDrawer } from './drawer.js';
-import { requestConfirm } from './modal.js';
+import { closeModal, openModal, requestConfirm } from './modal.js';
 import { showToast } from './toast.js';
 
 const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+
+// "Move to retail" for one color: shared by the inventory drawer and the product form's stock grid.
+// The host component provides `product` (name, move_to_retail_url, colors, sizes, cells), dirtyCount() and afterMoveToRetail(payload).
+const moveToRetailMethods = (config) => ({
+    retail: { color: '', rows: [], saving: false, error: '', key: '', keepLevel: null },
+    canMoveToRetail(ci) {
+        'use strict';
+        return Boolean(this.product.move_to_retail_url && (this.product.cells[ci] ?? []).some((cell) => cell && cell.available > 0));
+    },
+    openMoveToRetail(ci) {
+        'use strict';
+        const color = this.product.colors[ci];
+        if (!color || this.dirtyCount()) {
+            if (this.dirtyCount()) {
+                showToast(config.labels.moveRetailDirty, '', 'warning');
+            }
+            return;
+        }
+        const rows = [];
+        (this.product.cells[ci] ?? []).forEach((cell, si) => {
+            if (cell && cell.available > 0) {
+                rows.push({
+                    variant_id: cell.id,
+                    size: this.product.sizes[si] || '—',
+                    sku: cell.sku,
+                    available: cell.available,
+                    selected: true,
+                    quantity: cell.available,
+                    price: Number(cell.retail_price || 0).toFixed(2),
+                    weight_kg: Number(cell.weight_kg || 0).toFixed(3),
+                });
+            }
+        });
+        this.retail = { color: color.name, rows, saving: false, error: '', key: newKey(), keepLevel: null };
+        openModal('move-to-retail-modal');
+    },
+    retailSelected() {
+        'use strict';
+        return this.retail.rows.filter((row) => row.selected);
+    },
+    retailPieces() {
+        'use strict';
+        return this.retailSelected().reduce((sum, row) => sum + (Number.parseInt(row.quantity, 10) || 0), 0);
+    },
+    retailWeight() {
+        'use strict';
+        return this.retailSelected().reduce((sum, row) => sum + (Number.parseInt(row.quantity, 10) || 0) * (Number(row.weight_kg) || 0), 0);
+    },
+    async submitMoveToRetail() {
+        'use strict';
+        const sizes = this.retailSelected().map((row) => ({ variant_id: row.variant_id, quantity: Number.parseInt(row.quantity, 10) || 0, price: row.price, weight_kg: row.weight_kg }));
+        if (!sizes.length || this.retail.saving) {
+            return;
+        }
+        this.retail.saving = true;
+        this.retail.error = '';
+        try {
+            const response = await fetch(this.product.move_to_retail_url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ color: this.retail.color, idempotency_key: this.retail.key, sizes }),
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(payload.errors ? Object.values(payload.errors).flat().join(' ') : (payload.message || config.labels.moveRetailError));
+            }
+            closeModal('move-to-retail-modal');
+            showToast(payload.message, '', 'success');
+            this.afterMoveToRetail(payload);
+        } catch (error) {
+            this.retail.error = error.message || config.labels.moveRetailError;
+        } finally {
+            this.retail.saving = false;
+        }
+    },
+});
 
 // Inventory page: product grid, the color x size stock drawer for one product, and the stock history drawer.
 Alpine.data('commerceInventory', (config) => ({
@@ -13,7 +89,8 @@ Alpine.data('commerceInventory', (config) => ({
     threshold: Number(config.threshold) || 0,
     bulkValue: '',
     history: { title: '', sku: '', loading: false, rows: [], error: '' },
-    product: { name: '', edit_url: null, remove_color_url: null, colors: [], sizes: [], cells: [], loading: false, saving: false, removingColor: null, error: '' },
+    product: { name: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: false, saving: false, removingColor: null, error: '' },
+    ...moveToRetailMethods(config),
     init() {
         'use strict';
         // Ask before the product drawer closes (close button or overlay) with unsaved edits.
@@ -39,7 +116,7 @@ Alpine.data('commerceInventory', (config) => ({
     async openProduct(url) {
         'use strict';
         this.bulkValue = '';
-        this.product = { name: '', edit_url: null, remove_color_url: null, colors: [], sizes: [], cells: [], loading: true, saving: false, removingColor: null, error: '' };
+        this.product = { name: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: true, saving: false, removingColor: null, error: '' };
         openDrawer('inventory-product-drawer');
         try {
             const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -55,7 +132,7 @@ Alpine.data('commerceInventory', (config) => ({
     },
     applyMatrix(data) {
         'use strict';
-        const { message, summary, ...matrix } = data;
+        const { message, summary, retail_edit_url: retailEditUrl, ...matrix } = data;
         const cells = matrix.cells.map((row) => row.map((cell) => (cell ? { ...cell, draft: cell.stock } : null)));
         // Colors with the most stock first.
         const stockOf = (row) => row.reduce((sum, cell) => sum + (cell ? Number(cell.stock) || 0 : 0), 0);
@@ -104,6 +181,11 @@ Alpine.data('commerceInventory', (config) => ({
         } finally {
             this.product.removingColor = null;
         }
+    },
+    afterMoveToRetail(payload) {
+        'use strict';
+        this.applyMatrix(payload);
+        this.summary = payload.summary;
     },
     cellValue(cell) {
         'use strict';
@@ -225,5 +307,117 @@ Alpine.data('commerceInventory', (config) => ({
         } finally {
             this.history.loading = false;
         }
+    },
+}));
+
+const labelKey = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// Product form, Pricing & MOQ step: the color x size stock grid, plus "Move to retail" for one color.
+Alpine.data('commerceProductStock', (config) => ({
+    ...moveToRetailMethods(config),
+    stockGrid: config.stockGrid,
+    disabledColors: { ...(config.disabledColors ?? {}) },
+    isColorDisabled(ci) {
+        'use strict';
+        return Boolean(this.disabledColors[ci]);
+    },
+    toggleColor(ci) {
+        'use strict';
+        this.disabledColors[ci] = !this.disabledColors[ci];
+    },
+    savedGrid: JSON.parse(JSON.stringify(config.stockGrid)),
+    product: { name: '', move_to_retail_url: null, colors: [], sizes: [], cells: [], ...(config.retailMove ?? {}) },
+    retailEditUrl: null,
+    rowTotal(ci) {
+        'use strict';
+        return Object.values(this.stockGrid[ci] || {}).reduce((sum, value) => sum + (Number.parseInt(value, 10) || 0), 0);
+    },
+    colTotal(si) {
+        'use strict';
+        return Object.keys(this.stockGrid).filter((ci) => !this.isColorDisabled(ci))
+            .reduce((sum, ci) => sum + (Number.parseInt(this.stockGrid[ci][si], 10) || 0), 0);
+    },
+    get grandTotal() {
+        'use strict';
+        return Object.keys(this.stockGrid).filter((ci) => !this.isColorDisabled(ci)).reduce((sum, ci) => sum + this.rowTotal(ci), 0);
+    },
+    dirtyCount() {
+        'use strict';
+        return Object.keys(this.stockGrid).reduce((count, ci) => count + Object.keys(this.stockGrid[ci] || {})
+            .filter((si) => (Number.parseInt(this.stockGrid[ci][si], 10) || 0) !== (Number.parseInt(this.savedGrid[ci]?.[si], 10) || 0)).length, 0);
+    },
+    matrixRow(ci) {
+        'use strict';
+        return this.product.colors.findIndex((color) => labelKey(color.name) === labelKey(config.colors[ci]));
+    },
+    // Lowest saved stock of a form color row, and whether any size sits above it.
+    levelInfo(ci) {
+        'use strict';
+        const values = Object.values(this.savedGrid[ci] || {}).map((value) => Number.parseInt(value, 10) || 0);
+        if (!values.length) {
+            return { min: 0, uneven: false };
+        }
+        const min = Math.min(...values);
+        return { min, uneven: values.some((value) => value > min) };
+    },
+    canLevel(ci, si) {
+        'use strict';
+        const info = this.levelInfo(ci);
+        return Boolean(this.product.move_to_retail_url) && this.matrixRow(ci) !== -1 && info.uneven
+            && (Number.parseInt(this.savedGrid[ci]?.[si], 10) || 0) === info.min;
+    },
+    // Lower every size of the color to its lowest size; the extra pieces go to retail.
+    openLevel(ci) {
+        'use strict';
+        if (this.dirtyCount()) {
+            showToast(config.labels.moveRetailDirty, '', 'warning');
+            return;
+        }
+        const row = this.matrixRow(ci);
+        const { min, uneven } = this.levelInfo(ci);
+        if (row === -1 || !uneven) {
+            return;
+        }
+        const rows = [];
+        (this.product.cells[row] ?? []).forEach((cell, msi) => {
+            const quantity = cell ? Math.min(cell.stock - min, cell.available) : 0;
+            if (quantity > 0) {
+                rows.push({
+                    variant_id: cell.id,
+                    size: this.product.sizes[msi] || '—',
+                    sku: cell.sku,
+                    available: cell.available,
+                    selected: true,
+                    quantity,
+                    price: Number(cell.retail_price || 0).toFixed(2),
+                    weight_kg: Number(cell.weight_kg || 0).toFixed(3),
+                });
+            }
+        });
+        if (!rows.length) {
+            return;
+        }
+        this.retail = { color: this.product.colors[row].name, rows, saving: false, error: '', key: newKey(), keepLevel: min };
+        openModal('move-to-retail-modal');
+    },
+    afterMoveToRetail(payload) {
+        'use strict';
+        const { message, summary, retail_edit_url: retailEditUrl, ...matrix } = payload;
+        Object.assign(this.product, matrix);
+        this.retailEditUrl = retailEditUrl ?? null;
+        matrix.colors.forEach((color, mci) => {
+            const ci = config.colors.findIndex((name) => labelKey(name) === labelKey(color.name));
+            if (ci === -1) {
+                return;
+            }
+            matrix.sizes.forEach((size, msi) => {
+                const si = config.sizes.findIndex((name) => labelKey(name) === labelKey(size));
+                const cell = matrix.cells[mci]?.[msi];
+                if (si !== -1 && cell) {
+                    this.stockGrid[ci][si] = cell.stock;
+                    this.savedGrid[ci][si] = cell.stock;
+                }
+            });
+        });
     },
 }));

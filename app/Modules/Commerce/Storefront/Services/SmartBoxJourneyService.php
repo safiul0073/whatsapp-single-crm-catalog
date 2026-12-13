@@ -1,0 +1,303 @@
+<?php
+
+namespace App\Modules\Commerce\Storefront\Services;
+
+use App\Modules\Commerce\Models\OrderReservation;
+use App\Modules\Commerce\Models\Product;
+use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\OrderMoney;
+use App\Modules\Commerce\Storefront\Models\PackTemplate;
+use App\Modules\Shipping\Models\ShippingRate;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
+use App\Modules\Workspaces\Models\Workspace;
+use Illuminate\Support\Collection;
+
+/**
+ * SmartBox Profit Journey: what one custom order box costs per item now, shipping included, and what each
+ * item would cost in a full box of every bigger size, using the store's real prices, stock and shipping rates.
+ * Savings are only reported where the projected cost per item is actually lower.
+ */
+class SmartBoxJourneyService
+{
+    public const DEFAULT_HEADLINE = 'Bigger Box. Lower Cost. More Profit Potential.';
+
+    public const DEFAULT_SUBLINE = 'Buy smart. Save on every item. Grow your business.';
+
+    private const MAX_RECOMMENDATIONS = 8;
+
+    public function __construct(private ShippingCalculatorService $shipping, private PackSelectionService $packs) {}
+
+    /**
+     * Promotional copy for the SmartBox bar; the slogan is used until the store writes its own.
+     *
+     * @return array{enabled: bool, headline: string, subline: string, messages: list<string>}
+     */
+    public static function settings(Workspace $workspace): array
+    {
+        $saved = (array) data_get($workspace->settings, 'commerce.smartbox', []);
+
+        return [
+            'enabled' => (bool) ($saved['enabled'] ?? true),
+            'headline' => trim((string) ($saved['headline'] ?? '')) ?: self::DEFAULT_HEADLINE,
+            'subline' => trim((string) ($saved['subline'] ?? '')) ?: self::DEFAULT_SUBLINE,
+            'messages' => array_values(array_filter(array_map(fn ($message): string => trim((string) $message), (array) ($saved['messages'] ?? [])))),
+        ];
+    }
+
+    /**
+     * @param  array{template_id: int, pack_count: int, items: list<array{variant_id: int, quantity: int}>}  $box
+     * @return array<string, mixed>|null
+     */
+    public function journey(Workspace $workspace, array $box, string $country): ?array
+    {
+        $templates = PackTemplate::query()->where('workspace_id', $workspace->id)->where('published', true)->whereNotNull('max_weight_kg')
+            ->orderBy('max_weight_kg')->orderBy('position')->orderBy('id')->get();
+        $current = $templates->firstWhere('id', (int) $box['template_id']);
+        if (! $current || $country === '') {
+            return null;
+        }
+        $settings = StoreOrderSetting::forWorkspace($workspace->id);
+        $precision = $settings->precision();
+        $lines = $this->lines($workspace, $box, $precision);
+        if ($lines->isEmpty()) {
+            return null;
+        }
+
+        $now = $this->scenario($workspace, $lines, $lines->mapWithKeys(fn (array $line): array => [$line['variant_id'] => $line['quantity']])->all(), $current, $country, $settings->currency, $precision);
+        $productKg = $now['product_kg'];
+        $levels = [];
+        $sample = $now['rates_are_sample'];
+        foreach ($templates as $template) {
+            $capacity = (float) $template->max_weight_kg;
+            if ($productKg <= 0 || $capacity + 0.0005 < $productKg) {
+                continue;
+            }
+            [$quantities, $limited] = $this->fill($lines, $capacity, $productKg);
+            $level = $this->scenario($workspace, $lines, $quantities, $template, $country, $settings->currency, $precision);
+            $sample = $sample || $level['rates_are_sample'];
+            $level['template_id'] = $template->id;
+            $level['name'] = $template->name;
+            $level['max_kg'] = $capacity;
+            $level['is_current'] = $template->id === $current->id;
+            $level['utilization_percent'] = round(min(100, $level['product_kg'] / $capacity * 100), 1);
+            $level['limited_by_stock'] = $limited;
+            $level['savings'] = $this->savings($now, $level, $precision);
+            $levels[] = $level;
+        }
+        $next = $templates->first(fn (PackTemplate $template): bool => (float) $template->max_weight_kg > (float) $current->max_weight_kg + 0.0005);
+        $remaining = max(0.0, round((float) $current->max_weight_kg - $productKg, 3));
+
+        return [
+            'currency' => $settings->currency,
+            'country' => $country,
+            'rates_are_sample' => $sample,
+            'template_id' => $current->id,
+            'next_level_id' => $next?->id,
+            'remaining_kg' => $remaining,
+            'current' => $now,
+            'levels' => $levels,
+            'recommendations' => $this->recommendations($workspace, $lines, $remaining, $precision),
+        ];
+    }
+
+    /**
+     * The box's sizes with their price, weight, suggested resale price and the stock one box may use when it
+     * is ordered `pack_count` times.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function lines(Workspace $workspace, array $box, int $precision): Collection
+    {
+        $quantities = collect($box['items'])->mapWithKeys(fn (array $item): array => [(int) $item['variant_id'] => (int) $item['quantity']]);
+        $variants = ProductVariant::query()->where('workspace_id', $workspace->id)->whereIn('id', $quantities->keys())->where('status', 'active')
+            ->with(['product', 'color'])->get()
+            ->filter(fn (ProductVariant $v): bool => $v->product && $v->product->status === 'active' && $v->product->visibility === 'published' && $v->product->isRetailEnabled());
+        $held = $this->held($variants->modelKeys());
+        $copies = max(1, (int) ($box['pack_count'] ?? 1));
+
+        return $variants->map(fn (ProductVariant $v): array => [
+            'variant_id' => $v->id,
+            'product_id' => $v->product_id,
+            'category_id' => $v->product->category_id,
+            'name' => $v->product->name,
+            'size' => $v->size,
+            'color' => $v->color?->name,
+            'quantity' => $quantities[$v->id],
+            'unit_kg' => $this->packs->unitWeight($v),
+            'price_minor' => OrderMoney::minor($v->product->single_piece_price ?? $v->price ?? 0, $precision),
+            'available' => intdiv(max(0, (int) $v->stock_quantity - (int) ($held[$v->id] ?? 0)), $copies),
+            'suggested_resale_price' => $v->product->suggested_resale_price !== null ? OrderMoney::decimal(OrderMoney::minor($v->product->suggested_resale_price, $precision), $precision) : null,
+        ])->sortBy('variant_id')->values();
+    }
+
+    /**
+     * Scales the current mix up to fill `capacity` kg, keeping its proportions and never passing stock.
+     *
+     * @return array{0: array<int, int>, 1: bool}
+     */
+    private function fill(Collection $lines, float $capacity, float $productKg): array
+    {
+        $factor = $capacity / $productKg;
+        $limited = false;
+        $quantities = [];
+        foreach ($lines as $line) {
+            $wanted = max($line['quantity'], (int) floor($line['quantity'] * $factor + 1e-9));
+            $quantities[$line['variant_id']] = min($wanted, max($line['quantity'], $line['available']));
+            $limited = $limited || $wanted > $quantities[$line['variant_id']];
+        }
+
+        return [$quantities, $limited];
+    }
+
+    /**
+     * Cost of one box holding `quantities`: weight, the cheapest shipping rate in the store currency, and each
+     * size's cost per item with shipping split by product weight.
+     *
+     * @param  array<int, int>  $quantities
+     * @return array<string, mixed>
+     */
+    private function scenario(Workspace $workspace, Collection $lines, array $quantities, PackTemplate $template, string $country, string $currency, int $precision): array
+    {
+        $rows = $lines->map(fn (array $line): array => ['product_id' => $line['product_id'], 'variant_id' => $line['variant_id'], 'quantity' => $quantities[$line['variant_id']]])->all();
+        $weight = $this->shipping->calculateCartWeight($workspace, $rows, $template->packaging_weight_kg !== null ? (float) $template->packaging_weight_kg : null);
+        $rate = $this->shipping->getAvailableRates($workspace, $country, $weight, true)
+            ->filter(fn (ShippingRate $rate): bool => strtoupper((string) $rate->currency) === strtoupper($currency))
+            ->sortBy(fn (ShippingRate $rate): int => $this->shipping->rateMinor($rate, $precision))->first();
+        $shipping = $rate ? $this->shipping->rateMinor($rate, $precision) : null;
+
+        $grams = $lines->mapWithKeys(fn (array $line): array => [$line['variant_id'] => (int) round($line['unit_kg'] * 1000 * $quantities[$line['variant_id']])])->all();
+        if (array_sum($grams) <= 0) {
+            $grams = $quantities;
+        }
+        $shares = $shipping !== null ? OrderMoney::allocate($shipping, $grams) : [];
+        $pieces = array_sum($quantities);
+        $merchandise = 0;
+        $skus = [];
+        foreach ($lines as $line) {
+            $quantity = $quantities[$line['variant_id']];
+            $merchandise += $line['price_minor'] * $quantity;
+            $share = $shares[$line['variant_id']] ?? null;
+            $skus[] = [
+                'variant_id' => $line['variant_id'],
+                'product_id' => $line['product_id'],
+                'name' => $line['name'],
+                'color' => $line['color'],
+                'size' => $line['size'],
+                'quantity' => $quantity,
+                'unit_price' => OrderMoney::decimal($line['price_minor'], $precision),
+                'shipping_share' => $share !== null ? OrderMoney::decimal($share, $precision) : null,
+                'unit_cost' => $share !== null ? OrderMoney::decimal($line['price_minor'] + intdiv($share + intdiv($quantity, 2), $quantity), $precision) : null,
+                'suggested_resale_price' => $line['suggested_resale_price'],
+            ];
+        }
+
+        return [
+            'pieces' => $pieces,
+            'product_kg' => round((float) $weight['product_weight_kg'], 3),
+            'packaging_kg' => round((float) $weight['packaging_weight_kg'], 3),
+            'chargeable_kg' => $rate ? round((float) $rate->chargeable_weight_kg, 3) : null,
+            'method' => $rate?->method?->name,
+            'rates_are_sample' => (bool) $rate?->is_sample,
+            'merchandise' => OrderMoney::decimal($merchandise, $precision),
+            'shipping' => $shipping !== null ? OrderMoney::decimal($shipping, $precision) : null,
+            'order_cost' => $shipping !== null ? OrderMoney::decimal($merchandise + $shipping, $precision) : null,
+            'unit_cost' => $shipping !== null && $pieces > 0 ? OrderMoney::decimal(intdiv($merchandise + $shipping + intdiv($pieces, 2), $pieces), $precision) : null,
+            'skus' => $skus,
+        ];
+    }
+
+    /**
+     * Savings per item against the box as it is now; null unless the projected cost per item is lower.
+     *
+     * @return array{per_item: string, percent: float, total: string}|null
+     */
+    private function savings(array $now, array $level, int $precision): ?array
+    {
+        if ($now['unit_cost'] === null || $level['unit_cost'] === null) {
+            return null;
+        }
+        $before = OrderMoney::minor($now['unit_cost'], $precision);
+        $saved = $before - OrderMoney::minor($level['unit_cost'], $precision);
+        if ($saved <= 0 || $before <= 0) {
+            return null;
+        }
+
+        return [
+            'per_item' => OrderMoney::decimal($saved, $precision),
+            'percent' => round($saved / $before * 100, 1),
+            'total' => OrderMoney::decimal($saved * $level['pieces'], $precision),
+        ];
+    }
+
+    /**
+     * In-stock retail products with a size that still fits the box, closest fill first; products already in the
+     * box come first, then products from the same categories.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function recommendations(Workspace $workspace, Collection $lines, float $remainingKg, int $precision): array
+    {
+        if ($remainingKg <= 0) {
+            return [];
+        }
+        $inBox = $lines->pluck('variant_id')->all();
+        $productIds = $lines->pluck('product_id')->unique()->all();
+        $categoryIds = $lines->pluck('category_id')->filter()->unique()->all();
+        $products = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')
+            ->with(['primaryMedia', 'variants' => fn ($query) => $query->where('status', 'active')->where('stock_quantity', '>', 0)])
+            ->orderByRaw($productIds !== [] ? 'CASE WHEN id IN ('.implode(',', array_map('intval', $productIds)).') THEN 0 ELSE 1 END' : '1')
+            ->orderByRaw($categoryIds !== [] ? 'CASE WHEN category_id IN ('.implode(',', array_map('intval', $categoryIds)).') THEN 0 ELSE 1 END' : '1')
+            ->orderByDesc('id')->limit(120)->get()
+            ->filter(fn (Product $product): bool => $product->isRetailEnabled());
+        $held = $this->held($products->flatMap(fn (Product $product) => $product->variants->modelKeys())->all());
+
+        $picks = [];
+        foreach ($products as $rank => $product) {
+            $best = null;
+            foreach ($product->variants as $variant) {
+                $unit = $this->packs->unitWeight($variant);
+                $available = (int) $variant->stock_quantity - (int) ($held[$variant->id] ?? 0);
+                if (in_array($variant->id, $inBox, true) || $unit <= 0 || $unit > $remainingKg + 0.0005 || $available < 1) {
+                    continue;
+                }
+                $pieces = min($available, (int) floor(($remainingKg + 0.0005) / $unit));
+                $fill = $pieces * $unit / $remainingKg;
+                if (! $best || $fill > $best['fill']) {
+                    $best = ['fill' => $fill, 'pieces' => $pieces, 'unit' => $unit, 'variant' => $variant];
+                }
+            }
+            if ($best) {
+                $picks[] = [
+                    'product_id' => $product->id,
+                    'slug' => $product->slug,
+                    'name' => $product->name,
+                    'image' => $best['variant']->image ?: $product->primaryMedia?->url,
+                    'price' => OrderMoney::decimal(OrderMoney::minor($product->single_piece_price ?? $best['variant']->price ?? 0, $precision), $precision),
+                    'unit_kg' => round($best['unit'], 3),
+                    'fits_pieces' => $best['pieces'],
+                    'fill_percent' => round(min(100, $best['fill'] * 100), 1),
+                    'in_box' => in_array($product->id, $productIds, true),
+                    'rank' => $rank,
+                ];
+            }
+        }
+        usort($picks, fn (array $a, array $b): int => [$b['in_box'], $b['fill_percent'], $a['rank']] <=> [$a['in_box'], $a['fill_percent'], $b['rank']]);
+
+        return array_map(fn (array $pick): array => collect($pick)->except('rank')->all(), array_slice($picks, 0, self::MAX_RECOMMENDATIONS));
+    }
+
+    /**
+     * @param  list<int>  $variantIds
+     * @return Collection<int, int>
+     */
+    private function held(array $variantIds): Collection
+    {
+        if ($variantIds === []) {
+            return collect();
+        }
+
+        return OrderReservation::query()->whereIn('variant_id', $variantIds)->where('state', 'reserved')->where('expires_at', '>', now())
+            ->selectRaw('variant_id, SUM(quantity) AS quantity')->groupBy('variant_id')->pluck('quantity', 'variant_id');
+    }
+}

@@ -165,6 +165,40 @@ it('deducts once after payment, packs every box and creates one shipment', funct
     expect($order->shipment()->count())->toBe(1)->and($order->fresh()->delivered_at)->not->toBeNull();
 });
 
+it('lets the owner mark a bank-declined payment and recover or cancel the order', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $workflow = app(OrderWorkflowService::class);
+    $workflow->quote($order, ['shipping_address' => $c['data']['shipping_address'], 'shipping_amount' => 5, 'payment_url' => 'https://payment.example.test']);
+    $paid = $workflow->transition($order->fresh(), 'paid');
+    expect($c['variants'][0]->fresh()->stock_quantity)->toBe(94);
+
+    $declined = $workflow->transition($paid, 'payment_declined');
+    expect($declined->status)->toBe('payment_declined')
+        ->and($declined->payment_state)->toBe('declined')
+        ->and($declined->paid_at)->toBeNull()
+        ->and($order->events()->where('key', 'payment_declined')->exists())->toBeTrue()
+        ->and(fn () => $workflow->transition($declined, 'shipped', ['tracking_number' => 'X']))->toThrow(ValidationException::class);
+
+    $reopened = $workflow->transition($declined, 'awaiting_payment');
+    expect($reopened->payment_state)->toBe('unpaid');
+    $repaid = $workflow->transition($reopened, 'paid');
+    expect($repaid->payment_state)->toBe('paid')->and($c['variants'][0]->fresh()->stock_quantity)->toBe(94);
+
+    $workflow->transition($workflow->transition($repaid, 'payment_declined'), 'cancelled');
+    expect($order->fresh()->status)->toBe('cancelled')->and($c['variants'][0]->fresh()->stock_quantity)->toBe(100);
+});
+
+it('marks a declined payment from the owner order page', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    app(OrderWorkflowService::class)->quote($order, ['shipping_address' => $c['data']['shipping_address'], 'shipping_amount' => 5, 'payment_url' => 'https://payment.example.test']);
+
+    $this->actingAs($c['user'])->put(route('user.commerce.orders.transition', $order), ['status' => 'payment_declined'])->assertRedirect();
+    expect($order->fresh()->status)->toBe('payment_declined');
+    $this->actingAs($c['user'])->get(route('user.commerce.orders.show', $order))->assertOk()->assertSee('The bank declined this payment.');
+});
+
 it('releases cancellation and expiry reservations safely', function () {
     $c = unifiedContext();
     $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
@@ -331,6 +365,7 @@ it('blocks over-allocation and dispatch until every retail piece is packed', fun
     $box = $packing->addRetailBox($order, [$item->id => 1]);
     $packing->markPacked($order, $box->id);
     expect($packing->complete($order->fresh()))->toBeTrue()->and($order->fresh()->status)->toBe('packed');
+    expect($order->events()->where('key', 'packed')->value('label'))->toBe('Great news! Your order is packed and leaving our warehouse 📦');
 });
 
 it('keeps historical currency precision when store currency changes', function () {

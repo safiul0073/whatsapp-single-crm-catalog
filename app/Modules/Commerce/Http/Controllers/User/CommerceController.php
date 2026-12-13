@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Http\Requests\AudienceRequest;
 use App\Modules\Commerce\Http\Requests\BrandRequest;
 use App\Modules\Commerce\Http\Requests\BulkDeleteCommerceRequest;
+use App\Modules\Commerce\Http\Requests\BulkProductKindRequest;
 use App\Modules\Commerce\Http\Requests\CatalogRequest;
 use App\Modules\Commerce\Http\Requests\CategoryHierarchyRequest;
 use App\Modules\Commerce\Http\Requests\CategoryRequest;
@@ -47,6 +48,7 @@ use App\Modules\Commerce\Models\VariantPreset;
 use App\Modules\Commerce\Services\CatalogDiagnosticsService;
 use App\Modules\Commerce\Services\CatalogMessageService;
 use App\Modules\Commerce\Services\CatalogSyncService;
+use App\Modules\Commerce\Services\InventoryService;
 use App\Modules\Commerce\Services\MetaCatalogClient;
 use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderMessageService;
@@ -87,11 +89,21 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
         $threshold = max(0, (int) StoreOrderSetting::forWorkspace($workspace->id)->low_stock_threshold);
+        $kinds = $this->productKinds($workspace->id);
+        $kindCounts = Product::query()->where('workspace_id', $workspace->id)->toBase()->selectRaw('selling_mode, COUNT(*) as aggregate')->groupBy('selling_mode')->pluck('aggregate', 'selling_mode')->map(fn ($count): int => (int) $count)->all();
+        $tabs = array_merge($kinds, ($kindCounts['both'] ?? 0) > 0 ? ['both'] : []);
+        $mode = in_array($request->query('mode'), $tabs, true)
+            ? $request->query('mode')
+            : (collect($tabs)->first(fn (string $tab): bool => ($kindCounts[$tab] ?? 0) > 0) ?? $tabs[0]);
 
         return view('commerce::user.index', [
+            'mode' => $mode,
+            'kinds' => $kinds,
+            'kindTabs' => $tabs,
+            'kindCounts' => $kindCounts,
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'products' => Product::query()
-                ->with(['category', 'primaryMedia', 'workspace', 'brandRecord', 'audienceRecord'])
+                ->with(['category', 'primaryMedia', 'workspace', 'brandRecord', 'audienceRecord', 'retailSource:id,name'])
                 ->withCount('variants')
                 ->withMin('variants as starting_price', 'price')
                 ->withSum('variants as stock_total', 'stock_quantity')
@@ -100,9 +112,41 @@ class CommerceController extends Controller
                     'variants as low_stock_count' => fn ($query) => $query->where('status', '!=', 'archived')->where('stock_quantity', '>', 0)->where('stock_quantity', '<=', $threshold),
                 ])
                 ->where('workspace_id', $workspace->id)
+                ->where('selling_mode', $mode)
                 ->latest()
-                ->paginate(20),
+                ->paginate(20)
+                ->withQueryString(),
         ]);
+    }
+
+    public function bulkKindProducts(BulkProductKindRequest $request): RedirectResponse
+    {
+        $workspace = $this->workspaces->current($request->user());
+        $kind = $request->validated('selling_mode');
+        if (! in_array($kind, $this->productKinds($workspace->id), true)) {
+            throw ValidationException::withMessages(['selling_mode' => __('This product kind is turned off for your store.')]);
+        }
+        $products = $this->bulkRecords(Product::class, $workspace->id, $request->validated('ids'));
+
+        foreach ($products as $product) {
+            $product->update(['selling_mode' => $kind]);
+        }
+        RevalidateStorefront::dispatch($workspace->id, ['all']);
+
+        return redirect()->route('user.commerce.products.index', ['mode' => $kind])->with('success', trans_choice(':count product moved to :kind.|:count products moved to :kind.', $products->count(), ['count' => $products->count(), 'kind' => $kind === 'retail' ? __('Retail') : __('Wholesale')]));
+    }
+
+    /**
+     * Product kinds this store sells. Each product is exactly one of them.
+     *
+     * @return list<string>
+     */
+    protected function productKinds(int $workspaceId): array
+    {
+        return array_values(array_filter([
+            StoreFeatures::wholesaleEnabled($workspaceId) ? 'wholesale' : null,
+            StoreFeatures::retailEnabled($workspaceId) ? 'retail' : null,
+        ])) ?: ['retail'];
     }
 
     public function create(Request $request): View
@@ -882,13 +926,22 @@ class CommerceController extends Controller
             $query->whereDate('registered_at', '<=', $request->date('to'));
         }
 
+        $soldStatuses = ['paid', 'processing', 'packed', 'shipped', 'completed'];
+        $soldOrders = fn ($q) => $q->whereIn('status', $soldStatuses);
+
+        match ($request->string('sales')->toString()) {
+            'sold' => $query->whereHas('orders', $soldOrders),
+            'unsold' => $query->whereDoesntHave('orders', $soldOrders),
+            default => null,
+        };
+
         $customers = $query->latest('registered_at')->latest('id')->paginate(25)->withQueryString();
 
         $contactIds = $customers->pluck('contact_id')->filter()->unique()->values();
         $spending = Order::query()
             ->where('workspace_id', $workspace->id)
             ->whereIn('contact_id', $contactIds)
-            ->whereIn('status', ['paid', 'processing', 'packed', 'shipped', 'completed'])
+            ->whereIn('status', $soldStatuses)
             ->selectRaw('contact_id, currency, sum(total) as total_spent')
             ->groupBy('contact_id', 'currency')
             ->get()
@@ -1257,7 +1310,7 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
 
-        $product?->load(['gallery.media', 'options.values', 'variants.media']);
+        $product?->load(['gallery.media', 'options.values', 'variants.media', 'retailSource:id,name']);
 
         $categories = Category::query()->where('workspace_id', $workspace->id)->get();
         foreach ($categories as $category) {
@@ -1276,7 +1329,8 @@ class CommerceController extends Controller
             $typeMap[$category->id] = ['name' => $type->name, 'layout' => $type->layout, 'attributes' => $type->attributes ?? []];
         }
 
-        $wholesaleEnabled = StoreFeatures::wholesaleEnabled($workspace->id);
+        $kinds = $this->productKinds($workspace->id);
+        $wholesaleEnabled = StoreFeatures::wholesaleEnabled($workspace->id) && $product?->selling_mode !== 'retail';
         $step = $product ? max(1, min(9, $request->integer('step', $product->wizard_step))) : 1;
         if ($step === 6 && ! $wholesaleEnabled) {
             $step = 7;
@@ -1288,6 +1342,11 @@ class CommerceController extends Controller
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'step' => $step,
             'wholesaleEnabled' => $wholesaleEnabled,
+            'kinds' => $kinds,
+            'productKind' => $product ? $product->selling_mode : (in_array($request->query('mode'), $kinds, true) ? $request->query('mode') : $kinds[0]),
+            'retailMove' => $product && $step === 5 && $product->retail_source_product_id === null && $product->isWholesaleEnabled() && $request->user()->can('commerce.products.manage')
+                ? ['name' => $product->name, 'move_to_retail_url' => route('user.commerce.inventory.colors.retail', $product)] + app(InventoryService::class)->matrix($product)
+                : null,
             'referralCommissionEnabled' => StoreFeatures::typeHas($workspace->id, 'referral'),
             'categories' => $categories->sortBy('path'),
             'brands' => Brand::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),

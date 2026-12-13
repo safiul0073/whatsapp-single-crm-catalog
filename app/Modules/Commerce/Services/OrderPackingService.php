@@ -91,7 +91,7 @@ class OrderPackingService
             }
             if ($this->complete($locked)) {
                 $locked->update(['status' => 'packed', 'packed_at' => $locked->packed_at ?? now()]);
-                app(UnifiedOrderService::class)->event($locked, 'packed', 'All boxes packed');
+                app(UnifiedOrderService::class)->event($locked, 'packed', 'Great news! Your order is packed and leaving our warehouse 📦');
             }
         });
     }

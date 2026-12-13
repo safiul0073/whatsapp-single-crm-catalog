@@ -10,11 +10,12 @@
         'pending' => 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
         default => 'bg-rose-500/10 text-rose-700 dark:text-rose-300',
     };
-    $tabs = ['settings' => __('Settings'), 'tracking' => __('Tracking'), 'slabs' => __('Target Slabs'), 'rules' => __('Customer Rules'), 'wallets' => __('Reward Wallets')];
+    $tabs = ['settings' => __('Settings'), 'tracking' => __('Tracking'), 'slabs' => __('Extra: Top Referrer Bonus'), 'rules' => __('Customer Rules'), 'wallets' => __('Reward Wallets')];
     // Withdrawals are no longer offered; the tab only stays so requests made earlier can still be settled.
     if ($cashins->total() > 0 || request()->filled('cashin_status')) {
         $tabs['cashins'] = __('Cash-in Requests');
     }
+    $ledgerLabels = ['referral_reward' => __('Bonus 2: friend order reward'), 'signup_milestone' => __('Bonus 1: friends logged in'), 'target_bonus' => __('Top referrer bonus'), 'referral_reversal' => __('Order reward taken back (refund)'), 'redeem' => __('Spent on an order'), 'redeem_refund' => __('Returned (order cancelled)'), 'adjustment' => __('Changed by you'), 'order_refund' => __('Order refund'), 'cashin_hold' => __('Cash-in requested'), 'cashin_refund' => __('Cash-in returned')];
     $activeTab = array_key_exists((string) request('tab'), $tabs) ? request('tab') : 'settings';
 @endphp
 <x-layouts.user :title="__('Referral Program')">
@@ -61,119 +62,175 @@
         </nav>
 
         {{-- Settings --}}
-        <form x-show="tab === 'settings'" method="POST" action="{{ route('user.commerce.referrals.settings') }}" class="space-y-5">
+        @php($step = 'grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-sm font-bold text-white')
+        @php($hint = 'mt-1 text-xs text-slate-500 dark:text-slate-400')
+        @php($example = 'rounded-xl bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300')
+        <form x-show="tab === 'settings'" method="POST" action="{{ route('user.commerce.referrals.settings') }}" class="space-y-5"
+              data-tiers="{{ json_encode(old('signup_milestone_tiers', array_map(fn (array $t): array => ['count' => $t['count'], 'reward' => (float) $t['reward']], $settings->milestoneTiers()))) }}"
+              x-data="{ tiers: JSON.parse($el.dataset.tiers || '[]').map((t) => ({ count: t.count ?? '', reward: t.reward ?? '' })), addTier() { const last = this.tiers[this.tiers.length - 1]; this.tiers.push({ count: last ? Number(last.count || 0) + 5 : 10, reward: '' }); }, validTiers() { return this.tiers.filter((t) => Number(t.count) > 0 && Number(t.reward) > 0).map((t) => ({ count: Number(t.count), reward: Number(t.reward) })).sort((a, b) => a.count - b.count); }, rewardValue: '{{ old('reward_value', (float) $settings->reward_value) }}' }">
             @csrf @method('PUT')
-            <section class="{{ $card }} space-y-4">
-                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('General') }}</h2>
+
+            <section class="{{ $card }} flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Referral program') }}</h2>
+                    <p class="{{ $hint }}">{{ __('Customers share their link. You reward them with balance they can spend on their next orders.') }}</p>
+                </div>
                 <label class="flex items-center gap-3">
                     <input type="checkbox" name="enabled" value="1" @checked(old('enabled', $settings->enabled)) class="rounded border-slate-300 text-emerald-600">
-                    <span class="text-sm text-slate-700 dark:text-slate-200">{{ __('Enable referral program') }}</span>
+                    <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">{{ __('Program is on') }}</span>
                 </label>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label class="{{ $label }}">{{ __('When does the referrer earn?') }}</label>
-                        <select name="reward_trigger" class="{{ $input }}">
-                            <option value="delivered_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'delivered_order')>{{ __('When the referred friend\'s order is delivered (recommended)') }}</option>
-                            <option value="shipped_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'shipped_order')>{{ __('When the referred friend\'s paid order is shipped') }}</option>
-                            <option value="signup" @selected(old('reward_trigger', $settings->reward_trigger) === 'signup')>{{ __('Immediately when the friend registers') }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="{{ $label }}">{{ __('Reward which orders?') }}</label>
-                        <select name="reward_scope" class="{{ $input }}">
-                            <option value="first_order" @selected(old('reward_scope', $settings->reward_scope) === 'first_order')>{{ __('First order only') }}</option>
-                            <option value="every_order" @selected(old('reward_scope', $settings->reward_scope) === 'every_order')>{{ __('Every order of the referred friend') }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="{{ $label }}">{{ __('Max referrals per customer') }}</label>
-                        <input type="number" min="1" name="max_referrals_per_customer" value="{{ old('max_referrals_per_customer', $settings->max_referrals_per_customer) }}" placeholder="{{ __('Unlimited') }}" class="{{ $input }}">
-                    </div>
-                </div>
             </section>
 
+            {{-- Bonus 1 --}}
             <section class="{{ $card }} space-y-4">
-                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Referrer reward') }}</h2>
-                <div class="grid gap-4 sm:grid-cols-4">
+                <div class="flex items-start gap-3">
+                    <span class="{{ $step }}">1</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Bonus 1: Friends who log in') }}</h2>
+                        <p class="{{ $hint }}">{{ __('The customer gets this bonus when the friends they invited have logged in to your store. A friend counts only after they finish logging in (WhatsApp code or Facebook), not just by opening the link. Add levels, e.g. 10 friends → 5, 15 friends → 10. Each level pays once; the last level repeats. Remove all levels to turn this bonus off.') }}</p>
+                    </div>
+                </div>
+                <div class="space-y-3">
+                    <template x-for="(tier, index) in tiers" :key="index">
+                        <div class="flex items-end gap-3">
+                            <div class="flex-1">
+                                <label class="{{ $label }}" x-text="'{{ __('Level') }} ' + (index + 1) + ': {{ __('invited friends who log in') }}'"></label>
+                                <input type="number" min="1" :name="'signup_milestone_tiers[' + index + '][count]'" x-model="tier.count" placeholder="{{ __('e.g. 10') }}" class="{{ $input }}">
+                            </div>
+                            <div class="flex-1">
+                                <label class="{{ $label }}">{{ __('Bonus the customer gets') }} ({{ $currency }})</label>
+                                <input type="number" step="0.01" min="0" :name="'signup_milestone_tiers[' + index + '][reward]'" x-model="tier.reward" placeholder="{{ __('e.g. 5') }}" class="{{ $input }}">
+                            </div>
+                            <button type="button" x-on:click="tiers.splice(index, 1)" class="{{ $ghost }} shrink-0 py-2.5" aria-label="{{ __('Remove level') }}"><i class="ph ph-trash"></i></button>
+                        </div>
+                    </template>
+                    <button type="button" x-on:click="addTier()" class="{{ $ghost }}"><i class="ph ph-plus"></i> {{ __('Add level') }}</button>
+                    @error('signup_milestone_tiers')<p class="text-xs text-rose-600">{{ $message }}</p>@enderror
+                    @error('signup_milestone_tiers.*')<p class="text-xs text-rose-600">{{ $message }}</p>@enderror
+                </div>
+                <div class="{{ $example }} space-y-1" x-show="validTiers().length > 0">
+                    <p class="font-semibold"><i class="ph ph-lightbulb"></i> {{ __('What the customer earns:') }}</p>
+                    <template x-for="tier in validTiers()" :key="tier.count">
+                        <p x-text="'{{ __('When') }} ' + tier.count + ' {{ __('invited friends have logged in') }} → {{ $currency }} ' + tier.reward"></p>
+                    </template>
+                    <p x-text="(() => { const last = validTiers()[validTiers().length - 1]; return '{{ __('After that, every') }} ' + last.count + ' {{ __('more friends') }} (' + (last.count * 2) + ', ' + (last.count * 3) + '…) → {{ $currency }} ' + last.reward + ' {{ __('again.') }}'; })()"></p>
+                </div>
+                <p class="{{ $hint }}" x-show="validTiers().length === 0">{{ __('This bonus is off. Add a level to turn it on.') }}</p>
+            </section>
+
+            {{-- Bonus 2 --}}
+            <section class="{{ $card }} space-y-4">
+                <div class="flex items-start gap-3">
+                    <span class="{{ $step }}">2</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Bonus 2: Friend places an order') }}</h2>
+                        <p class="{{ $hint }}">{{ __('Reward the customer when an invited friend buys. The reward is taken back if that order is refunded.') }}</p>
+                    </div>
+                </div>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label class="{{ $label }}">{{ __('Give the reward when') }}</label>
+                        <select name="reward_trigger" class="{{ $input }}">
+                            <option value="shipped_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'shipped_order')>{{ __('The order is paid and shipped') }}</option>
+                            <option value="delivered_order" @selected(old('reward_trigger', $settings->reward_trigger) === 'delivered_order')>{{ __('The order is delivered') }}</option>
+                        </select>
+                        @if($settings->reward_trigger === 'signup')
+                            <p class="mt-1 text-xs font-semibold text-amber-700">{{ __('Your store still pays when a friend registers. Choose an order option above and save to switch.') }}</p>
+                        @endif
+                    </div>
+                    <div>
+                        <label class="{{ $label }}">{{ __('For which orders') }}</label>
+                        <select name="reward_scope" class="{{ $input }}">
+                            <option value="first_order" @selected(old('reward_scope', $settings->reward_scope) === 'first_order')>{{ __('Only the friend\'s first order') }}</option>
+                            <option value="every_order" @selected(old('reward_scope', $settings->reward_scope) === 'every_order')>{{ __('Every order of the friend') }}</option>
+                        </select>
+                    </div>
                     <div>
                         <label class="{{ $label }}">{{ __('Reward type') }}</label>
                         <select name="reward_type" x-model="rewardType" class="{{ $input }}">
                             <option value="fixed">{{ __('Fixed amount') }}</option>
-                            <option value="percent">{{ __('Percentage of order') }}</option>
-                            <option value="percent_capped">{{ __('Percentage (capped)') }}</option>
+                            <option value="percent">{{ __('Percentage of the order') }}</option>
+                            <option value="percent_capped">{{ __('Percentage of the order, with a maximum') }}</option>
                         </select>
                     </div>
                     <div>
-                        <label class="{{ $label }}"><span x-text="rewardType === 'fixed' ? '{{ __('Amount') }} ({{ $currency }})' : '{{ __('Percent') }} (%)'"></span></label>
-                        <input type="number" step="0.01" min="0" name="reward_value" value="{{ old('reward_value', (float) $settings->reward_value) }}" class="{{ $input }}">
+                        <label class="{{ $label }}"><span x-text="rewardType === 'fixed' ? '{{ __('Customer gets') }} ({{ $currency }})' : '{{ __('Customer gets') }} (%)'"></span></label>
+                        <input type="number" step="0.01" min="0" name="reward_value" x-model="rewardValue" class="{{ $input }}">
+                        <p class="{{ $hint }}" x-show="rewardType !== 'fixed'">{{ __('Of the item total after discounts, without shipping.') }}</p>
                     </div>
                     <div x-show="rewardType === 'percent_capped'">
-                        <label class="{{ $label }}">{{ __('Cap') }} ({{ $currency }})</label>
+                        <label class="{{ $label }}">{{ __('Maximum reward') }} ({{ $currency }})</label>
                         <input type="number" step="0.01" min="0" name="reward_cap" value="{{ old('reward_cap', $settings->reward_cap !== null ? (float) $settings->reward_cap : '') }}" class="{{ $input }}">
                     </div>
                     <div>
-                        <label class="{{ $label }}">{{ __('Minimum order amount') }} ({{ $currency }})</label>
-                        <input type="number" step="0.01" min="0" name="min_order_amount" value="{{ old('min_order_amount', (float) $settings->min_order_amount) }}" class="{{ $input }}">
+                        <label class="{{ $label }}">{{ __('Only if the order is at least') }} ({{ $currency }})</label>
+                        <input type="number" step="0.01" min="0" name="min_order_amount" value="{{ old('min_order_amount', (float) $settings->min_order_amount) }}" placeholder="0" class="{{ $input }}">
                     </div>
                 </div>
+                <p class="{{ $example }}" x-show="rewardValue > 0">
+                    <i class="ph ph-lightbulb"></i>
+                    {{ __('Example:') }} <span x-text="rewardType === 'fixed' ? '{{ __('the customer gets') }} {{ $currency }} ' + rewardValue + ' {{ __('per rewarded order.') }}' : '{{ __('on a 1,000 order the customer gets') }} ' + (1000 * rewardValue / 100) + '.'"></span>
+                </p>
             </section>
 
+            {{-- Spending --}}
             <section class="{{ $card }} space-y-4">
-                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Sign-up milestone bonus') }}</h2>
-                <p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Each time a customer\'s referred friends who have logged in reach this number, the customer earns the bonus. It repeats: at 50, 100, 150 and so on. Leave the number empty to turn it off.') }}</p>
+                <div class="flex items-start gap-3">
+                    <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><i class="ph ph-wallet text-lg"></i></span>
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('How customers use their reward balance') }}</h2>
+                        <p class="{{ $hint }}">{{ __('At checkout the balance is taken off the price. Example: order 1,000, balance 200, customer pays 800. It cannot be withdrawn as cash.') }}</p>
+                    </div>
+                </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
-                        <label class="{{ $label }}">{{ __('Every N referred sign-ups') }}</label>
-                        <input type="number" min="1" name="signup_milestone_count" value="{{ old('signup_milestone_count', $settings->signup_milestone_count) }}" placeholder="{{ __('Off') }}" class="{{ $input }}">
-                    </div>
-                    <div>
-                        <label class="{{ $label }}">{{ __('Bonus amount') }} ({{ $currency }})</label>
-                        <input type="number" step="0.01" min="0" name="signup_milestone_reward" value="{{ old('signup_milestone_reward', (float) $settings->signup_milestone_reward) }}" class="{{ $input }}">
-                    </div>
-                </div>
-            </section>
-
-            <section class="{{ $card }} space-y-4">
-                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Friend\'s welcome discount (first order)') }}</h2>
-                <div class="grid gap-4 sm:grid-cols-3">
-                    <div>
-                        <label class="{{ $label }}">{{ __('Discount type') }}</label>
-                        <select name="referee_discount_type" x-model="refereeType" class="{{ $input }}">
-                            <option value="none">{{ __('No discount') }}</option>
-                            <option value="fixed">{{ __('Fixed amount') }}</option>
-                            <option value="percent">{{ __('Percentage') }}</option>
-                        </select>
-                    </div>
-                    <div x-show="refereeType !== 'none'">
-                        <label class="{{ $label }}"><span x-text="refereeType === 'percent' ? '{{ __('Percent') }} (%)' : '{{ __('Amount') }} ({{ $currency }})'"></span></label>
-                        <input type="number" step="0.01" min="0" name="referee_discount_value" value="{{ old('referee_discount_value', (float) $settings->referee_discount_value) }}" class="{{ $input }}">
-                    </div>
-                    <div x-show="refereeType !== 'none'">
-                        <label class="{{ $label }}">{{ __('Minimum order') }} ({{ $currency }})</label>
-                        <input type="number" step="0.01" min="0" name="referee_min_order" value="{{ old('referee_min_order', (float) $settings->referee_min_order) }}" class="{{ $input }}">
-                    </div>
-                </div>
-            </section>
-
-            <section class="{{ $card }} space-y-4">
-                <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Spending rewards') }}</h2>
-                <p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Customers can only spend their reward balance on orders; it cannot be withdrawn as cash.') }}</p>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label class="{{ $label }}">{{ __('Minimum balance to spend') }} ({{ $currency }})</label>
+                        <label class="{{ $label }}">{{ __('Balance needed before it can be used') }} ({{ $currency }})</label>
                         <input type="number" step="0.01" min="0" name="min_spend_balance" value="{{ old('min_spend_balance', (float) $settings->min_spend_balance) }}" class="{{ $input }}">
+                        <p class="{{ $hint }}">{{ __('0 = any balance can be used.') }}</p>
                     </div>
                     <div>
-                        <label class="{{ $label }}">{{ __('Max share of order payable by rewards') }} (%)</label>
+                        <label class="{{ $label }}">{{ __('Most of an order that can be paid with balance') }} (%)</label>
                         <input type="number" min="0" max="100" name="max_redeem_percent" value="{{ old('max_redeem_percent', $settings->max_redeem_percent) }}" class="{{ $input }}">
-                        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ __('Example: 50 means on a 2,000 order the customer can pay at most 1,000 from their reward balance; the rest is paid normally.') }}</p>
+                        <p class="{{ $hint }}">{{ __('100 = the whole order. 50 = at most half of the order.') }}</p>
                     </div>
                 </div>
-                <div>
-                    <label class="{{ $label }}">{{ __('Program terms shown to customers') }}</label>
-                    <textarea name="terms" rows="4" class="{{ $input }}">{{ old('terms', $settings->terms) }}</textarea>
-                </div>
             </section>
+
+            {{-- Optional --}}
+            <details class="{{ $card }} group">
+                <summary class="flex cursor-pointer items-center justify-between text-sm font-bold text-slate-900 dark:text-white">
+                    {{ __('More options (optional)') }}
+                    <i class="ph ph-caret-down transition group-open:rotate-180"></i>
+                </summary>
+                <div class="mt-4 space-y-4">
+                    <div class="grid gap-4 sm:grid-cols-3">
+                        <div>
+                            <label class="{{ $label }}">{{ __('Discount for the invited friend') }}</label>
+                            <select name="referee_discount_type" x-model="refereeType" class="{{ $input }}">
+                                <option value="none">{{ __('No discount') }}</option>
+                                <option value="fixed">{{ __('Fixed amount off first order') }}</option>
+                                <option value="percent">{{ __('Percentage off first order') }}</option>
+                            </select>
+                        </div>
+                        <div x-show="refereeType !== 'none'">
+                            <label class="{{ $label }}"><span x-text="refereeType === 'percent' ? '{{ __('Discount') }} (%)' : '{{ __('Discount') }} ({{ $currency }})'"></span></label>
+                            <input type="number" step="0.01" min="0" name="referee_discount_value" value="{{ old('referee_discount_value', (float) $settings->referee_discount_value) }}" class="{{ $input }}">
+                        </div>
+                        <div x-show="refereeType !== 'none'">
+                            <label class="{{ $label }}">{{ __('Only if the order is at least') }} ({{ $currency }})</label>
+                            <input type="number" step="0.01" min="0" name="referee_min_order" value="{{ old('referee_min_order', (float) $settings->referee_min_order) }}" class="{{ $input }}">
+                        </div>
+                    </div>
+                    <div class="sm:w-1/3">
+                        <label class="{{ $label }}">{{ __('Max friends one customer can invite') }}</label>
+                        <input type="number" min="1" name="max_referrals_per_customer" value="{{ old('max_referrals_per_customer', $settings->max_referrals_per_customer) }}" placeholder="{{ __('Unlimited') }}" class="{{ $input }}">
+                    </div>
+                    <div>
+                        <label class="{{ $label }}">{{ __('Program terms shown to customers') }}</label>
+                        <textarea name="terms" rows="4" class="{{ $input }}">{{ old('terms', $settings->terms) }}</textarea>
+                    </div>
+                </div>
+            </details>
             <div class="flex justify-end"><button type="submit" class="{{ $primary }}"><i class="ph ph-floppy-disk"></i>{{ __('Save settings') }}</button></div>
         </form>
 
@@ -219,6 +276,30 @@
                 </table>
             </div>
             {{ $transactions->appends(['tab' => 'tracking'])->links() }}
+
+            <div class="{{ $card }} overflow-x-auto p-0">
+                <div class="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+                    <h3 class="text-sm font-semibold text-slate-900 dark:text-white">{{ __('Bonuses paid') }}</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Bonus 1 (friends logged in) and top referrer bonuses, paid straight into the reward balance.') }}</p>
+                </div>
+                <table class="min-w-full text-xs">
+                    <thead class="text-left text-slate-500 uppercase tracking-wider"><tr><th class="px-4 py-3">{{ __('Customer') }}</th><th class="px-4 py-3">{{ __('Bonus') }}</th><th class="px-4 py-3">{{ __('Details') }}</th><th class="px-4 py-3">{{ __('Amount') }}</th><th class="px-4 py-3">{{ __('Date') }}</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                        @forelse($bonuses as $bonus)
+                            <tr>
+                                <td class="px-4 py-3">{{ $bonus->customer?->contact?->name }}<span class="block text-slate-400">{{ $bonus->customer?->contact?->phone }}</span></td>
+                                <td class="px-4 py-3">{{ $ledgerLabels[$bonus->type] ?? $bonus->type }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $bonus->note }}</td>
+                                <td class="px-4 py-3 font-semibold">{{ $currency }} {{ $money($bonus->amount_minor) }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $bonus->created_at?->format('d M Y H:i') }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">{{ __('No bonuses paid yet.') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            {{ $bonuses->appends(['tab' => 'tracking'])->links() }}
         </section>
 
         {{-- Target slabs --}}
@@ -227,11 +308,14 @@
                 @csrf
                 <div class="sm:col-span-2"><label class="{{ $label }}">{{ __('Name') }}</label><input name="name" required class="{{ $input }}" placeholder="{{ __('e.g. Monthly Champion') }}"></div>
                 <div><label class="{{ $label }}">{{ __('Period') }}</label><select name="period" class="{{ $input }}"><option value="daily">{{ __('Daily') }}</option><option value="weekly">{{ __('Weekly') }}</option><option value="monthly" selected>{{ __('Monthly') }}</option></select></div>
-                <div><label class="{{ $label }}">{{ __('Min. credited referrals') }}</label><input type="number" min="1" name="min_referrals" required class="{{ $input }}"></div>
+                <div><label class="{{ $label }}">{{ __('Rewarded friend orders needed') }}</label><input type="number" min="1" name="min_referrals" required class="{{ $input }}"></div>
                 <div><label class="{{ $label }}">{{ __('Bonus') }} ({{ $currency }})</label><input type="number" step="0.01" min="0" name="reward_amount" required class="{{ $input }}"></div>
                 <div class="flex items-center gap-3"><label class="flex items-center gap-1.5 text-xs"><input type="checkbox" name="active" value="1" checked class="rounded border-slate-300 text-emerald-600">{{ __('Active') }}</label><button class="{{ $primary }}"><i class="ph ph-plus"></i>{{ __('Add') }}</button></div>
             </form>
-            <p class="text-xs text-slate-500">{{ __('Bonuses are credited automatically after each period ends to every customer who reached the target.') }}</p>
+            <div class="{{ $card }} text-xs text-slate-600 dark:text-slate-300">
+                <p class="font-semibold text-slate-900 dark:text-white">{{ __('Optional extra bonus for your best referrers') }}</p>
+                <p class="mt-1">{{ __('Counts how many friend orders earned the customer a Bonus 2 reward in a day, week or month. Customers who reach the number get this extra bonus when the period ends. This is separate from Bonus 1, which counts friends who log in.') }}</p>
+            </div>
             @forelse($slabs as $slab)
                 <form method="POST" action="{{ route('user.commerce.referrals.slabs.update', $slab->id) }}" class="{{ $card }} grid gap-3 sm:grid-cols-6 items-end">
                     @csrf @method('PUT')
@@ -314,21 +398,48 @@
             </form>
             <div class="{{ $card }} overflow-x-auto p-0">
                 <table class="min-w-full text-xs">
-                    <thead class="text-left text-slate-500 uppercase tracking-wider"><tr><th class="px-4 py-3">{{ __('Customer') }}</th><th class="px-4 py-3">{{ __('Balance') }}</th><th class="px-4 py-3">{{ __('Last activity') }}</th></tr></thead>
+                    <thead class="text-left text-slate-500 uppercase tracking-wider"><tr><th class="px-4 py-3">{{ __('Customer') }}</th><th class="px-4 py-3">{{ __('Balance') }}</th><th class="px-4 py-3">{{ __('Last activity') }}</th><th class="px-4 py-3"></th></tr></thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
                         @forelse($wallets as $wallet)
                             <tr>
                                 <td class="px-4 py-3">{{ $wallet->customer?->contact?->name }}<span class="block text-slate-400">{{ $wallet->customer?->contact?->phone }}</span></td>
                                 <td class="px-4 py-3 font-semibold">{{ $currency }} {{ $money((int) $wallet->balance_minor) }}</td>
                                 <td class="px-4 py-3 text-slate-500">{{ $wallet->last_activity }}</td>
+                                <td class="px-4 py-3 text-right"><a href="{{ route('user.commerce.referrals.index', ['tab' => 'wallets', 'wallet' => $wallet->customer_id]) }}" class="{{ $ghost }}"><i class="ph ph-clock-counter-clockwise"></i>{{ __('History') }}</a></td>
                             </tr>
                         @empty
-                            <tr><td colspan="3" class="px-4 py-10 text-center text-slate-400">{{ __('No reward wallets yet.') }}</td></tr>
+                            <tr><td colspan="4" class="px-4 py-10 text-center text-slate-400">{{ __('No reward wallets yet.') }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
             {{ $wallets->appends(['tab' => 'wallets'])->links() }}
+
+            @if($history)
+                <div id="wallet-history" class="{{ $card }} overflow-x-auto p-0">
+                    <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+                        <h3 class="text-sm font-semibold text-slate-900 dark:text-white">{{ __('Reward history') }}: {{ $historyCustomer?->contact?->name ?? $historyCustomer?->contact?->phone }}</h3>
+                        <a href="{{ route('user.commerce.referrals.index', ['tab' => 'wallets']) }}" class="{{ $ghost }}"><i class="ph ph-x"></i>{{ __('Close') }}</a>
+                    </div>
+                    <table class="min-w-full text-xs">
+                        <thead class="text-left text-slate-500 uppercase tracking-wider"><tr><th class="px-4 py-3">{{ __('Date') }}</th><th class="px-4 py-3">{{ __('What happened') }}</th><th class="px-4 py-3">{{ __('Details') }}</th><th class="px-4 py-3">{{ __('Amount') }}</th><th class="px-4 py-3">{{ __('Balance after') }}</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                            @forelse($history as $entry)
+                                <tr>
+                                    <td class="px-4 py-3 text-slate-500">{{ $entry->created_at?->format('d M Y H:i') }}</td>
+                                    <td class="px-4 py-3">{{ $ledgerLabels[$entry->type] ?? $entry->type }}</td>
+                                    <td class="px-4 py-3 text-slate-500">{{ $entry->note }}</td>
+                                    <td class="px-4 py-3 font-semibold {{ $entry->amount_minor < 0 ? 'text-rose-600' : 'text-emerald-600' }}">{{ $entry->amount_minor < 0 ? '−' : '+' }}{{ $currency }} {{ $money(abs($entry->amount_minor)) }}</td>
+                                    <td class="px-4 py-3">{{ $currency }} {{ $money($entry->balance_after_minor) }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">{{ __('No history yet.') }}</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                {{ $history->appends(['tab' => 'wallets', 'wallet' => $historyCustomer?->id])->links() }}
+            @endif
         </section>
 
         {{-- Cash-in --}}

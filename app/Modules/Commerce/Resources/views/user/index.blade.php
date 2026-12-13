@@ -1,6 +1,6 @@
 <x-layouts.user :title="__('Commerce products')">
     <div
-        class="space-y-6"
+        class="space-y-3"
         x-data="{
             view: localStorage.getItem('commerce-product-view') || 'table',
             selectedProducts: [],
@@ -10,30 +10,67 @@
             allProductsSelected() { return this.productIds.length > 0 && this.selectedProducts.length === this.productIds.length },
         }"
     >
-        <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <p class="text-sm font-semibold text-primary">{{ __('Store commerce') }}</p>
-                <h1 class="heading-3 text-title">{{ __('Products and inventory') }}</h1>
-                <p class="mt-1 text-sm text-body">{{ __('Manage any product category, option, and sellable variant.') }}</p>
+        <header class="space-y-1">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div class="min-w-0">
+                    <p class="text-sm font-semibold text-primary">{{ __('Store commerce') }}</p>
+                    <h1 class="heading-3 text-title">{{ __('Products and inventory') }}</h1>
+                    <p class="mt-1 text-sm text-body">{{ __('Manage any product category, option, and sellable variant.') }}</p>
+                </div>
+                <div class="shrink-0">
+                    <x-ui.button variant="primary" href="{{ route('user.commerce.products.create', ['mode' => in_array($mode, $kinds, true) ? $mode : $kinds[0]]) }}" data-add-product><i class="ph ph-plus"></i> {{ in_array($mode, $kinds, true) && count($kinds) > 1 ? ($mode === 'retail' ? __('Add retail product') : __('Add wholesale product')) : __('Add product') }}</x-ui.button>
+                </div>
             </div>
-            <div class="flex flex-wrap gap-2">
-                <x-ui.button variant="outline" href="{{ route('user.commerce.inventory.index') }}"><i class="ph ph-stack"></i> {{ __('Inventory') }}</x-ui.button>
-                <x-ui.button variant="outline" href="{{ route('user.commerce.categories.index') }}"><i class="ph ph-tree-structure"></i> {{ __('Categories') }}</x-ui.button>
-                <x-ui.button variant="outline" href="{{ route('user.commerce.product-types.index') }}"><i class="ph ph-shapes"></i> {{ __('Product types') }}</x-ui.button>
-                <x-ui.button variant="outline" href="{{ route('user.commerce.catalog') }}">{{ __('Meta catalog') }}</x-ui.button>
-                <x-ui.button variant="outline" href="{{ route('user.commerce.orders.index') }}">{{ __('Orders') }}</x-ui.button>
-                <x-ui.button variant="primary" href="{{ route('user.commerce.products.create') }}"><i class="ph ph-plus"></i> {{ __('Add product') }}</x-ui.button>
-            </div>
+            <nav class="flex w-fit max-w-full items-center gap-0 overflow-x-auto rounded-md bg-section p-0" aria-label="{{ __('Commerce sections') }}">
+                <a href="{{ route('user.commerce.inventory.index') }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-semibold text-body transition hover:bg-neutral-0 hover:text-primary"><i class="ph ph-stack"></i> {{ __('Inventory') }}</a>
+                <a href="{{ route('user.commerce.categories.index') }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-semibold text-body transition hover:bg-neutral-0 hover:text-primary"><i class="ph ph-tree-structure"></i> {{ __('Categories') }}</a>
+                <a href="{{ route('user.commerce.product-types.index') }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-semibold text-body transition hover:bg-neutral-0 hover:text-primary"><i class="ph ph-shapes"></i> {{ __('Product types') }}</a>
+                <a href="{{ route('user.commerce.catalog') }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-semibold text-body transition hover:bg-neutral-0 hover:text-primary"><i class="ph ph-storefront"></i> {{ __('Meta catalog') }}</a>
+                <a href="{{ route('user.commerce.orders.index') }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-semibold text-body transition hover:bg-neutral-0 hover:text-primary"><i class="ph ph-receipt"></i> {{ __('Orders') }}</a>
+            </nav>
         </header>
 
 
         <section class="app-card overflow-hidden">
             <div class="flex flex-col gap-3 border-b border-border-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <div>
-                    <h2 class="font-semibold text-title">{{ __('All products') }}</h2>
-                    <p class="text-xs text-body">{{ trans_choice(':count product|:count products', $products->total(), ['count' => $products->total()]) }}</p>
+                <div class="flex flex-wrap items-center gap-3">
+                    @if (count($kindTabs) > 1)
+                        <nav class="flex items-center gap-1 rounded-md bg-section p-1" aria-label="{{ __('Product kind') }}" data-kind-tabs>
+                            @foreach ($kindTabs as $tab)
+                                <a href="{{ route('user.commerce.products.index', ['mode' => $tab]) }}" @class([
+                                    'inline-flex h-9 items-center gap-2 rounded-sm px-3 text-sm font-semibold transition',
+                                    'bg-neutral-0 text-primary shadow-sm' => $mode === $tab,
+                                    'text-body hover:text-primary' => $mode !== $tab,
+                                ]) @if ($mode === $tab) aria-current="page" @endif data-kind-tab="{{ $tab }}">
+                                    <i @class(['ph', 'ph-package' => $tab === 'wholesale', 'ph-t-shirt' => $tab === 'retail', 'ph-warning-circle text-warning' => $tab === 'both'])></i>
+                                    {{ match ($tab) { 'wholesale' => __('Wholesale'), 'retail' => __('Retail'), default => __('Not sorted') } }}
+                                    <span class="rounded-full bg-neutral-100 px-1.5 text-xs font-medium text-body">{{ number_format($kindCounts[$tab] ?? 0) }}</span>
+                                </a>
+                            @endforeach
+                        </nav>
+                    @endif
+                    <div>
+                        <h2 class="font-semibold text-title">{{ match ($mode) { 'wholesale' => __('Wholesale products'), 'retail' => __('Retail products'), default => __('Products not sorted yet') } }}</h2>
+                        <p class="text-xs text-body">{{ trans_choice(':count product|:count products', $products->total(), ['count' => $products->total()]) }}</p>
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    @if (count($kinds) > 1)
+                        <form method="POST" action="{{ route('user.commerce.products.bulk-kind') }}" class="flex items-center gap-2" x-show="selectedProducts.length > 0" x-cloak data-bulk-kind>
+                            @csrf
+                            @method('PUT')
+                            <template x-for="id in selectedProducts" :key="id">
+                                <input type="hidden" name="ids[]" :value="id">
+                            </template>
+                            @foreach ($kinds as $kind)
+                                @continue($kind === $mode)
+                                <button type="submit" name="selling_mode" value="{{ $kind }}" class="btn btn-sm btn-outline">
+                                    <i @class(['ph', 'ph-package' => $kind === 'wholesale', 'ph-t-shirt' => $kind === 'retail'])></i>
+                                    {{ $kind === 'retail' ? __('Move to Retail') : __('Move to Wholesale') }}
+                                </button>
+                            @endforeach
+                        </form>
+                    @endif
                     <form method="POST" action="{{ route('user.commerce.products.bulk-destroy') }}" x-show="selectedProducts.length > 0" x-cloak>
                         @csrf
                         @method('DELETE')
@@ -59,6 +96,12 @@
             </div>
 
             @if ($products->isNotEmpty())
+                @if ($mode === 'both')
+                    <p class="flex items-center gap-2 border-b border-border-soft bg-warning/5 px-5 py-2.5 text-xs text-body" data-unsorted-notice>
+                        <i class="ph ph-warning-circle text-sm text-warning"></i>
+                        {{ __('These products still sell as both retail and wholesale. Select them and move each one to Retail or Wholesale. Retail products are the ones customers put in Custom Order boxes.') }}
+                    </p>
+                @endif
                 @if (blank(config('commerce.showcase_frontend_url')))
                     <p class="flex items-center gap-2 border-b border-border-soft bg-warning/5 px-5 py-2.5 text-xs text-body" data-showcase-config-notice>
                         <i class="ph ph-info text-sm text-warning"></i>
@@ -96,6 +139,9 @@
                                             @endif
                                             <div class="min-w-0">
                                                 <a href="{{ route('user.commerce.products.edit', $product) }}" class="block max-w-64 truncate font-semibold text-title hover:text-primary">{{ $product->name }}</a>
+                                                @if ($product->retailSource)
+                                                    <a href="{{ route('user.commerce.products.edit', $product->retailSource) }}" class="block max-w-64 truncate text-xs font-medium text-primary hover:underline" data-retail-source>{{ __('Moved from wholesale') }}</a>
+                                                @endif
                                                 <span class="block text-xs text-body">{{ __('Updated :time', ['time' => $product->updated_at->diffForHumans()]) }}</span>
                                             </div>
                                         </div>
@@ -153,6 +199,9 @@
                                         <input type="checkbox" class="app-checkbox mt-1" value="{{ $product->id }}" x-model="selectedProducts" aria-label="{{ __('Select :product', ['product' => $product->name]) }}">
                                         <div class="min-w-0">
                                             <h2 class="truncate font-semibold text-title">{{ $product->name }}</h2>
+                                            @if ($product->retailSource)
+                                                <p class="truncate text-xs font-medium text-primary">{{ __('Moved from wholesale') }}</p>
+                                            @endif
                                             <p class="text-xs text-body">{{ $product->category?->name ?? __('Uncategorized') }}</p>
                                         </div>
                                     </div>
@@ -189,9 +238,9 @@
             @else
                 <div class="px-6 py-16 text-center">
                     <span class="mx-auto grid h-12 w-12 place-items-center rounded-md bg-primary/10 text-primary"><i class="ph ph-shopping-bag text-2xl"></i></span>
-                    <h2 class="mt-4 font-semibold text-title">{{ __('No products yet') }}</h2>
-                    <p class="mt-1 text-sm text-body">{{ __('Create your first garment and its size, color, or material variants.') }}</p>
-                    <x-ui.button variant="primary" href="{{ route('user.commerce.products.create') }}" class="mt-5"><i class="ph ph-plus"></i> {{ __('Add product') }}</x-ui.button>
+                    <h2 class="mt-4 font-semibold text-title">{{ match ($mode) { 'wholesale' => __('No wholesale products yet'), 'retail' => __('No retail products yet'), default => __('No products yet') } }}</h2>
+                    <p class="mt-1 text-sm text-body">{{ $mode === 'retail' ? __('Retail products sell as single pieces and fill Custom Order boxes.') : __('Create your first garment and its size, color, or material variants.') }}</p>
+                    <x-ui.button variant="primary" href="{{ route('user.commerce.products.create', ['mode' => in_array($mode, $kinds, true) ? $mode : $kinds[0]]) }}" class="mt-5"><i class="ph ph-plus"></i> {{ __('Add product') }}</x-ui.button>
                 </div>
             @endif
         </section>

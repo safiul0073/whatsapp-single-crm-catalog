@@ -19,12 +19,14 @@ class ShippingRate extends Model
         'price_per_kg',
         'currency',
         'is_active',
+        'is_sample',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'is_sample' => 'boolean',
             'min_weight_kg' => 'decimal:3',
             'max_weight_kg' => 'decimal:3',
             'price' => 'decimal:4',

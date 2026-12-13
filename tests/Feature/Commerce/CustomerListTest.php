@@ -347,3 +347,52 @@ it('protects customer management by workspace and permission', function () {
 
     expect(Customer::query()->whereKey($customer->id)->exists())->toBeTrue();
 });
+
+it('filters customers by sold and unsold status', function () {
+    $makeCustomer = function (string $name, string $phone): Customer {
+        $contact = Contact::query()->create([
+            'workspace_id' => $this->workspace->id,
+            'name' => $name,
+            'phone' => $phone,
+        ]);
+
+        return Customer::query()->create([
+            'workspace_id' => $this->workspace->id,
+            'contact_id' => $contact->id,
+            'verified_phone' => $phone,
+            'verified_at' => now(),
+            'registered_at' => now(),
+            'source' => 'storefront',
+        ]);
+    };
+
+    $buyer = $makeCustomer('Paying Buyer', '+15557770001');
+    $pending = $makeCustomer('Pending Shopper', '+15557770002');
+    $makeCustomer('Window Browser', '+15557770003');
+
+    foreach ([[$buyer, 'paid', 'ORD-3001'], [$pending, 'pending', 'ORD-3002']] as [$customer, $status, $number]) {
+        Order::query()->create([
+            'workspace_id' => $this->workspace->id,
+            'contact_id' => $customer->contact_id,
+            'number' => $number,
+            'submission_reference' => (string) Str::uuid(),
+            'source' => 'storefront',
+            'status' => $status,
+            'currency' => 'USD',
+            'subtotal' => 10,
+            'total' => 10,
+        ]);
+    }
+
+    $this->get(route('user.commerce.customers.index', ['sales' => 'sold']))
+        ->assertOk()
+        ->assertSee('Paying Buyer')
+        ->assertDontSee('Pending Shopper')
+        ->assertDontSee('Window Browser');
+
+    $this->get(route('user.commerce.customers.index', ['sales' => 'unsold']))
+        ->assertOk()
+        ->assertDontSee('Paying Buyer')
+        ->assertSee('Pending Shopper')
+        ->assertSee('Window Browser');
+});

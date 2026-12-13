@@ -40,13 +40,29 @@ class UnifiedOrderService
                 if (! $product->isRetailEnabled()) {
                     $this->invalid('groups', 'This product is wholesale only.');
                 }
-                $variant = $product->variants->firstWhere('id', $selection['variant_id'] ?? null);
-                if (! $variant || $variant->status !== 'active') {
-                    $this->invalid('groups', 'Select an available product variant.');
+                if (isset($selection['pack_snapshot'], $selection['variant_quantities'])) {
+                    // A custom order box: retail pieces packed together, shared with the box's other products.
+                    $boxCount = max(1, (int) $selection['box_count']);
+                    $perBox = 0;
+                    foreach ($selection['variant_quantities'] as $variantId => $quantity) {
+                        $variant = $product->variants->firstWhere('id', (int) $variantId);
+                        if (! $variant || $variant->status !== 'active') {
+                            $this->invalid('groups', 'Select an available product variant.');
+                        }
+                        $perBox += (int) $quantity;
+                        $group['items'][] = $this->item($variant, (int) $quantity * $boxCount, OrderMoney::minor($product->single_piece_price ?? $variant->price, $precision), $precision);
+                    }
+                    $color = $selection['color_id'] ? $product->colors->firstWhere('id', (int) $selection['color_id']) : null;
+                    $group = array_replace($group, ['color_id' => $color?->id, 'color_name' => $color?->display_name, 'box_count' => $boxCount, 'pieces_per_box' => $perBox, 'pack_snapshot' => $selection['pack_snapshot']]);
+                } else {
+                    $variant = $product->variants->firstWhere('id', $selection['variant_id'] ?? null);
+                    if (! $variant || $variant->status !== 'active') {
+                        $this->invalid('groups', 'Select an available product variant.');
+                    }
+                    $quantity = (int) $selection['quantity'];
+                    $price = OrderMoney::minor($product->single_piece_price ?? $variant->price, $precision);
+                    $group['items'][] = $this->item($variant, $quantity, $price, $precision);
                 }
-                $quantity = (int) $selection['quantity'];
-                $price = OrderMoney::minor($product->single_piece_price ?? $variant->price, $precision);
-                $group['items'][] = $this->item($variant, $quantity, $price, $precision);
             } else {
                 if (! $product->isWholesaleEnabled()) {
                     $this->invalid('groups', 'Wholesale is unavailable for this product.');
@@ -173,10 +189,14 @@ class UnifiedOrderService
         unset($group);
         $required = collect($groups)->flatMap(fn ($group) => $group['items'])->groupBy('variant_id')->map(fn ($entries) => $entries->sum('quantity'));
         $availability = [];
+        // When an order is edited, its own stock (held, or already taken out once paid) is available to it again.
+        $editing = ($data['editing_order'] ?? null) instanceof Order ? $data['editing_order'] : null;
         foreach ($required as $variantId => $quantity) {
             $variant = ProductVariant::query()->where('workspace_id', $workspace->id)->findOrFail($variantId);
-            $held = OrderReservation::query()->where('variant_id', $variantId)->where('state', 'reserved')->where('expires_at', '>', now())->sum('quantity');
-            $availability[] = ['variant_id' => $variantId, 'sku' => $variant->sku, 'required' => $quantity, 'available' => max(0, $variant->stock_quantity - (int) $held)];
+            $held = OrderReservation::query()->where('variant_id', $variantId)->where('state', 'reserved')->where('expires_at', '>', now())
+                ->when($editing, fn ($query) => $query->where('order_id', '!=', $editing->id))->sum('quantity');
+            $returned = $editing?->inventory_adjusted_at ? (int) $editing->items->where('variant_id', $variantId)->sum('quantity') : 0;
+            $availability[] = ['variant_id' => $variantId, 'sku' => $variant->sku, 'required' => $quantity, 'available' => max(0, $variant->stock_quantity + $returned - (int) $held)];
         }
         if (($data['source'] ?? null) === 'pos' && collect($availability)->contains(fn (array $stock): bool => $stock['required'] > $stock['available'])) {
             $this->invalid('groups', 'One or more selected sizes do not have enough available stock.');
@@ -201,7 +221,7 @@ class UnifiedOrderService
         $country = $data['shipping_address']['country'];
         $quote = $this->shipping->getQuote($workspace, $items, $country, $data['shipping_method_id'] ?? null);
         $rates = $quote['available_rates']->filter(fn ($rate) => $rate->currency === $settings->currency);
-        $selected = isset($data['shipping_method_id']) ? $rates->firstWhere('shipping_method_id', $data['shipping_method_id']) : $rates->sortBy(fn ($rate) => $rate->price + $rate->price_per_kg * $rate->chargeable_weight_kg)->first();
+        $selected = isset($data['shipping_method_id']) ? $rates->firstWhere('shipping_method_id', $data['shipping_method_id']) : $rates->sortBy(fn ($rate) => $this->shippingAmount($rate, $precision))->first();
         if (isset($data['shipping_method_id']) && ! $selected) {
             $this->invalid('shipping_method_id', 'This shipping method is unavailable for your destination and currency.');
         }
@@ -287,21 +307,10 @@ class UnifiedOrderService
             $data['shipping_address'] = array_replace(['country' => ''], $locked->shipping_address ?? []);
             $data['shipping_method_id'] = $locked->shipping_method_id;
             unset($data['customer'], $data['contact_id']);
-            $data['groups'] = array_map(function (array $selection) use ($locked): array {
-                if (empty($selection['keep_group_id'])) {
-                    unset($selection['keep_group_id']);
+            $data['groups'] = $this->editSelections($locked, $data);
+            unset($data['boxes']);
 
-                    return $selection;
-                }
-                $kept = $locked->groups->firstWhere('id', (int) $selection['keep_group_id']);
-                if (! $kept || empty($kept->pack_snapshot)) {
-                    $this->invalid('groups', 'A kept pack does not belong to this order.');
-                }
-
-                return ['product_id' => $kept->product_id, 'mode' => 'wholesale', 'color_id' => $kept->color_id, 'box_count' => $kept->box_count, 'size_quantities' => $kept->ratio, 'pack_snapshot' => $kept->pack_snapshot];
-            }, $data['groups']);
-
-            $preview = $this->preview($workspace, $data);
+            $preview = $this->preview($workspace, array_merge($data, ['editing_order' => $locked]));
             $previousQuantities = $locked->items->groupBy('variant_id')->map(fn ($items): int => (int) $items->sum('quantity'))->all();
             $previousTotal = $locked->total;
             $editNumber = $locked->events()->where('key', 'like', 'edited\\_%')->count() + 1;
@@ -346,6 +355,85 @@ class UnifiedOrderService
 
             return $locked->fresh(['items', 'groups', 'boxes.contents.item', 'events']);
         }, 3);
+    }
+
+    /**
+     * Prices an edit of an existing order: its address, shipping method and discounts stay as they are.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function previewEdit(Order $order, Workspace $workspace, array $data): array
+    {
+        $order->loadMissing(['groups', 'items']);
+
+        return $this->preview($workspace, [
+            'source' => $order->source,
+            'adjustments' => $order->adjustments ?? [],
+            'shipping_address' => array_replace(['country' => ''], $order->shipping_address ?? []),
+            'shipping_method_id' => $order->shipping_method_id,
+            'groups' => $this->editSelections($order, $data),
+            'editing_order' => $order,
+        ]);
+    }
+
+    /**
+     * The order lines an edit asks for: kept packs come back with their saved contents and each edited
+     * custom box is checked against its box size (weight, retail availability) like at checkout.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array<string, mixed>>
+     */
+    public function editSelections(Order $order, array $data): array
+    {
+        $groups = $this->expandKeptGroups($order, $data['groups'] ?? []);
+        foreach (array_values($data['boxes'] ?? []) as $index => $box) {
+            try {
+                $resolved = app(PackSelectionService::class)->validate($order->workspace_id, [
+                    'type' => 'custom_pack',
+                    'template_id' => (int) $box['template_id'],
+                    'pack_count' => (int) ($box['pack_count'] ?? 1),
+                    'items' => array_map(fn (array $item): array => ['variant_id' => (int) $item['variant_id'], 'quantity' => (int) $item['quantity']], array_values($box['items'] ?? [])),
+                ]);
+            } catch (ValidationException $exception) {
+                $this->invalid('boxes.'.$index, collect($exception->errors())->flatten()->first() ?? 'This box cannot be saved.');
+            }
+            array_push($groups, ...$resolved['orders']);
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Turns lines that keep a pack from the order (keep_group_id) back into the pack's saved contents.
+     *
+     * @param  array<int, array<string, mixed>>  $groups
+     * @return array<int, array<string, mixed>>
+     */
+    public function expandKeptGroups(Order $order, array $groups): array
+    {
+        $order->loadMissing(['groups', 'items']);
+
+        return array_map(function (array $selection) use ($order): array {
+            if (empty($selection['keep_group_id'])) {
+                unset($selection['keep_group_id']);
+
+                return $selection;
+            }
+            $kept = $order->groups->firstWhere('id', (int) $selection['keep_group_id']);
+            if (! $kept || empty($kept->pack_snapshot)) {
+                $this->invalid('groups', 'A kept pack does not belong to this order.');
+            }
+
+            if ($kept->mode === 'retail') {
+                $boxes = max(1, (int) $kept->box_count);
+                $contents = $order->items->where('group_id', $kept->id)->mapWithKeys(fn ($item): array => [$item->variant_id => intdiv((int) $item->quantity, $boxes)])->all();
+
+                return ['product_id' => $kept->product_id, 'mode' => 'retail', 'color_id' => $kept->color_id, 'box_count' => $boxes, 'variant_quantities' => $contents, 'pack_snapshot' => $kept->pack_snapshot];
+            }
+
+            return ['product_id' => $kept->product_id, 'mode' => 'wholesale', 'color_id' => $kept->color_id, 'box_count' => $kept->box_count, 'size_quantities' => $kept->ratio, 'pack_snapshot' => $kept->pack_snapshot];
+        }, $groups);
     }
 
     private function saveGroups(Order $order, array $groups, int $workspaceId): void
@@ -519,9 +607,7 @@ class UnifiedOrderService
 
     private function shippingAmount(ShippingRate $rate, int $precision): int
     {
-        $weight = (int) ceil($rate->chargeable_weight_kg * 1000);
-
-        return OrderMoney::minor($rate->price, $precision) + intdiv(OrderMoney::minor($rate->price_per_kg, $precision) * $weight + 500, 1000);
+        return $this->shipping->rateMinor($rate, $precision);
     }
 
     private function item(ProductVariant $variant, int $quantity, int $price, int $precision): array

@@ -4,6 +4,7 @@ use App\Models\User;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\CashinRequest;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
@@ -13,6 +14,7 @@ use App\Modules\Commerce\Storefront\Services\RewardWalletService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -120,15 +122,40 @@ it('shows a refund request to the owner and completes it by manual payout', func
 });
 
 it('saves the sign-up milestone bonus and the shipped-order trigger from referral settings', function (): void {
-    $settings = ['enabled' => '1', 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'percent', 'reward_value' => 10, 'min_order_amount' => 0, 'referee_discount_type' => 'none', 'referee_discount_value' => 0, 'referee_min_order' => 0, 'max_redeem_percent' => 50, 'min_spend_balance' => 0, 'signup_milestone_count' => 50, 'signup_milestone_reward' => 200];
+    $settings = ['enabled' => '1', 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'percent', 'reward_value' => 10, 'min_order_amount' => 0, 'referee_discount_type' => 'none', 'referee_discount_value' => 0, 'referee_min_order' => 0, 'max_redeem_percent' => 50, 'min_spend_balance' => 0, 'signup_milestone_tiers' => [['count' => 15, 'reward' => 10], ['count' => '', 'reward' => ''], ['count' => 10, 'reward' => 5]]];
 
-    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'signup_milestone_count' => 0])->assertSessionHasErrors('signup_milestone_count');
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'signup_milestone_tiers' => [['count' => 0, 'reward' => 5]]])->assertSessionHasErrors('signup_milestone_tiers.0.count');
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'signup_milestone_tiers' => [['count' => 10, 'reward' => 5], ['count' => 10, 'reward' => 6]]])->assertSessionHasErrors('signup_milestone_tiers.0.count');
     $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'reward_trigger' => 'never'])->assertSessionHasErrors('reward_trigger');
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), [...$settings, 'reward_trigger' => 'signup'])->assertSessionHasErrors('reward_trigger');
     $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), $settings)->assertSessionHasNoErrors();
 
     $saved = ReferralSetting::query()->where('workspace_id', $this->workspace->id)->firstOrFail();
     expect($saved->reward_trigger)->toBe('shipped_order')
-        ->and($saved->signup_milestone_count)->toBe(50)
-        ->and((float) $saved->signup_milestone_reward)->toBe(200.0);
-    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index'))->assertOk()->assertSee('Sign-up milestone bonus');
+        ->and($saved->milestoneTiers())->toBe([['count' => 10, 'reward' => '5'], ['count' => 15, 'reward' => '10']]);
+    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index'))->assertOk()->assertSee('Bonus 1: Friends who log in')->assertSee('Bonus 2: Friend places an order');
+});
+
+it('lists bonus payouts in tracking and shows one customer\'s reward history', function (): void {
+    $contact = Contact::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Rina', 'phone' => '+8801700000009']);
+    $customer = Customer::query()->create(['workspace_id' => $this->workspace->id, 'contact_id' => $contact->id, 'verified_phone' => '+8801700000009', 'verified_at' => now(), 'registered_at' => now()]);
+    $wallet = app(RewardWalletService::class);
+    $wallet->post($this->workspace->id, $customer->id, 20000, 'signup_milestone', 'milestone:50:'.$customer->id.':1', null, 'Bonus: 50 invited friends logged in');
+    $wallet->post($this->workspace->id, $customer->id, -5000, 'redeem', null, null, 'Used on order A-1');
+
+    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index', ['tab' => 'tracking']))->assertOk()
+        ->assertSee('Bonuses paid')->assertSee('Bonus 1: friends logged in')->assertSee('Bonus: 50 invited friends logged in')
+        ->assertSee('Extra: Top Referrer Bonus')->assertDontSee('Reward history');
+
+    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index', ['tab' => 'wallets', 'wallet' => $customer->id]))->assertOk()
+        ->assertSee('Reward history')->assertSee('Rina')->assertSee('Spent on an order')->assertSee('Used on order A-1');
+});
+
+it('refreshes the storefront referral page when the owner saves referral settings', function (): void {
+    Queue::fake();
+    $settings = ['enabled' => '1', 'reward_trigger' => 'shipped_order', 'reward_scope' => 'first_order', 'reward_type' => 'fixed', 'reward_value' => 5, 'min_order_amount' => 0, 'referee_discount_type' => 'none', 'referee_discount_value' => 0, 'referee_min_order' => 0, 'max_redeem_percent' => 100, 'min_spend_balance' => 0, 'signup_milestone_count' => 50, 'signup_milestone_reward' => 5];
+
+    $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), $settings)->assertSessionHasNoErrors();
+
+    Queue::assertPushed(RevalidateStorefront::class, fn (RevalidateStorefront $job): bool => $job->workspace === $this->workspace->id && $job->tags === ['referral/program']);
 });

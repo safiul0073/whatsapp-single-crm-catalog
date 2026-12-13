@@ -80,6 +80,11 @@
                     <input type="hidden" name="status" value="paid">
                     <button type="submit" class="btn btn-primary btn-sm" data-confirm data-confirm-title="{{ __('Confirm this payment?') }}" data-confirm-message="{{ __('The order is marked paid and the held stock is taken out of inventory.') }}" data-confirm-button="{{ __('Confirm') }}" data-confirm-variant="primary" data-confirm-icon="ph-check-circle"><i class="ph ph-check-circle"></i> {{ __('Confirm payment') }}</button>
                 </form>
+                <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
+                    @csrf @method('PUT')
+                    <input type="hidden" name="status" value="payment_declined">
+                    <button type="submit" class="btn btn-outline btn-sm text-error" data-confirm data-confirm-title="{{ __('Mark payment as declined?') }}" data-confirm-message="{{ __('Use this when the bank rejected the payment. Stock stays held until you cancel the order or the customer pays again.') }}" data-confirm-button="{{ __('Mark declined') }}" data-confirm-variant="danger" data-confirm-icon="ph-x-circle"><i class="ph ph-x-circle"></i> {{ __('Payment declined') }}</button>
+                </form>
                 <button type="button" class="btn btn-outline btn-sm" data-modal-open="extendHoldModal"><i class="ph ph-clock-clockwise"></i> {{ __('Change hold time') }}</button>
             </div>
         </div>
@@ -89,7 +94,22 @@
             <button type="button" class="btn btn-outline btn-sm" data-modal-open="extendHoldModal"><i class="ph ph-clock-clockwise"></i> {{ __('Change hold time') }}</button>
         </div>
     @endif
-    @if($order->status === 'cancelled')
+    @if($order->status === 'payment_declined')
+        <div role="status" class="flex flex-col gap-3 rounded-md border border-danger/30 bg-danger/10 p-3 text-sm text-title sm:flex-row sm:items-center sm:justify-between">
+            <p><i class="ph ph-x-circle"></i> {{ __('The bank declined this payment. Ask the customer to pay again, confirm a new payment, or cancel the order to release the stock.') }}</p>
+            @if($canUpdate)
+                <div class="flex flex-wrap gap-2">
+                    @foreach(['awaiting_payment' => ['ph-arrow-counter-clockwise', __('Request payment again')], 'paid' => ['ph-check-circle', __('Payment received')], 'cancelled' => ['ph-prohibit', __('Cancel order')]] as $next => [$icon, $label])
+                        <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
+                            @csrf @method('PUT')
+                            <input type="hidden" name="status" value="{{ $next }}">
+                            <button type="submit" class="btn btn-outline btn-sm"><i class="ph {{ $icon }}"></i> {{ $label }}</button>
+                        </form>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+    @elseif($order->status === 'cancelled')
         <div role="status" class="flex flex-col gap-3 rounded-md border border-danger/30 bg-danger/10 p-3 text-sm text-title sm:flex-row sm:items-center sm:justify-between">
             <p>{{ $holdLapsed ? __('This order was cancelled automatically because payment was not completed in time.') : __('This order was cancelled.') }}</p>
             @if($holdLapsed && $canUpdate)

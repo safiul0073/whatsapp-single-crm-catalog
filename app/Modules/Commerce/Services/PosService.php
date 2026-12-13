@@ -178,7 +178,7 @@ class PosService
             $locked->status = $to;
             $locked->save();
             $this->orders->event($locked, $to, match ($to) {
-                'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', default => 'All boxes packed',
+                'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', default => 'Great news! Your order is packed and leaving our warehouse 📦',
             });
 
             return $locked;

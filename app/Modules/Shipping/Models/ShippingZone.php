@@ -14,12 +14,16 @@ class ShippingZone extends Model
         'name',
         'code',
         'is_active',
+        'fuel_surcharge_percent',
+        'extra_charge',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'fuel_surcharge_percent' => 'decimal:2',
+            'extra_charge' => 'decimal:4',
         ];
     }
 

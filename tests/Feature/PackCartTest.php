@@ -9,6 +9,7 @@ use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\Cart;
+use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
@@ -54,7 +55,7 @@ function mixedPackFixture($test): array
     $items = [];
     $ids = [];
     foreach (['Shirt', 'Trouser'] as $name) {
-        $p = Product::query()->create(['workspace_id' => $test->store->id, 'name' => $name, 'slug' => strtolower($name).'-pack', 'sku' => strtolower($name).'-pack', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'ws_enabled' => true, 'single_piece_price' => 20, 'wholesale_price' => 10, 'ws_main_moq' => 100, 'ws_color_moq' => 10, 'ws_min_sizes' => 2]);
+        $p = Product::query()->create(['workspace_id' => $test->store->id, 'name' => $name, 'slug' => strtolower($name).'-pack', 'sku' => strtolower($name).'-pack', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'ws_enabled' => true, 'single_piece_price' => 20, 'wholesale_price' => 10, 'ws_main_moq' => 100, 'ws_color_moq' => 10, 'ws_min_sizes' => 2, 'default_unit_weight_kg' => 0.5]);
         $ids[] = $p->id;
         $color = ProductColor::query()->create(['workspace_id' => $test->store->id, 'product_id' => $p->id, 'name' => 'Black', 'slug' => 'black']);
         foreach (['S', 'M'] as $size) {
@@ -62,7 +63,7 @@ function mixedPackFixture($test): array
             $items[] = ['variant_id' => $v->id, 'quantity' => 2];
         }
     }
-    $t = PackTemplate::query()->create(['workspace_id' => $test->store->id, 'name' => 'Mixed starter', 'published' => true, 'product_ids' => $ids, 'min_pieces' => 8, 'min_products' => 2, 'min_colors' => 1, 'min_sizes' => 2, 'min_variant_quantity' => 2]);
+    $t = PackTemplate::query()->create(['workspace_id' => $test->store->id, 'name' => 'Mixed starter', 'published' => true, 'max_weight_kg' => 20]);
 
     return ['type' => 'custom_pack', 'template_id' => $t->id, 'pack_count' => 1, 'items' => $items];
 }
@@ -71,9 +72,10 @@ it('adds mixed packs atomically and preserves retail identity and retry keys', f
     $selection = mixedPackFixture($this);
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
-    $response = $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonPath('data.subtotal', '80.00')->assertJsonPath('data.checkout_allowed', true);
+    $response = $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonPath('data.subtotal', '160.00')->assertJsonPath('data.checkout_allowed', true)
+        ->assertJsonPath('data.items.0.mode', 'retail')->assertJsonPath('data.shipping_required', true);
     $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonCount(1, 'data.groups');
-    $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $selection['items'][0]['variant_id'], 'quantity' => 1], $h)->assertOk()->assertJsonPath('data.subtotal', '100.00')->assertJsonCount(2, 'data.groups');
+    $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $selection['items'][0]['variant_id'], 'quantity' => 1], $h)->assertOk()->assertJsonPath('data.subtotal', '180.00')->assertJsonCount(2, 'data.groups');
     $this->patchJson('/api/storefront/v1/cart/items/'.$response->json('data.items.0.id'), ['quantity' => 99], $h)->assertUnprocessable();
     $bad = $selection;
     $bad['pack_count'] = 2;
@@ -82,9 +84,20 @@ it('adds mixed packs atomically and preserves retail identity and retry keys', f
     $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonCount(1, 'data.groups');
 });
 
+it('keeps one custom box per cart', function () {
+    $selection = mixedPackFixture($this);
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $h = [...$this->headers, 'X-Cart-Token' => $token];
+    $first = $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertOk();
+    $other = $selection;
+    $other['items'][0]['quantity'] = 1;
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $other], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable()->assertJsonPath('message', 'Your cart already has a box. Edit it or remove it to start a new one.');
+    $this->putJson('/api/storefront/v1/cart/groups/'.$first->json('data.groups.0.id'), ['selection' => $other], $h)->assertOk()->assertJsonCount(1, 'data.groups');
+});
+
 it('does not let pack count rescue invalid contents or mutate a rejected cart', function () {
     $selection = mixedPackFixture($this);
-    $selection['items'][0]['quantity'] = 1;
+    $selection['items'][0]['quantity'] = 100;
     $selection['pack_count'] = 100;
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
@@ -97,58 +110,52 @@ it('revalidates rules and combined stock without downgrading packs', function ()
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
     $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk();
-    PackTemplate::query()->find($selection['template_id'])->update(['min_colors' => 2]);
-    $this->getJson('/api/storefront/v1/cart', $h)->assertOk()->assertJsonPath('data.checkout_allowed', false)->assertJsonPath('data.items.0.mode', 'wholesale');
+    PackTemplate::query()->find($selection['template_id'])->update(['max_weight_kg' => 2]);
+    $this->getJson('/api/storefront/v1/cart', $h)->assertOk()->assertJsonPath('data.checkout_allowed', false)->assertJsonPath('data.items.0.mode', 'retail');
     $this->getJson('/api/storefront/v1/pack-templates', [...$this->headers, 'X-Store-Host' => 'two.localhost'])->assertJsonCount(0, 'data');
 });
 
-it('enforces each minimum boundary and rejects tampered prices, foreign templates, and ineligible variants', function () {
+it('enforces box weight limits and rejects tampered prices, foreign or unfinished boxes, and wholesale-only variants', function () {
     $selection = mixedPackFixture($this);
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token];
+    $post = fn (array $selection) => $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()]);
 
-    // 1. Foreign workspace template
-    $otherTemplate = PackTemplate::query()->create([
-        'workspace_id' => $this->other->id,
-        'name' => 'Foreign Template',
-        'published' => true,
-        'product_ids' => [$this->product->id],
-        'min_pieces' => 1,
-    ]);
-    $foreign = $selection;
-    $foreign['template_id'] = $otherTemplate->id;
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $foreign], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
+    $otherTemplate = PackTemplate::query()->create(['workspace_id' => $this->other->id, 'name' => 'Foreign box', 'published' => true, 'max_weight_kg' => 50]);
+    $post([...$selection, 'template_id' => $otherTemplate->id])->assertUnprocessable();
 
-    // 2. Tampered price
-    $tampered = $selection;
-    $tampered['price'] = 1.00;
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $tampered], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
+    $post([...$selection, 'price' => 1.00])->assertUnprocessable();
 
-    // 3. Retail-only variant in custom pack
+    $bulk = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bulk only', 'slug' => 'bulk-only', 'sku' => 'bulk-only', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'wholesale', 'ws_enabled' => true, 'wholesale_price' => 5]);
+    $bulkVariant = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $bulk->id, 'sku' => 'bulk-m', 'meta_retailer_id' => 'bulk-m', 'size' => 'M', 'price' => 5, 'stock_quantity' => 500, 'status' => 'active']);
     $ineligible = $selection;
-    $ineligible['items'][0]['variant_id'] = $this->variant->id; // this->variant belongs to retail-only product
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $ineligible], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
+    $ineligible['items'][0]['variant_id'] = $bulkVariant->id;
+    $post($ineligible)->assertUnprocessable()->assertJsonValidationErrors(['selection' => 'Bulk only is not sold at retail.']);
 
-    // 4. Min variant quantity boundary
+    $standalone = $selection;
+    $standalone['items'][0]['variant_id'] = $this->variant->id;
+    $added = $post($standalone)->assertOk();
+    // One custom box per cart: clear it before trying the weight limits.
+    $this->deleteJson('/api/storefront/v1/cart/groups/'.$added->json('data.groups.0.id'), [], $h)->assertOk();
+
     $template = PackTemplate::query()->find($selection['template_id']);
-    $template->update(['min_variant_quantity' => 5]);
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
-    $template->update(['min_variant_quantity' => 2]);
+    // 8 pieces x 0.5 kg = 4 kg
+    $template->update(['max_weight_kg' => 3.99]);
+    $post($selection)->assertUnprocessable()->assertJsonValidationErrors(['selection' => 'This box holds up to 3.99 kg; your items weigh 4.00 kg. Remove items or choose a bigger box.']);
+    $template->update(['max_weight_kg' => 4, 'min_weight_kg' => 4.01]);
+    $post($selection)->assertUnprocessable()->assertJsonValidationErrors(['selection' => 'Fill this box to at least 4.01 kg; your items weigh 4.00 kg.']);
+    $template->update(['min_weight_kg' => 4]);
+    $post($selection)->assertOk();
 
-    // 5. Min distinct products boundary
-    $template->update(['min_products' => 3]);
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
-    $template->update(['min_products' => 2]);
-
-    // 6. Max pieces boundary
-    $template->update(['max_pieces' => 4]); // selection has 8 pieces
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertUnprocessable();
-    $template->update(['max_pieces' => null]);
+    $template->update(['max_weight_kg' => null]);
+    $post($selection)->assertUnprocessable();
+    $template->update(['max_weight_kg' => 20, 'published' => false]);
+    $post($selection)->assertUnprocessable();
 });
 
-it('applies tier pricing based on total wholesale quantity across groups excluding retail', function () {
+it('prices custom box lines at retail and keeps them out of wholesale tier pricing', function () {
     $selection = mixedPackFixture($this);
-    // Add a wholesale tier to Shirt: 10+ pieces -> wholesale price $6.00 (base wholesale is $10.00)
+    // A wholesale tier on Shirt: 8+ pieces -> $6.00. Custom boxes are retail, so it must not apply to them.
     $shirtId = $selection['items'][0]['variant_id'];
     $shirtVariant = ProductVariant::query()->with('product')->find($shirtId);
     $shirtProduct = $shirtVariant->product;
@@ -166,7 +173,7 @@ it('applies tier pricing based on total wholesale quantity across groups excludi
     // First add retail shirt: 5 pieces @ retail price $20.00
     $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $shirtVariant->id, 'quantity' => 5], $h)->assertOk();
 
-    // Now add mixed pack with pack_count = 2 (Shirt has 2 variants x 2 qty x 2 packs = 8 pieces of Shirt wholesale!)
+    // Two boxes: Shirt has 2 variants x 2 qty x 2 boxes = 8 pieces, all at the retail price.
     $selection['pack_count'] = 2;
     $res = $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertOk();
 
@@ -174,9 +181,11 @@ it('applies tier pricing based on total wholesale quantity across groups excludi
     $retailItem = collect($res->json('data.items'))->firstWhere('mode', 'retail');
     expect($retailItem['price'])->toBe('20.00');
 
-    // The wholesale shirt items should qualify for tier price $6.00 (since 8 wholesale pieces are present)
-    $wsShirtItem = collect($res->json('data.items'))->first(fn ($i) => $i['mode'] === 'wholesale' && $i['product_id'] === $shirtProduct->id);
-    expect($wsShirtItem['price'])->toBe('6.00');
+    $boxShirtItems = collect($res->json('data.items'))->filter(fn ($i) => $i['product_id'] === $shirtProduct->id);
+    expect($boxShirtItems)->toHaveCount(3)
+        ->and($boxShirtItems->pluck('price')->unique()->values()->all())->toBe(['20.00'])
+        ->and($boxShirtItems->pluck('mode')->unique()->values()->all())->toBe(['retail'])
+        ->and($res->json('data.subtotal'))->toBe('420.00');
 });
 
 it('migrates legacy unconfirmed cart items to retail groups via confirm-retail', function () {
@@ -246,7 +255,9 @@ it('creates order with custom pack snapshot, shared packing box, and invoice for
     $orderId = $orderRes->json('data.id');
     $order = Order::query()->with(['groups', 'boxes.contents.item'])->findOrFail($orderId);
 
-    // Verify order group has pack_snapshot
+    expect((float) $order->shipping_amount)->toBe(5.0)
+        ->and($order->groups->every(fn ($group) => $group->mode === 'retail'))->toBeTrue();
+
     expect($order->groups->first()->pack_snapshot)->not->toBeNull()
         ->and($order->groups->first()->pack_snapshot['name'])->toBe('Mixed starter');
 
@@ -267,7 +278,7 @@ it('counts 100 mixed packs with multiple colors as 100 physical boxes and reject
     $items = [];
     $ids = [];
     foreach (['Jacket', 'Pants'] as $name) {
-        $p = Product::query()->create(['workspace_id' => $this->store->id, 'name' => $name, 'slug' => strtolower($name).'-box-test', 'sku' => strtolower($name).'-box-test', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'wholesale', 'ws_enabled' => true, 'single_piece_price' => 50, 'wholesale_price' => 25, 'ws_main_moq' => 10, 'ws_color_moq' => 5, 'ws_min_sizes' => 1]);
+        $p = Product::query()->create(['workspace_id' => $this->store->id, 'name' => $name, 'slug' => strtolower($name).'-box-test', 'sku' => strtolower($name).'-box-test', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'ws_enabled' => true, 'single_piece_price' => 50, 'wholesale_price' => 25, 'ws_main_moq' => 10, 'ws_color_moq' => 5, 'ws_min_sizes' => 1, 'default_unit_weight_kg' => 0.5]);
         $ids[] = $p->id;
         foreach (['Red', 'Green', 'Blue'] as $colorName) {
             $color = ProductColor::query()->create(['workspace_id' => $this->store->id, 'product_id' => $p->id, 'name' => $colorName, 'slug' => strtolower($name.'-'.$colorName)]);
@@ -275,7 +286,7 @@ it('counts 100 mixed packs with multiple colors as 100 physical boxes and reject
             $items[] = ['variant_id' => $v->id, 'quantity' => 1];
         }
     }
-    $t = PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => '6-color mix', 'published' => true, 'product_ids' => $ids, 'min_pieces' => 6, 'min_products' => 2, 'min_colors' => 3, 'min_sizes' => 1, 'min_variant_quantity' => 1]);
+    $t = PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => '6-color mix', 'published' => true, 'max_weight_kg' => 5]);
 
     $selection = ['type' => 'custom_pack', 'template_id' => $t->id, 'pack_count' => 100, 'items' => $items];
 
@@ -363,9 +374,9 @@ it('provides non-persistent preview with explicit group data and validates repla
     ], $h)->assertOk();
 
     // Verify explicit previewed group data and cart totals
-    expect($res->json('data.group.price'))->toBe('80.00')
+    expect($res->json('data.group.price'))->toBe('160.00')
         ->and($res->json('data.group.total_pieces'))->toBe(8)
-        ->and($res->json('data.subtotal'))->toBe('80.00')
+        ->and($res->json('data.subtotal'))->toBe('160.00')
         ->and($res->json('data.checkout_allowed'))->toBeTrue();
 
     // Verify non-persistence: cart database still has 0 items and 0 groups
@@ -374,7 +385,21 @@ it('provides non-persistent preview with explicit group data and validates repla
         ->assertJsonCount(0, 'data.items');
 });
 
-it('sells retail only when the owner switches wholesale off', function () {
+it('lists retail-only products only on open deals when both modes are on', function () {
+    Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Retail only', 'slug' => 'retail-only', 'sku' => 'retail-only', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail', 'single_piece_price' => 10]);
+    Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bulk only', 'slug' => 'bulk-only', 'sku' => 'bulk-only', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'wholesale', 'ws_enabled' => true, 'wholesale_price' => 5]);
+
+    foreach (['', '?selling_mode=wholesale'] as $query) {
+        $this->getJson('/api/storefront/v1/catalog/products'.$query, $this->headers)->assertOk()
+            ->assertJsonMissing(['slug' => 'retail-only'])
+            ->assertJsonFragment(['slug' => 'bulk-only']);
+    }
+    $this->getJson('/api/storefront/v1/catalog/products?selling_mode=retail', $this->headers)->assertOk()
+        ->assertJsonFragment(['slug' => 'retail-only'])
+        ->assertJsonMissing(['slug' => 'bulk-only']);
+});
+
+it('sells retail and custom boxes when the owner switches wholesale off', function () {
     $selection = mixedPackFixture($this);
     $wholesaleOnly = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bulk only', 'slug' => 'bulk-only', 'sku' => 'bulk-only', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'wholesale', 'ws_enabled' => true, 'wholesale_price' => 5]);
     $this->getJson('/api/storefront/v1/cms/settings', $this->headers)->assertOk()->assertJsonPath('data.wholesale_enabled', true);
@@ -383,7 +408,7 @@ it('sells retail only when the owner switches wholesale off', function () {
     StoreFeatures::flush();
 
     $this->getJson('/api/storefront/v1/cms/settings', $this->headers)->assertOk()->assertJsonPath('data.wholesale_enabled', false);
-    $this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()->assertJsonCount(1, 'data');
     $this->getJson('/api/storefront/v1/catalog/products/'.$wholesaleOnly->slug, $this->headers)->assertNotFound();
     $this->getJson('/api/storefront/v1/catalog/products?selling_mode=wholesale', $this->headers)->assertOk()->assertJsonMissing(['slug' => 'bulk-only']);
     $this->getJson('/api/storefront/v1/catalog/products/shirt-pack', $this->headers)->assertOk()
@@ -394,11 +419,11 @@ it('sells retail only when the owner switches wholesale off', function () {
 
     $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
     $h = [...$this->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertUnprocessable();
-    $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $selection['items'][0]['variant_id'], 'quantity' => 1], $h)->assertOk()->assertJsonPath('data.subtotal', '20.00');
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonPath('data.subtotal', '160.00');
+    $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $selection['items'][0]['variant_id'], 'quantity' => 1], $h)->assertOk()->assertJsonPath('data.subtotal', '180.00');
 });
 
-it('sells wholesale only when the owner switches retail off', function () {
+it('sells wholesale only, without custom boxes, when the owner switches retail off', function () {
     $selection = mixedPackFixture($this);
     $this->getJson('/api/storefront/v1/cms/settings', $this->headers)->assertOk()->assertJsonPath('data.retail_enabled', true);
 
@@ -418,7 +443,10 @@ it('sells wholesale only when the owner switches retail off', function () {
     $h = [...$this->headers, 'X-Cart-Token' => $token, 'Idempotency-Key' => (string) Str::uuid()];
     $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $this->variant->id, 'quantity' => 1], $h)->assertUnprocessable();
     $this->postJson('/api/storefront/v1/cart/items', ['variant_id' => $selection['items'][0]['variant_id'], 'quantity' => 1], $h)->assertUnprocessable();
-    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertOk()->assertJsonPath('data.subtotal', '80.00');
+    $this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()->assertJsonCount(0, 'data');
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $selection], $h)->assertUnprocessable();
+    [, , $wholesale] = standardPackFixture($this);
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => $wholesale], [...$h, 'Idempotency-Key' => (string) Str::uuid()])->assertOk();
 });
 
 it('keeps retail on when both switches are stored off', function () {
@@ -553,43 +581,40 @@ it('builds a standard pack from the remaining sizes when the owner sets a sold-o
         ->and($res->json('data.items.0.quantity'))->toBe(6);
 });
 
-function weightPackFixture($test, float $target): array
+function weightPackFixture($test, float $max, ?float $min = null): array
 {
     $selection = mixedPackFixture($test);
-    $template = PackTemplate::query()->findOrFail($selection['template_id']);
-    $template->update(['target_weight_kg' => $target, 'weight_tolerance_kg' => 0.5]);
+    PackTemplate::query()->whereKey($selection['template_id'])->update(['max_weight_kg' => $max, 'min_weight_kg' => $min]);
     ProductVariant::query()->whereIn('id', array_column($selection['items'], 'variant_id'))->update(['weight_kg' => 3.75]);
 
     return $selection;
 }
 
-it('accepts a custom pack only when it reaches the template weight within tolerance', function () {
+it('accepts a custom box only when its weight sits between the box minimum and maximum', function () {
     // 4 variants x 2 pcs x 3.75 kg = 30 kg
-    $exact = weightPackFixture($this, 30);
-    expect(app(PackSelectionService::class)->validate($this->store->id, $exact)['requirements']['pack_weight_kg'])->toBe(30.0);
+    $box = weightPackFixture($this, 30, 25);
+    expect(app(PackSelectionService::class)->validate($this->store->id, $box)['requirements'])
+        ->toBe(['max_weight_kg' => 30.0, 'min_weight_kg' => 25.0, 'pack_weight_kg' => 30.0]);
 
-    PackTemplate::query()->whereKey($exact['template_id'])->update(['target_weight_kg' => 30.4]);
-    expect(app(PackSelectionService::class)->validate($this->store->id, $exact)['requirements']['pack_weight_kg'])->toBe(30.0);
+    PackTemplate::query()->whereKey($box['template_id'])->update(['max_weight_kg' => 29.9]);
+    expect(fn () => app(PackSelectionService::class)->validate($this->store->id, $box))
+        ->toThrow(ValidationException::class, 'your items weigh 30.00 kg');
 
-    foreach ([31, 29] as $target) {
-        PackTemplate::query()->whereKey($exact['template_id'])->update(['target_weight_kg' => $target]);
-        expect(fn () => app(PackSelectionService::class)->validate($this->store->id, $exact))
-            ->toThrow(ValidationException::class, 'This pack weighs 30.00 kg');
-    }
+    PackTemplate::query()->whereKey($box['template_id'])->update(['max_weight_kg' => 40, 'min_weight_kg' => 31]);
+    expect(fn () => app(PackSelectionService::class)->validate($this->store->id, $box))
+        ->toThrow(ValidationException::class, 'Fill this box to at least 31.00 kg');
 });
 
 it('falls back to the product default unit weight when a variant has no weight', function () {
     $selection = mixedPackFixture($this);
-    Product::query()->whereIn('id', PackTemplate::query()->findOrFail($selection['template_id'])->product_ids)->update(['default_unit_weight_kg' => 1.5]);
+    Product::query()->whereIn('slug', ['shirt-pack', 'trouser-pack'])->update(['default_unit_weight_kg' => 1.5]);
 
     expect(app(PackSelectionService::class)->validate($this->store->id, $selection)['requirements']['pack_weight_kg'])->toBe(12.0);
 });
 
-it('lets a weight pack skip a sold-out color and previews its weight and shipping estimate', function () {
-    $selection = weightPackFixture($this, 30);
-    $first = ProductVariant::query()->findOrFail($selection['items'][0]['variant_id']);
-    $red = ProductColor::query()->create(['workspace_id' => $this->store->id, 'product_id' => $first->product_id, 'name' => 'Red', 'slug' => 'red']);
-    ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $first->product_id, 'color_id' => $red->id, 'sku' => 'red-s', 'meta_retailer_id' => 'red-s', 'size' => 'S', 'price' => 20, 'stock_quantity' => 0, 'status' => 'out_of_stock']);
+it('previews a custom box weight with per-box and total shipping estimates', function () {
+    $selection = weightPackFixture($this, 40, 20);
+    $selection['pack_count'] = 2;
 
     $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
     $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
@@ -600,7 +625,126 @@ it('lets a weight pack skip a sold-out color and previews its weight and shippin
     $res = $this->postJson('/api/storefront/v1/cart/groups/preview', ['selection' => $selection], [...$this->headers, 'X-Cart-Token' => $token])->assertOk();
 
     expect($res->json('data.pack_weight.per_pack_kg'))->toEqual(30)
-        ->and($res->json('data.pack_weight.target_kg'))->toEqual(30)
+        ->and($res->json('data.pack_weight.total_kg'))->toEqual(60)
+        ->and($res->json('data.pack_weight.max_kg'))->toEqual(40)
+        ->and($res->json('data.pack_weight.min_kg'))->toEqual(20)
         ->and($res->json('data.pack_weight.shipping_estimate.price'))->toBe('70.00')
-        ->and($res->json('data.pack_weight.shipping_estimate.country'))->toBe('BD');
+        ->and($res->json('data.pack_weight.shipping_estimate.country'))->toBe('BD')
+        ->and($res->json('data.pack_weight.total_shipping_estimate.price'))->toBe('130.00')
+        ->and($res->json('data.group.price'))->toBe('320.00');
+});
+
+it('lists boxes lightest first and only those with a weight limit', function () {
+    PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Large', 'published' => true, 'max_weight_kg' => 20, 'position' => 0]);
+    PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Small', 'published' => true, 'max_weight_kg' => 5, 'position' => 1]);
+    PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Legacy', 'published' => true, 'max_weight_kg' => null]);
+    PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Draft', 'published' => false, 'max_weight_kg' => 1]);
+
+    $this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.name', 'Small')
+        ->assertJsonPath('data.1.name', 'Large')
+        ->assertJsonPath('data.0.products', []);
+
+    $selection = weightPackFixture($this, 40);
+    $this->getJson('/api/storefront/v1/catalog/products?selling_mode=retail', $this->headers)->assertOk()
+        ->assertJsonFragment(['slug' => 'shirt-pack', 'default_unit_weight_kg' => 0.5])
+        ->assertJsonFragment(['id' => $selection['items'][0]['variant_id'], 'weight_kg' => 3.75]);
+});
+
+it('estimates several boxes at once with per-box errors and one combined shipping quote', function () {
+    $large = weightPackFixture($this, 40, 20);
+    $large['pack_count'] = 2;
+    $small = PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Small', 'published' => true, 'max_weight_kg' => 5]);
+    $variantId = $large['items'][0]['variant_id'];
+    $fits = ['template_id' => $small->id, 'pack_count' => 1, 'items' => [['variant_id' => $variantId, 'quantity' => 1]]];
+    $tooHeavy = ['template_id' => $small->id, 'pack_count' => 1, 'items' => [['variant_id' => $variantId, 'quantity' => 2]]];
+
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
+    $method = ShippingMethod::query()->create(['workspace_id' => $this->store->id, 'name' => 'Cargo', 'code' => 'cargo', 'type' => 'standard', 'is_active' => true]);
+    ShippingRate::query()->create(['workspace_id' => $this->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $method->id, 'min_weight_kg' => 0, 'max_weight_kg' => 100, 'price' => 10, 'price_per_kg' => 2, 'currency' => 'USD', 'is_active' => true]);
+
+    $boxes = [
+        ['template_id' => $large['template_id'], 'pack_count' => 2, 'items' => $large['items']],
+        $fits,
+        $tooHeavy,
+    ];
+    $res = $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => $boxes], $this->headers)->assertOk();
+
+    // 2 x 30 kg + 3.75 kg = 63.75 kg -> 10 + 2 x 63.75 = 137.50; the over-capacity box is left out.
+    expect($res->json('data.boxes.0'))->toMatchArray(['index' => 0, 'valid' => true, 'per_pack_kg' => 30, 'total_kg' => 60])
+        ->and($res->json('data.boxes.1'))->toMatchArray(['index' => 1, 'valid' => true, 'total_kg' => 3.75])
+        ->and($res->json('data.boxes.2.valid'))->toBeFalse()
+        ->and($res->json('data.boxes.2.errors.0'))->toContain('This box holds up to 5.00 kg')
+        ->and($res->json('data.total_kg'))->toEqual(63.75)
+        ->and($res->json('data.shipping_estimate.price'))->toBe('137.50')
+        ->and($res->json('data.shipping_estimate.country'))->toBe('BD')
+        ->and($res->json('data.shipping_estimate.chargeable_kg'))->toEqual(63.75)
+        ->and($res->json('data.shipping_estimate.slab_max_kg'))->toEqual(100)
+        ->and($res->json('data.shipping_estimate.flat'))->toBeFalse();
+    expect(CartGroup::query()->count())->toBe(0);
+});
+
+it('sends the flat weight slab with the box estimate so shoppers see the room left', function () {
+    $box = weightPackFixture($this, 40);
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
+    $method = ShippingMethod::query()->create(['workspace_id' => $this->store->id, 'name' => 'DHL', 'code' => 'dhl', 'type' => 'standard', 'is_active' => true]);
+    foreach ([[0, 5, 40], [5, 10, 70]] as [$min, $max, $price]) {
+        ShippingRate::query()->create(['workspace_id' => $this->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $method->id, 'min_weight_kg' => $min, 'max_weight_kg' => $max, 'price' => $price, 'price_per_kg' => 0, 'currency' => 'USD', 'is_active' => true]);
+    }
+
+    $one = ['template_id' => $box['template_id'], 'pack_count' => 1, 'items' => [['variant_id' => $box['items'][0]['variant_id'], 'quantity' => 1]]];
+    $res = $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => [$one]], $this->headers)->assertOk();
+
+    // 3.75 kg sits in the 0-5 kg slab: 40.00 flat, 1.25 kg more costs nothing extra.
+    expect($res->json('data.shipping_estimate'))->toMatchArray(['price' => '40.00', 'flat' => true])
+        ->and($res->json('data.shipping_estimate.chargeable_kg'))->toEqual(3.75)
+        ->and($res->json('data.shipping_estimate.slab_max_kg'))->toEqual(5);
+});
+
+it('rejects box estimates when retail is off or too many boxes are sent', function () {
+    $selection = mixedPackFixture($this);
+    $box = ['template_id' => $selection['template_id'], 'pack_count' => 1, 'items' => $selection['items']];
+
+    $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => array_fill(0, 21, $box)], $this->headers)
+        ->assertUnprocessable()->assertJsonValidationErrors('boxes');
+
+    StorefrontSetting::query()->updateOrCreate(['workspace_id' => $this->store->id], ['config' => ['wholesale_enabled' => true, 'retail_enabled' => false]]);
+    StoreFeatures::flush();
+    $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => [$box]], $this->headers)->assertStatus(422);
+});
+
+it('names box items that are no longer sold at retail so the shopper can drop them', function () {
+    $box = weightPackFixture($this, 40);
+    $variantId = $box['items'][0]['variant_id'];
+    $one = ['template_id' => $box['template_id'], 'pack_count' => 1, 'items' => [['variant_id' => $variantId, 'quantity' => 1]]];
+
+    $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => [$one]], $this->headers)
+        ->assertOk()->assertJsonPath('data.unavailable_variant_ids', []);
+
+    ProductVariant::query()->findOrFail($variantId)->product->update(['selling_mode' => 'wholesale']);
+    $res = $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => [$one]], $this->headers)->assertOk();
+
+    expect($res->json('data.unavailable_variant_ids'))->toBe([$variantId])
+        ->and($res->json('data.boxes.0.valid'))->toBeFalse();
+});
+
+it('compares shipping per kg for a full box of each size', function () {
+    $box = weightPackFixture($this, 10);
+    PackTemplate::query()->create(['workspace_id' => $this->store->id, 'name' => 'Small box', 'published' => true, 'max_weight_kg' => 5]);
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
+    $method = ShippingMethod::query()->create(['workspace_id' => $this->store->id, 'name' => 'DHL', 'code' => 'dhl', 'type' => 'standard', 'is_active' => true]);
+    foreach ([[0, 5, 40], [5, 10, 60]] as [$min, $max, $price]) {
+        ShippingRate::query()->create(['workspace_id' => $this->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $method->id, 'min_weight_kg' => $min, 'max_weight_kg' => $max, 'price' => $price, 'price_per_kg' => 0, 'currency' => 'USD', 'is_active' => true]);
+    }
+
+    $one = ['template_id' => $box['template_id'], 'pack_count' => 1, 'items' => [['variant_id' => $box['items'][0]['variant_id'], 'quantity' => 1]]];
+    $sizes = collect($this->postJson('/api/storefront/v1/pack-boxes/estimate', ['boxes' => [$one]], $this->headers)->assertOk()->json('data.size_shipping'))->keyBy('weight_kg');
+
+    // 5 kg for 40.00 is 8.00 a kg; 10 kg for 60.00 is 6.00 a kg.
+    expect($sizes[5]['price'])->toBe('40.00')->and($sizes[5]['per_kg'])->toBe('8.00')
+        ->and($sizes[10]['price'])->toBe('60.00')->and($sizes[10]['per_kg'])->toBe('6.00');
 });

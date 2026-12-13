@@ -9,6 +9,7 @@ use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -28,6 +29,7 @@ class Product extends Model
         'brand_id',
         'audience_id',
         'primary_media_id',
+        'retail_source_product_id',
         'name',
         'slug',
         'sku',
@@ -59,6 +61,7 @@ class Product extends Model
         'default_unit_weight_kg',
         'default_package_dimensions',
         'single_piece_price',
+        'suggested_resale_price',
         'wholesale_price',
         'referral_commission_type',
         'referral_commission_value',
@@ -95,6 +98,7 @@ class Product extends Model
             'reviews_count' => 'integer',
             'default_unit_weight_kg' => 'decimal:3',
             'single_piece_price' => 'decimal:4',
+            'suggested_resale_price' => 'decimal:4',
             'wholesale_price' => 'decimal:4',
             'referral_commission_value' => 'decimal:4',
             'selling_mode' => 'string',
@@ -176,6 +180,22 @@ class Product extends Model
     public function tierPrices(): HasMany
     {
         return $this->hasMany(ProductTierPrice::class)->orderBy('min_quantity');
+    }
+
+    /**
+     * The wholesale product this retail-only copy received its moved stock from.
+     */
+    public function retailSource(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'retail_source_product_id');
+    }
+
+    /**
+     * The retail-only copy that sells this product's leftover sizes.
+     */
+    public function retailCopy(): HasOne
+    {
+        return $this->hasOne(self::class, 'retail_source_product_id');
     }
 
     public function isWholesaleEnabled(): bool

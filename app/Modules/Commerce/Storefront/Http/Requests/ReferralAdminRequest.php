@@ -16,11 +16,31 @@ class ReferralAdminRequest extends FormRequest
         if ($this->route()->getActionMethod() === 'saveSettings') {
             $this->merge([
                 'enabled' => $this->boolean('enabled'),
+                'signup_milestone_tiers' => $this->milestoneTiers(),
+                'signup_milestone_count' => null,
+                'signup_milestone_reward' => 0,
             ]);
         }
         if (in_array($this->route()->getActionMethod(), ['saveSlab', 'saveRule'], true)) {
             $this->merge(['active' => $this->boolean('active')]);
         }
+    }
+
+    /**
+     * Drop empty tier rows and sort the rest by friend count.
+     *
+     * @return list<array{count: mixed, reward: mixed}>
+     */
+    private function milestoneTiers(): array
+    {
+        $tiers = collect((array) $this->input('signup_milestone_tiers', []))
+            ->filter(fn (mixed $tier): bool => is_array($tier) && (($tier['count'] ?? '') !== '' || ($tier['reward'] ?? '') !== ''))
+            ->map(fn (array $tier): array => ['count' => $tier['count'] ?? null, 'reward' => $tier['reward'] ?? null])
+            ->sortBy(fn (array $tier): int => (int) $tier['count'])
+            ->values()
+            ->all();
+
+        return $tiers;
     }
 
     public function rules(): array
@@ -30,7 +50,7 @@ class ReferralAdminRequest extends FormRequest
         return match ($this->route()->getActionMethod()) {
             'saveSettings' => [
                 'enabled' => ['boolean'],
-                'reward_trigger' => ['required', 'in:signup,delivered_order,shipped_order'],
+                'reward_trigger' => ['required', 'in:delivered_order,shipped_order'],
                 'reward_scope' => ['required', 'in:first_order,every_order'],
                 'reward_type' => ['required', 'in:fixed,percent,percent_capped'],
                 'reward_value' => $this->input('reward_type') === 'fixed' ? $money : ['required', 'numeric', 'min:0', 'max:100'],
@@ -44,6 +64,9 @@ class ReferralAdminRequest extends FormRequest
                 'max_referrals_per_customer' => ['nullable', 'integer', 'min:1', 'max:100000'],
                 'signup_milestone_count' => ['nullable', 'integer', 'min:1', 'max:100000'],
                 'signup_milestone_reward' => $money,
+                'signup_milestone_tiers' => ['array', 'max:20'],
+                'signup_milestone_tiers.*.count' => ['required', 'integer', 'min:1', 'max:100000', 'distinct'],
+                'signup_milestone_tiers.*.reward' => ['required', 'numeric', 'gt:0', 'max:9999999999'],
                 'terms' => ['nullable', 'string', 'max:5000'],
             ],
             'saveSlab' => [

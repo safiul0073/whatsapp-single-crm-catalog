@@ -23,10 +23,11 @@ class OrderWorkflowService
         'requested' => ['needs_details', 'quoted', 'cancelled'],
         'needs_details' => ['requested', 'quoted', 'cancelled'],
         'quoted' => ['awaiting_payment', 'cancelled'],
-        'awaiting_payment' => ['paid', 'cancelled'],
-        'paid' => ['processing', 'cancelled'],
-        'processing' => ['packed', 'cancelled'],
-        'packed' => ['shipped', 'cancelled'],
+        'awaiting_payment' => ['paid', 'payment_declined', 'cancelled'],
+        'paid' => ['processing', 'payment_declined', 'cancelled'],
+        'processing' => ['packed', 'payment_declined', 'cancelled'],
+        'packed' => ['shipped', 'payment_declined', 'cancelled'],
+        'payment_declined' => ['awaiting_payment', 'paid', 'cancelled'],
         'shipped' => ['completed'],
         'completed' => [],
         'cancelled' => ['awaiting_payment'],
@@ -163,6 +164,14 @@ class OrderWorkflowService
                 }
                 $locked->paid_at = now();
             }
+            if ($to === 'payment_declined') {
+                // The bank rejected a manual payment: stock stays with the order until the owner cancels it or the customer pays again.
+                $locked->payment_state = 'declined';
+                $locked->paid_at = null;
+            }
+            if ($to === 'awaiting_payment' && $locked->status === 'payment_declined') {
+                $locked->payment_state = 'unpaid';
+            }
             if ($to === 'cancelled' && $unified) {
                 app(OrderInventoryService::class)->release($locked);
             }
@@ -196,7 +205,7 @@ class OrderWorkflowService
                 $locked->shipment()->update(['delivered_at' => $locked->delivered_at]);
             }
             app(UnifiedOrderService::class)->event($locked, $to, match ($to) {
-                'paid' => 'Payment confirmed', 'processing' => 'Preparing your order', 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', default => ucfirst(str_replace('_', ' ', $to))
+                'paid' => 'Payment confirmed', 'processing' => 'Preparing your order', 'packed' => 'Great news! Your order is packed and leaving our warehouse 📦', 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', 'payment_declined' => 'Payment declined by the bank', default => ucfirst(str_replace('_', ' ', $to))
             });
             $this->audit->logCustom('commerce.order.status_changed', ['order_id' => $locked->id, 'status' => $to]);
             if (in_array($to, ['shipped', 'completed', 'cancelled'], true)) {

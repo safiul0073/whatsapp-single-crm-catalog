@@ -7,6 +7,8 @@ use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\ChannelManager;
 use App\Modules\MarketingChannels\Services\ChannelWebhookIntake;
 use App\Modules\MarketingChannels\Services\WebhookSignatureVerifier;
+use App\Modules\MetaSocial\Jobs\ForwardMetaWebhookJob;
+use App\Modules\MetaSocial\Services\MetaSocialSettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -28,17 +30,70 @@ class MetaWebhookController extends Controller
             ->where('webhook_verify_token', $token)
             ->get();
 
-        abort_if($accounts->isEmpty(), 404);
+        $payload = $request->all();
+        $forwardUrls = $request->hasHeader(ForwardMetaWebhookJob::FORWARDED_HEADER)
+            ? []
+            : app(MetaSocialSettingsService::class)->forwardUrls();
 
-        $account = $this->channelForPayload($request->all(), $accounts) ?? $accounts->first();
+        abort_if($accounts->isEmpty() && $forwardUrls === [], 404);
 
-        if ($rejection = app(WebhookSignatureVerifier::class)->rejection($request, $account->provider, $account)) {
+        $verifier = app(WebhookSignatureVerifier::class);
+
+        if ($accounts->isNotEmpty() && ($rejection = $verifier->rejection($request, (string) $accounts->first()->provider, $accounts->first()))) {
             return $rejection;
         }
 
-        app(ChannelWebhookIntake::class)->accept($account, (string) $account->provider, $request->all(), $request->headers->all());
+        $entries = data_get($payload, 'entry');
+        $entries = is_array($entries) ? array_values($entries) : [];
+        $matched = [];
+        $hasForeignEntry = $entries === [];
+
+        foreach ($entries as $entry) {
+            $account = $this->channelForEntry(is_array($entry) ? $entry : [], $accounts);
+
+            if ($account) {
+                $matched[$account->id]['account'] = $account;
+                $matched[$account->id]['entries'][] = $entry;
+            } else {
+                $hasForeignEntry = true;
+            }
+        }
+
+        foreach ($matched as $group) {
+            app(ChannelWebhookIntake::class)->accept(
+                $group['account'],
+                (string) $group['account']->provider,
+                array_merge($payload, ['entry' => $group['entries']]),
+                $request->headers->all(),
+            );
+        }
+
+        if ($hasForeignEntry && $forwardUrls !== [] && $verifier->verify($request, 'messenger') === WebhookSignatureVerifier::VALID) {
+            foreach ($forwardUrls as $baseUrl) {
+                ForwardMetaWebhookJob::dispatch($baseUrl, $token, $request->getContent(), (string) $request->header('X-Hub-Signature-256'));
+            }
+
+            return response('', 200);
+        }
+
+        abort_if($matched === [] && $accounts->isEmpty(), 404);
 
         return response('', 200);
+    }
+
+    protected function channelForEntry(array $entry, $accounts): ?ChannelAccount
+    {
+        $entryId = $entry['id'] ?? null;
+
+        if (blank($entryId)) {
+            return null;
+        }
+
+        return $accounts->first(fn (ChannelAccount $account): bool => in_array((string) $entryId, array_map('strval', array_filter([
+            $account->provider_account_id,
+            $account->provider_phone_id,
+            $account->provider_display_id,
+        ])), true));
     }
 
     protected function channelForToken(string $token): ?ChannelAccount
@@ -47,20 +102,5 @@ class MetaWebhookController extends Controller
             ->whereIn('provider', ['messenger', 'instagram'])
             ->where('webhook_verify_token', $token)
             ->first();
-    }
-
-    protected function channelForPayload(array $payload, $accounts): ?ChannelAccount
-    {
-        $entryId = data_get($payload, 'entry.0.id');
-
-        if (! $entryId) {
-            return null;
-        }
-
-        return $accounts->first(fn (ChannelAccount $account): bool => in_array($entryId, [
-            $account->provider_account_id,
-            $account->provider_phone_id,
-            $account->provider_display_id,
-        ], true));
     }
 }

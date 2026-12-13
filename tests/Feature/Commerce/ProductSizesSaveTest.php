@@ -40,7 +40,7 @@ function sizesTestProduct(): Product
 {
     test()->post(route('user.commerce.products.store'), [
         'name' => 'Summer Set', 'status' => 'active', 'single_piece_price' => 20, 'wholesale_price' => 12,
-        'selling_mode' => 'both', 'country_of_origin' => 'BD', 'short_description' => 'Set',
+        'selling_mode' => 'wholesale', 'country_of_origin' => 'BD', 'short_description' => 'Set',
     ])->assertSessionHasNoErrors();
 
     return Product::query()->sole();

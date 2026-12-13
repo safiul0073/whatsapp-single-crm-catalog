@@ -3,18 +3,21 @@
 namespace App\Modules\Shipping\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\Shipping\Models\ShippingMethod;
+use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingSetting;
 use App\Modules\Shipping\Models\ShippingZone;
-use App\Modules\Shipping\Models\ShippingRate;
-use App\Modules\Shipping\Models\ShippingMethod;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ShippingController extends Controller
 {
     public function index(Request $request): View
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
 
         $zones = ShippingZone::query()
             ->with(['countries', 'rates.method'])
@@ -28,7 +31,7 @@ class ShippingController extends Controller
 
     public function settings(Request $request): View
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
 
         $settings = ShippingSetting::query()->firstOrCreate(
             ['workspace_id' => $workspaceId],
@@ -45,8 +48,8 @@ class ShippingController extends Controller
 
     public function updateSettings(Request $request)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
-        
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+
         $request->validate([
             'default_packaging_weight_kg' => ['required', 'numeric', 'min:0'],
             'is_packaging_weight_enabled' => ['boolean'],
@@ -70,21 +73,21 @@ class ShippingController extends Controller
 
     public function storeZone(Request $request)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
 
         $request->validate([
             'name' => [
-                'required', 
-                'string', 
+                'required',
+                'string',
                 'max:80',
-                \Illuminate\Validation\Rule::unique('shipping_zones')->where(function ($query) use ($workspaceId) {
+                Rule::unique('shipping_zones')->where(function ($query) use ($workspaceId) {
                     return $query->where('workspace_id', $workspaceId);
-                })
+                }),
             ],
             'countries' => ['required', 'array'],
         ]);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $workspaceId) {
+        DB::transaction(function () use ($request, $workspaceId) {
             $zone = ShippingZone::create([
                 'workspace_id' => $workspaceId,
                 'name' => $request->name,
@@ -104,12 +107,12 @@ class ShippingController extends Controller
 
     public function editZone(Request $request, ShippingZone $zone): View
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($zone->workspace_id !== $workspaceId, 403);
-        
+
         $zone->load('countries', 'rates.method');
         $methods = ShippingMethod::where('workspace_id', $workspaceId)->where('is_active', true)->get();
-        
+
         if ($methods->isEmpty()) {
             $defaultMethod = ShippingMethod::create([
                 'workspace_id' => $workspaceId,
@@ -120,31 +123,35 @@ class ShippingController extends Controller
             ]);
             $methods->push($defaultMethod);
         }
-        
+
         return view('shipping::user.shipping.edit_zone', compact('zone', 'methods'));
     }
 
     public function updateZone(Request $request, ShippingZone $zone)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($zone->workspace_id !== $workspaceId, 403);
 
         $request->validate([
             'name' => [
-                'required', 
-                'string', 
+                'required',
+                'string',
                 'max:80',
-                \Illuminate\Validation\Rule::unique('shipping_zones')->where(function ($query) use ($workspaceId) {
+                Rule::unique('shipping_zones')->where(function ($query) use ($workspaceId) {
                     return $query->where('workspace_id', $workspaceId);
-                })->ignore($zone->id)
+                })->ignore($zone->id),
             ],
             'countries' => ['required', 'array'],
+            'fuel_surcharge_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'extra_charge' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
         ]);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $zone) {
+        DB::transaction(function () use ($request, $zone) {
             $zone->update([
                 'name' => $request->name,
                 'is_active' => $request->boolean('is_active', true),
+                'fuel_surcharge_percent' => $request->input('fuel_surcharge_percent'),
+                'extra_charge' => $request->input('extra_charge'),
             ]);
 
             $zone->countries()->delete();
@@ -161,7 +168,7 @@ class ShippingController extends Controller
 
     public function destroyZone(Request $request, ShippingZone $zone)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($zone->workspace_id !== $workspaceId, 403);
 
         $zone->delete();
@@ -171,7 +178,7 @@ class ShippingController extends Controller
 
     public function storeRate(Request $request, ShippingZone $zone)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($zone->workspace_id !== $workspaceId, 403);
 
         $request->validate([
@@ -179,6 +186,8 @@ class ShippingController extends Controller
             'min_weight_kg' => ['required', 'numeric', 'min:0'],
             'max_weight_kg' => ['nullable', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0'],
+            'price_per_kg' => ['nullable', 'numeric', 'min:0'],
+            'is_sample' => ['nullable', 'boolean'],
         ]);
 
         $zone->rates()->create([
@@ -187,6 +196,8 @@ class ShippingController extends Controller
             'min_weight_kg' => $request->min_weight_kg,
             'max_weight_kg' => $request->max_weight_kg,
             'price' => $request->price,
+            'price_per_kg' => $request->input('price_per_kg') ?? 0,
+            'is_sample' => $request->boolean('is_sample'),
         ]);
 
         return back()->with('success', __('Shipping rate added successfully.'));
@@ -194,7 +205,7 @@ class ShippingController extends Controller
 
     public function destroyRate(Request $request, ShippingRate $rate)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($rate->workspace_id !== $workspaceId, 403);
 
         $rate->delete();
@@ -204,7 +215,7 @@ class ShippingController extends Controller
 
     public function updateRate(Request $request, ShippingRate $rate)
     {
-        $workspaceId = app(\App\Modules\MarketingChannels\Services\WorkspaceResolver::class)->current($request->user())->id;
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($rate->workspace_id !== $workspaceId, 403);
 
         $request->validate([
@@ -212,6 +223,8 @@ class ShippingController extends Controller
             'min_weight_kg' => ['required', 'numeric', 'min:0'],
             'max_weight_kg' => ['nullable', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0'],
+            'price_per_kg' => ['nullable', 'numeric', 'min:0'],
+            'is_sample' => ['nullable', 'boolean'],
         ]);
 
         $rate->update([
@@ -219,6 +232,8 @@ class ShippingController extends Controller
             'min_weight_kg' => $request->min_weight_kg,
             'max_weight_kg' => $request->max_weight_kg,
             'price' => $request->price,
+            'price_per_kg' => $request->input('price_per_kg') ?? 0,
+            'is_sample' => $request->boolean('is_sample'),
         ]);
 
         return redirect()->route('user.shipping.zones.edit', $rate->shipping_zone_id)->with('success', __('Shipping rate updated successfully.'));

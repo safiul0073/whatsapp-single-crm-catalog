@@ -91,40 +91,91 @@ class ReferralService
     }
 
     /**
-     * How close a referrer is to the next sign-up milestone bonus, or null when the store has none.
+     * The referrer's login bonus ladder, how many invited friends have logged in, and the next target, or null when the store has none.
      *
-     * @return array{every: int, reward: string, referred: int, remaining: int}|null
+     * @return array{tiers: list<array{count: int, reward: string, reached: bool}>, referred: int, next: array{count: int, reward: string, remaining: int}, repeat_every: int, repeat_reward: string, every: int, reward: string, remaining: int}|null
      */
     public function milestoneProgress(ReferralSetting $settings, Customer $referrer): ?array
     {
-        $every = (int) $settings->signup_milestone_count;
-        if (! $settings->enabled || $every < 1 || (float) $settings->signup_milestone_reward <= 0) {
+        $tiers = $settings->milestoneTiers();
+        if (! $settings->enabled || $tiers === []) {
             return null;
         }
         $referred = $this->activeReferralCount($referrer->workspace_id, $referrer->id);
+        $last = end($tiers);
+        $next = null;
+        foreach ($tiers as $tier) {
+            if ($tier['count'] > $referred) {
+                $next = $tier;
+                break;
+            }
+        }
+        $next ??= ['count' => (intdiv($referred, $last['count']) + 1) * $last['count'], 'reward' => $last['reward']];
+        $previous = 0;
+        foreach ($tiers as $tier) {
+            if ($tier['count'] < $next['count']) {
+                $previous = $tier['count'];
+            }
+        }
+        if ($referred >= $last['count']) {
+            $previous = $next['count'] - $last['count'];
+        }
+        $remaining = $next['count'] - $referred;
 
-        return ['every' => $every, 'reward' => (string) $settings->signup_milestone_reward, 'referred' => $referred, 'remaining' => $every - ($referred % $every)];
+        return [
+            'tiers' => array_map(fn (array $tier): array => $tier + ['reached' => $referred >= $tier['count']], $tiers),
+            'referred' => $referred,
+            'next' => $next + ['remaining' => $remaining],
+            'repeat_every' => $last['count'],
+            'repeat_reward' => $last['reward'],
+            // Older apps read these: the size and reward of the step towards the next target.
+            'every' => $next['count'] - $previous,
+            'reward' => $next['reward'],
+            'remaining' => $remaining,
+        ];
     }
 
     /**
-     * Pay the referrer a fixed bonus each time their referred sign-ups reach a multiple of the store's milestone.
-     * The key holds the milestone size, so changing it never pays a level twice or pays past levels again.
+     * Rewards due when a referrer reaches exactly $count invited friends who logged in:
+     * each tier pays once at its count, then the last tier pays again at every multiple of its count.
+     *
+     * @param  list<array{count: int, reward: string}>  $tiers
+     */
+    public function milestoneRewardAt(array $tiers, int $count): ?string
+    {
+        if ($tiers === [] || $count < 1) {
+            return null;
+        }
+        foreach ($tiers as $tier) {
+            if ($tier['count'] === $count) {
+                return $tier['reward'];
+            }
+        }
+        $last = end($tiers);
+
+        return $count > $last['count'] && $count % $last['count'] === 0 ? $last['reward'] : null;
+    }
+
+    /**
+     * Pay the referrer the login bonus due at their new count of invited friends who logged in.
+     * The key holds the count reached, so changing tiers never pays a count twice.
      */
     private function awardSignupMilestone(ReferralSetting $settings, Referral $referral): void
     {
-        $every = (int) $settings->signup_milestone_count;
-        if ($every < 1 || (float) $settings->signup_milestone_reward <= 0) {
+        $tiers = $settings->milestoneTiers();
+        if ($tiers === []) {
             return;
         }
         $workspace = $referral->workspace_id;
         $referrer = $referral->referrer_customer_id;
         Customer::query()->where('workspace_id', $workspace)->lockForUpdate()->findOrFail($referrer);
         $count = $this->activeReferralCount($workspace, $referrer);
-        if ($count === 0 || $count % $every !== 0) {
+        $due = $this->milestoneRewardAt($tiers, $count);
+        if ($due === null) {
             return;
         }
-        $reward = OrderMoney::minor($settings->signup_milestone_reward, StoreOrderSetting::forWorkspace($workspace)->precision());
-        $this->wallet->post($workspace, $referrer, $reward, 'signup_milestone', "milestone:{$every}:{$referrer}:".intdiv($count, $every), $referral, "Bonus for {$count} referred sign-ups");
+        $reward = OrderMoney::minor($due, StoreOrderSetting::forWorkspace($workspace)->precision());
+        $this->wallet->post($workspace, $referrer, $reward, 'signup_milestone', "milestone:at:{$referrer}:{$count}", $referral, "Bonus: {$count} invited friends logged in");
     }
 
     private function activeReferralCount(int $workspace, int $referrer): int

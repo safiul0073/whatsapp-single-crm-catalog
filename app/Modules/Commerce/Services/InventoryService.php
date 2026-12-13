@@ -95,12 +95,14 @@ class InventoryService
      * One product's live variants laid out as a color x size grid, like the product editor's inventory step.
      * A product without colors gets a single unnamed row; without sizes a single unnamed column.
      *
-     * @return array{colors: list<array{name: string, hex: ?string}>, sizes: list<string>, cells: array<int, array<int, array<string, mixed>|null>>, total: int}
+     * @return array{colors: list<array{name: string, hex: ?string, color_id: ?int, pack_fulfillable: ?bool}>, sizes: list<string>, cells: array<int, array<int, array<string, mixed>|null>>, total: int}
      */
     public function matrix(Product $product): array
     {
         $threshold = $this->threshold($product->workspace_id);
         $variants = $product->variants()->where('status', '!=', 'archived')->with('color:id,name,hex_code')->orderBy('id')->get();
+        $ratios = $product->isWholesaleEnabled() ? $product->getEffectiveSizeRatios() : [];
+        $multiplier = max(1, (int) $product->ws_ratio_multiplier);
         $reserved = ProductVariant::reservedQuantities($variants->pluck('id'));
         $colors = [];
         $sizes = [];
@@ -110,7 +112,7 @@ class InventoryService
             $size = (string) ($variant->size ?? ($variant->attributes['size'] ?? ''));
             $ci = array_search($color, array_column($colors, 'name'), true);
             if ($ci === false) {
-                $colors[] = ['name' => $color, 'hex' => $variant->color?->hex_code];
+                $colors[] = ['name' => $color, 'hex' => $variant->color?->hex_code, 'color_id' => $variant->color_id, 'pack_fulfillable' => null];
                 $ci = count($colors) - 1;
             }
             $si = array_search($size, $sizes, true);
@@ -129,7 +131,20 @@ class InventoryService
                 'status' => $this->status($stock, $threshold),
                 'adjust_url' => route('user.commerce.inventory.adjust', $variant),
                 'history_url' => route('user.commerce.inventory.history', $variant),
+                'retail_price' => (string) ($product->single_piece_price ?? $variant->price),
+                'weight_kg' => (string) ($variant->weight_kg ?? $product->default_unit_weight_kg),
             ];
+        }
+        foreach ($colors as $ci => $color) {
+            $ratio = array_filter($ratios[$color['color_id']] ?? [], fn ($quantity): bool => (int) $quantity > 0);
+            if ($ratio === []) {
+                continue;
+            }
+            $colors[$ci]['pack_fulfillable'] = collect($ratio)->every(function ($quantity, $size) use ($cells, $ci, $sizes, $multiplier): bool {
+                $si = array_search((string) $size, $sizes, true);
+
+                return $si !== false && ($cells[$ci][$si]['available'] ?? 0) >= (int) $quantity * $multiplier;
+            });
         }
         foreach (array_keys($colors) as $ci) {
             foreach (array_keys($sizes) as $si) {
@@ -253,6 +268,7 @@ class InventoryService
                 'correction' => __('Stock count correction'),
                 'damaged' => __('Damaged or lost'),
                 'returned' => __('Customer return'),
+                'retail_transfer' => __('Moved to retail'),
                 default => __('Manual change'),
             },
             'product_edit' => __('Changed in product editor'),

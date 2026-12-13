@@ -116,6 +116,10 @@ class ProductService
                 $matrixColors = (array) ($data['stock_matrix_colors'] ?? []);
                 $matrixSizes = (array) ($data['stock_matrix_sizes'] ?? []);
                 $matrix = [];
+                $disabledColors = collect((array) ($data['stock_matrix_disabled'] ?? []))
+                    ->filter(fn (mixed $flag, mixed $ci): bool => filter_var($flag, FILTER_VALIDATE_BOOLEAN) && array_key_exists($ci, $matrixColors))
+                    ->map(fn (mixed $flag, mixed $ci): string => Str::lower(Str::squish((string) $matrixColors[$ci])))
+                    ->values()->all();
                 foreach ($data['stock_matrix'] as $ci => $row) {
                     foreach ((array) $row as $si => $qty) {
                         if (! array_key_exists($ci, $matrixColors) || ! array_key_exists($si, $matrixSizes)) {
@@ -129,6 +133,7 @@ class ProductService
                     foreach ($variants as &$v) {
                         $key = $matrixKey($v['attributes']['color'] ?? '', $v['attributes']['size'] ?? '');
                         $v['stock_quantity'] = $matrix[$key] ?? ($v['stock_quantity'] ?? 0);
+                        $v['status'] = in_array(Str::lower(Str::squish((string) ($v['attributes']['color'] ?? ''))), $disabledColors, true) ? 'inactive' : 'active';
                     }
                     unset($v);
                     $this->syncVariants($product, $variants);
@@ -610,9 +615,10 @@ class ProductService
             'default_unit_weight_kg' => array_key_exists('default_unit_weight_kg', $data) ? $data['default_unit_weight_kg'] : ($product?->default_unit_weight_kg ?? 0.030),
             'single_piece_price' => array_key_exists('single_piece_price', $data) ? $data['single_piece_price'] : $product?->single_piece_price,
             'wholesale_price' => array_key_exists('wholesale_price', $data) ? $data['wholesale_price'] : $product?->wholesale_price,
+            'suggested_resale_price' => array_key_exists('suggested_resale_price', $data) ? $data['suggested_resale_price'] : $product?->suggested_resale_price,
             'referral_commission_type' => array_key_exists('referral_commission_type', $data) ? ($data['referral_commission_type'] ?: null) : $product?->referral_commission_type,
             'referral_commission_value' => array_key_exists('referral_commission_type', $data) ? (($data['referral_commission_type'] ?? null) ? ($data['referral_commission_value'] ?? null) : null) : $product?->referral_commission_value,
-            'selling_mode' => array_key_exists('selling_mode', $data) ? $data['selling_mode'] : ($product?->selling_mode ?? 'both'),
+            'selling_mode' => array_key_exists('selling_mode', $data) ? $data['selling_mode'] : ($product?->selling_mode ?? 'wholesale'),
             'ws_enabled' => array_key_exists('ws_enabled', $data) ? (bool) $data['ws_enabled'] : ($product?->ws_enabled ?? false),
             'ws_min_sizes' => array_key_exists('ws_min_sizes', $data) ? ($data['ws_min_sizes'] !== null ? (int) $data['ws_min_sizes'] : null) : $product?->ws_min_sizes,
             'ws_color_moq' => array_key_exists('ws_color_moq', $data) ? (int) ($data['ws_color_moq'] ?? 1) : ($product?->ws_color_moq ?? 1),
@@ -633,7 +639,7 @@ class ProductService
         }
         $retailOnly ??= false;
 
-        foreach (['short_description', 'description', 'care_information', 'features', 'feature_highlights', 'shipping_countries', 'specifications', 'fit', 'set_includes', 'gender', 'season', 'shipping_info', 'delivery_time', 'fabric_gsm', 'material', 'single_piece_price', 'wholesale_price', 'ws_min_sizes', 'ws_size_ratios'] as $field) {
+        foreach (['short_description', 'description', 'care_information', 'features', 'feature_highlights', 'shipping_countries', 'specifications', 'fit', 'set_includes', 'gender', 'season', 'shipping_info', 'delivery_time', 'fabric_gsm', 'material', 'single_piece_price', 'wholesale_price', 'suggested_resale_price', 'ws_min_sizes', 'ws_size_ratios'] as $field) {
             if (array_key_exists($field, $data) && $data[$field] === null) {
                 $values[$field] = null;
             }

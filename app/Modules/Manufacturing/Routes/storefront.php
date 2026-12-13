@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Route;
  */
 $manufacturingRoutes = function (): void {
     Route::get('manufacturing/config', [InquiryController::class, 'config'])->name('manufacturing.config');
+    Route::get('manufacturing/factory', [InquiryController::class, 'factory'])->name('manufacturing.factory');
+    Route::get('manufacturing/gallery', [InquiryController::class, 'gallery'])->name('manufacturing.gallery');
     Route::middleware(AuthenticateCustomer::class)->prefix('me/manufacturing/inquiries')->name('manufacturing.inquiries.')->group(function (): void {
         Route::get('/', [InquiryController::class, 'index'])->name('index');
         Route::post('/', [InquiryController::class, 'store'])->name('store');

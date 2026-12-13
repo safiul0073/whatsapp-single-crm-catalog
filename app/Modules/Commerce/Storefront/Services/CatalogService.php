@@ -64,10 +64,11 @@ class CatalogService
     public function query(int $workspace, array $filters = []): Builder
     {
         $sellingModes = match ($filters['selling_mode'] ?? null) {
-            'wholesale' => ['wholesale', 'both'],
+            // Retail-only products are listed only where retail is asked for (Open Deals).
             'retail' => ['retail', 'both'],
+            // Direct lookups (product page, wishlist, reviews, sitemap) still find every product.
             'all' => ['retail', 'wholesale', 'both'],
-            default => ['retail', 'both'],
+            default => ['wholesale', 'both'],
         };
         if (! StoreFeatures::wholesaleEnabled($workspace)) {
             $sellingModes = ['retail', 'both'];

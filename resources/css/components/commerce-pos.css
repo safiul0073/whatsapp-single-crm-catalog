@@ -297,3 +297,120 @@
 .order-edit-meta {
   @apply text-xs text-body;
 }
+
+.order-edit-line-short {
+  @apply border-l-2 border-l-error bg-error/5;
+}
+
+.order-edit-more {
+  @apply inline-flex h-6 items-center rounded-full border border-border-default px-2 text-xs font-semibold text-body transition hover:border-primary/60 hover:text-title;
+}
+
+.order-edit-stock-alert {
+  @apply flex items-start gap-1.5 text-xs font-semibold text-error;
+}
+
+.order-edit-merge {
+  @apply flex flex-wrap items-center gap-2 rounded-md bg-warning/10 px-2 py-1 text-xs text-title;
+}
+
+.order-edit-thumb {
+  @apply size-8 shrink-0 rounded-md border border-border-soft object-cover;
+}
+
+/* Edit order: custom order boxes (retail pieces packed together, sized by weight) */
+.order-box {
+  @apply space-y-2 rounded-lg border border-border-default bg-bg-elevated p-3;
+}
+
+.order-box-error {
+  @apply border-error/60;
+}
+
+.order-box-head {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.order-box-icon {
+  @apply inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-lg text-primary;
+}
+
+.order-box-meter {
+  @apply block h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-section;
+}
+
+.order-box-meter::-webkit-meter-bar {
+  @apply h-1.5 rounded-full border-0 bg-section;
+}
+
+.order-box-meter::-webkit-meter-optimum-value {
+  @apply rounded-full bg-primary;
+}
+
+.order-box-meter::-webkit-meter-suboptimum-value {
+  @apply rounded-full bg-warning;
+}
+
+.order-box-meter::-webkit-meter-even-less-good-value {
+  @apply rounded-full bg-error;
+}
+
+.order-box-meter::-moz-meter-bar {
+  @apply rounded-full bg-primary;
+}
+
+.order-box-note {
+  @apply rounded-md bg-primary/5 px-2 py-1 text-xs text-title;
+}
+
+.order-box-note-error {
+  @apply bg-error/10 font-semibold text-error;
+}
+
+.order-box-rows {
+  @apply divide-y divide-border-soft rounded-md border border-border-soft;
+}
+
+.order-box-row {
+  @apply space-y-2 px-3 py-2.5;
+}
+
+.order-box-sizes {
+  @apply flex flex-wrap gap-1.5;
+}
+
+.order-box-size {
+  @apply inline-flex h-8 items-stretch overflow-hidden rounded-md border border-border-default text-xs text-body transition;
+}
+
+.order-box-size > button {
+  @apply px-1.5 text-body transition hover:bg-section hover:text-title;
+}
+
+.order-box-size > input {
+  @apply w-10 border-x border-border-default bg-bg-elevated text-center text-xs font-semibold text-title focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none;
+}
+
+.order-box-size-label {
+  @apply inline-flex min-w-8 items-center justify-center border-e border-border-default bg-section px-1.5 font-semibold text-title;
+}
+
+.order-box-size-on {
+  @apply border-primary;
+}
+
+.order-box-size-on > .order-box-size-label {
+  @apply bg-primary text-white;
+}
+
+.order-box-size-out {
+  @apply opacity-50;
+}
+
+.order-box-picker {
+  @apply flex flex-wrap items-center gap-2 rounded-md bg-section px-2 py-2;
+}
+
+.order-box-add {
+  @apply inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline;
+}

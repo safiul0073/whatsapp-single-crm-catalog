@@ -109,9 +109,15 @@ Alpine.data('commercePos', () => {
                 this.loadProducts();
             } catch (error) { this.notify(error.message); }
         },
+        sellsIn(product) {
+            return this.mode === 'retail' ? ['retail', 'both'].includes(product.mode) : Boolean(product.wholesale_enabled);
+        },
+        modeProducts() {
+            return this.products.filter(product => this.sellsIn(product));
+        },
         canSell(product) {
             if (!product.available) return false;
-            return this.mode === 'retail' ? ['retail', 'both'].includes(product.mode) : product.wholesale_enabled;
+            return this.sellsIn(product);
         },
         displayPrice(product) {
             if (this.mode === 'retail') return this.money(product.single_piece_price || product.variants[0]?.price);

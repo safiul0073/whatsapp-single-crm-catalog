@@ -10,6 +10,10 @@
                 <p class="text-sm text-neutral-500 mt-1">{{ __('Manage regions and the rates customers pay for shipping.') }}</p>
             </div>
             <div class="grid grid-flow-col sm:auto-cols-max justify-start sm:justify-end gap-2">
+                <x-ui.button tag="a" href="{{ route('user.shipping.rate-sheets.create') }}" variant="outline">
+                    <i class="ph ph-upload-simple"></i>
+                    <span>{{ __('Upload rate sheet') }}</span>
+                </x-ui.button>
                 <x-ui.button tag="a" href="{{ route('user.shipping.zones.create') }}" variant="primary">
                     <i class="ph ph-plus"></i>
                     <span>{{ __('Create Zone') }}</span>

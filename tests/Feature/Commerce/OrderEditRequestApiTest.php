@@ -82,7 +82,8 @@ it('blocks editing until the owner approves, then allows exactly one edit', func
         ->assertJsonPath('data.can_edit', true)
         ->assertJsonPath('data.edit_request.status', 'approved')
         ->assertJsonPath('data.edit_lines.0.variant_id', $this->variant->id)
-        ->assertJsonPath('data.edit_lines.0.quantity', 2);
+        ->assertJsonPath('data.edit_lines.0.quantity', 2)
+        ->assertJsonStructure(['data' => ['edit_lines' => [['image_url', 'unit_price', 'line_total']]]]);
     $this->postJson(($this->url)('/edit/preview'), ($this->retail)(3), $this->auth)->assertOk()
         ->assertJsonPath('data.previous_total', '45.00')->assertJsonPath('data.total', '65.00')->assertJsonPath('data.difference', '20.00');
 

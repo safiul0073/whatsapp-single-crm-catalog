@@ -2,6 +2,7 @@
 
 namespace App\Modules\Manufacturing\Models;
 
+use App\Modules\Media\Models\Media as LibraryMedia;
 use Illuminate\Database\Eloquent\Model;
 
 class ManufacturingSetting extends Model
@@ -22,6 +23,7 @@ class ManufacturingSetting extends Model
         return [
             'enabled' => 'boolean',
             'options' => 'array',
+            'profile' => 'array',
             'default_margin_percent' => 'decimal:2',
         ];
     }
@@ -46,5 +48,43 @@ class ManufacturingSetting extends Model
             'sizes' => array_values(array_filter((array) ($options['sizes'] ?? self::DEFAULT_OPTIONS['sizes']))),
             'customizations' => array_values(array_intersect((array) ($options['customizations'] ?? self::DEFAULT_OPTIONS['customizations']), self::DEFAULT_OPTIONS['customizations'])),
         ];
+    }
+
+    public const PROFILE_TEXT_FIELDS = ['name', 'tagline', 'about', 'location', 'established_year', 'workers', 'monthly_capacity', 'area_sqft', 'lead_time'];
+
+    public const PROFILE_LIST_FIELDS = ['certifications', 'machines', 'capabilities', 'clients'];
+
+    /**
+     * The public factory profile, every key present, with the cover image resolved to a URL.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolvedProfile(): array
+    {
+        $profile = is_array($this->profile) ? $this->profile : [];
+        $resolved = [];
+        foreach (self::PROFILE_TEXT_FIELDS as $key) {
+            $value = $profile[$key] ?? null;
+            $resolved[$key] = is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
+        }
+        foreach (self::PROFILE_LIST_FIELDS as $key) {
+            $resolved[$key] = array_values(array_filter(array_map('strval', (array) ($profile[$key] ?? [])), fn (string $value): bool => trim($value) !== ''));
+        }
+        $resolved['highlights'] = array_values(array_filter(array_map(
+            fn ($row): array => ['title' => trim((string) ($row['title'] ?? '')), 'text' => trim((string) ($row['text'] ?? ''))],
+            (array) ($profile['highlights'] ?? []),
+        ), fn (array $row): bool => $row['title'] !== ''));
+        $resolved['cover_media_id'] = isset($profile['cover_media_id']) ? (int) $profile['cover_media_id'] : null;
+        $cover = $resolved['cover_media_id'] ? LibraryMedia::query()->find($resolved['cover_media_id']) : null;
+        $resolved['cover_url'] = $cover?->isImage() ? $cover->variantUrl('large') : null;
+
+        return $resolved;
+    }
+
+    public function hasProfile(): bool
+    {
+        $profile = $this->resolvedProfile();
+
+        return $profile['about'] !== null || $profile['name'] !== null;
     }
 }

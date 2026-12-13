@@ -44,6 +44,7 @@ class CreateUnifiedOrderRequest extends FormRequest
             'groups.*.box_count' => ['required_if:groups.*.mode,wholesale', 'integer', 'min:1', 'max:100'],
             'groups.*.size_quantities' => ['prohibited'],
             'groups.*.pack_snapshot' => ['prohibited'],
+            'groups.*.variant_quantities' => ['prohibited'],
             'subtotal' => ['prohibited'], 'total' => ['prohibited'], 'groups.*.price' => ['prohibited'], 'groups.*.unit_price' => ['prohibited'], 'groups.*.line_total' => ['prohibited'],
             'groups.*.ratio' => ['prohibited'], 'groups.*.pack_sizes' => ['prohibited'],
             'adjustments' => ['sometimes', 'array', 'max:10'],

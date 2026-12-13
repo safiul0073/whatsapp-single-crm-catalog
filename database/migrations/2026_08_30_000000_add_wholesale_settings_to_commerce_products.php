@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('commerce_products', function (Blueprint $table) {
-            $table->string('selling_mode')->default('both');
+            $table->string('selling_mode')->default('wholesale');
             $table->boolean('ws_enabled')->default(false);
             $table->unsignedInteger('ws_min_sizes')->nullable();
             $table->unsignedInteger('ws_color_moq')->default(1);

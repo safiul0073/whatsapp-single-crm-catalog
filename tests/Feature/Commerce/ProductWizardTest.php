@@ -40,7 +40,7 @@ function wizardImage(User $user): Media
 it('round trips all nine wizard steps without resetting previously saved fields', function (): void {
     $this->post(route('user.commerce.products.store'), [
         'name' => 'Wizard Tee', 'slug' => 'custom-wizard-tee', 'status' => 'active',
-        'single_piece_price' => 20, 'wholesale_price' => 12, 'selling_mode' => 'both',
+        'single_piece_price' => 20, 'wholesale_price' => 12, 'selling_mode' => 'wholesale',
         'country_of_origin' => 'BD', 'short_description' => 'A demo tee',
     ])->assertSessionHasNoErrors()->assertRedirect();
     $product = Product::query()->sole();

@@ -10,7 +10,7 @@
 <x-layouts.user :title="__('Inventory')">
     <div
         class="space-y-6"
-        x-data="commerceInventory(@js(['summary' => $summary, 'threshold' => $threshold, 'labels' => ['discardTitle' => __('Discard unsaved changes?'), 'discard' => __('You changed stock for some sizes but did not save. Closing now will throw those changes away.'), 'discardButton' => __('Discard changes'), 'keepEditing' => __('Keep editing'), 'cancel' => __('Cancel'), 'removeColorTitle' => __('Remove :color?'), 'removeColorButton' => __('Remove'), 'removeColorConfirm' => __('Its :variants sizes (:units units in stock) will no longer be sold. Sizes with past orders are archived to keep order history.'), 'removeColorDirty' => __('Your unsaved stock changes will be lost.'), 'removeColorError' => __('Could not remove this color'), 'historyError' => __('Could not load the stock history.'), 'productError' => __('Could not load this product.'), 'saved' => __('Stock updated'), 'saveError' => __('Could not update stock')]]))"
+        x-data="commerceInventory(@js(['summary' => $summary, 'threshold' => $threshold, 'labels' => ['discardTitle' => __('Discard unsaved changes?'), 'discard' => __('You changed stock for some sizes but did not save. Closing now will throw those changes away.'), 'discardButton' => __('Discard changes'), 'keepEditing' => __('Keep editing'), 'cancel' => __('Cancel'), 'removeColorTitle' => __('Remove :color?'), 'removeColorButton' => __('Remove'), 'removeColorConfirm' => __('Its :variants sizes (:units units in stock) will no longer be sold. Sizes with past orders are archived to keep order history.'), 'removeColorDirty' => __('Your unsaved stock changes will be lost.'), 'removeColorError' => __('Could not remove this color'), 'historyError' => __('Could not load the stock history.'), 'productError' => __('Could not load this product.'), 'saved' => __('Stock updated'), 'saveError' => __('Could not update stock'), 'moveRetailDirty' => __('Save or reset your stock changes before moving sizes to retail.'), 'moveRetailError' => __('Could not move these sizes to retail')]]))"
         @inventory-updated.window="onUpdated($event)"
     >
         <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -190,7 +190,15 @@
                                                                 :aria-label="'{{ __('Remove color') }} ' + color.name" :title="'{{ __('Remove color') }} ' + color.name">
                                                             <i class="ph" :class="product.removingColor === ci ? 'ph-spinner animate-spin' : 'ph-trash'"></i>
                                                         </button>
+                                                        <button type="button" x-show="canMoveToRetail(ci)"
+                                                                class="grid h-6 w-6 place-items-center rounded-sm text-neutral-400 transition hover:bg-primary/10 hover:text-primary focus:opacity-100 disabled:cursor-not-allowed sm:opacity-0 sm:group-hover/row:opacity-100"
+                                                                :class="{ 'sm:opacity-100 text-warning': color.pack_fulfillable === false }"
+                                                                @click="openMoveToRetail(ci)" :disabled="product.saving || product.removingColor !== null"
+                                                                :aria-label="'{{ __('Move to retail') }} · ' + color.name" :title="'{{ __('Move to retail') }} · ' + color.name">
+                                                            <i class="ph ph-storefront"></i>
+                                                        </button>
                                                     @endif
+                                                    <span x-show="color.pack_fulfillable === false" x-cloak class="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning" title="{{ __('Some sizes are too low to fill a wholesale pack. Move the rest to retail to sell them.') }}">{{ __('Ratio broken') }}</span>
                                                 </span>
                                             </td>
                                             <template x-for="(cell, si) in product.cells[ci]" :key="si">
@@ -261,6 +269,10 @@
                 </x-slot:footer>
             @endif
         </x-ui.drawer>
+
+        @if ($canManage)
+            @include('commerce::user.inventory.move-to-retail-modal')
+        @endif
 
         <x-ui.drawer id="inventory-history-drawer" :title="__('Stock history')">
             <div class="space-y-4">

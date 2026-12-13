@@ -204,9 +204,21 @@
             </div>
         @endif
 
+        @if ($product?->retailSource)
+            <div class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-4 py-2.5 text-sm text-body" data-retail-copy-notice>
+                <i class="ph ph-storefront text-primary"></i>
+                <span>{{ __('Retail copy for custom orders. Its pieces were moved from the wholesale product.') }}</span>
+                <a href="{{ route('user.commerce.products.edit', ['product' => $product->retailSource, 'step' => 5]) }}" class="font-semibold text-primary hover:underline">{{ __('Open :product (wholesale)', ['product' => $product->retailSource->name]) }}</a>
+            </div>
+        @endif
+
         {{-- STEP 1: Basic Information --}}
         @if($currentStep === 1)
-            <form method="POST" action="{{ $isEdit ? route('user.commerce.products.details.update', $product) : route('user.commerce.products.store') }}" class="space-y-6" @submit="markSaved()">
+            @php
+                $kinds = $kinds ?? ['wholesale', 'retail'];
+                $selectedKind = old('selling_mode', in_array($productKind ?? null, $kinds, true) ? $productKind : (count($kinds) === 1 ? $kinds[0] : ''));
+            @endphp
+            <form method="POST" action="{{ $isEdit ? route('user.commerce.products.details.update', $product) : route('user.commerce.products.store') }}" class="space-y-6" @submit="markSaved()" x-data="{ kind: @js($selectedKind) }">
                 @csrf @if($isEdit) @method('PUT') @endif
                 <input type="hidden" name="next_step" value="2">
 
@@ -215,6 +227,32 @@
                     <p class="text-xs text-neutral-500 mt-0.5">{{ __('Enter the core title, SKU, short excerpt description, and prices for this product.') }}</p>
 
                     <div class="mt-6 grid gap-5 md:grid-cols-2">
+                        {{-- Product kind: each product is retail or wholesale, never both --}}
+                        @if(count($kinds) > 1)
+                        <fieldset class="md:col-span-2" data-product-kind>
+                            <legend class="form-label text-xs font-bold uppercase tracking-wider text-neutral-700">{{ __('Product kind *') }}</legend>
+                            @if(($productKind ?? null) === 'both' && ! old('selling_mode'))
+                                <p class="mb-2 flex items-center gap-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"><i class="ph ph-warning-circle"></i>{{ __('This product sells as both retail and wholesale today. Pick one kind to save it.') }}</p>
+                            @endif
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                @foreach($kinds as $kind)
+                                    <label class="flex cursor-pointer items-start gap-3 rounded-md border p-4 transition" :class="kind === @js($kind) ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-neutral-200 hover:border-neutral-300'">
+                                        <input type="radio" name="selling_mode" value="{{ $kind }}" class="mt-1" x-model="kind" required>
+                                        <span>
+                                            <span class="flex items-center gap-1.5 text-sm font-bold text-neutral-900"><i @class(['ph', 'ph-package' => $kind === 'wholesale', 'ph-t-shirt' => $kind === 'retail'])></i>{{ $kind === 'retail' ? __('Retail') : __('Wholesale') }}</span>
+                                            <span class="mt-0.5 block text-xs text-neutral-500">{{ $kind === 'retail' ? __('Sold as single pieces. Customers also put these in Custom Order boxes.') : __('Sold in bulk with MOQ, size ratios and wholesale prices.') }}</span>
+                                        </span>
+                                    </label>
+                                @endforeach
+                            </div>
+                            @error('selling_mode')
+                                <p class="text-xs font-semibold text-red-600 mt-1">{{ $message }}</p>
+                            @enderror
+                        </fieldset>
+                        @else
+                            <input type="hidden" name="selling_mode" value="{{ $kinds[0] }}">
+                        @endif
+
                         {{-- Product Name --}}
                         <div>
                             <label class="form-label text-xs font-bold uppercase tracking-wider text-neutral-700" for="product_name">{{ __('Product Name *') }}</label>
@@ -243,11 +281,11 @@
                         </div>
 
                         {{-- Wholesale Price --}}
-                        @if($wholesaleEnabled)
-                        <div class="rounded-md border border-emerald-500/30 bg-emerald-50/30 p-4">
+                        @if(in_array('wholesale', $kinds, true))
+                        <div class="rounded-md border border-emerald-500/30 bg-emerald-50/30 p-4" x-show="kind === 'wholesale'" x-cloak>
                             <label class="form-label text-xs font-bold uppercase tracking-wider text-emerald-800" for="wholesale_price">{{ __('Wholesale Price *') }}</label>
                             <div class="flex items-center gap-2 mt-1">
-                                <input id="wholesale_price" type="number" step="0.01" min="0.01" class="form-input font-bold text-emerald-700 flex-1 @error('wholesale_price') border-red-500 ring-1 ring-red-500 @enderror" name="wholesale_price" required value="{{ old('wholesale_price', $product?->wholesale_price ?? "") }}" placeholder="800">
+                                <input id="wholesale_price" type="number" step="0.01" min="0.01" class="form-input font-bold text-emerald-700 flex-1 @error('wholesale_price') border-red-500 ring-1 ring-red-500 @enderror" name="wholesale_price" :required="kind === 'wholesale'" :disabled="kind !== 'wholesale'" value="{{ old('wholesale_price', $product?->wholesale_price ?? "") }}" placeholder="800">
                                 <span class="rounded-md bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800">USD</span>
                             </div>
                             @error('wholesale_price')
@@ -282,13 +320,26 @@
                         @endif
 
                         {{-- Retail Price --}}
-                        <div class="rounded-md border border-border/80 bg-neutral-50/50 p-4">
+                        <div class="rounded-md border border-border/80 bg-neutral-50/50 p-4" x-show="kind !== 'wholesale'" x-cloak>
                             <label class="form-label text-xs font-bold uppercase tracking-wider text-neutral-700" for="single_piece_price">{{ __('Retail Price') }}</label>
                             <div class="flex items-center gap-2 mt-1">
                                 <input id="single_piece_price" type="number" step="0.01" min="0.01" class="form-input font-bold flex-1 @error('single_piece_price') border-red-500 ring-1 ring-red-500 @enderror" name="single_piece_price" value="{{ old('single_piece_price', $product?->single_piece_price ?? "") }}" placeholder="1200">
                                 <span class="rounded-md bg-neutral-200 px-3 py-2 text-xs font-bold text-neutral-700">USD</span>
                             </div>
                             @error('single_piece_price')
+                                <p class="text-xs font-semibold text-red-600 mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        {{-- Suggested resale price (Open Deals profit calculator) --}}
+                        <div class="rounded-md border border-border/80 bg-neutral-50/50 p-4" x-show="kind !== 'wholesale'" x-cloak>
+                            <label class="form-label text-xs font-bold uppercase tracking-wider text-neutral-700" for="suggested_resale_price">{{ __('Suggested resale price (optional)') }}</label>
+                            <div class="flex items-center gap-2 mt-1">
+                                <input id="suggested_resale_price" type="number" step="0.01" min="0.01" class="form-input flex-1 @error('suggested_resale_price') border-red-500 ring-1 ring-red-500 @enderror" name="suggested_resale_price" value="{{ old('suggested_resale_price', $product?->suggested_resale_price ?? "") }}" placeholder="{{ __('e.g. 24.99') }}">
+                                <span class="rounded-md bg-neutral-200 px-3 py-2 text-xs font-bold text-neutral-700">USD</span>
+                            </div>
+                            <p class="text-[11px] text-neutral-500 mt-1">{{ __('Prefills the resale profit calculator on Open Deals. Shoppers can change it.') }}</p>
+                            @error('suggested_resale_price')
                                 <p class="text-xs font-semibold text-red-600 mt-1">{{ $message }}</p>
                             @enderror
                         </div>
@@ -976,11 +1027,13 @@
                     $matrixHasGrid = count($matrixColors) > 0 && count($matrixSizes) > 0;
                     $matrixStock = [];
                     $matrixReserved = [];
+                    $matrixDisabled = [];
                     $matrixHeld = $product->variants->isNotEmpty() ? \App\Modules\Commerce\Models\ProductVariant::reservedQuantities($product->variants->pluck('id')) : [];
                     // Live variants first: an archived duplicate (kept for old orders) must not hide the stock being edited.
                     $matrixVariants = $product->variants->sortBy(fn ($v) => $v->status === 'archived' ? 1 : 0)->values();
                     if ($matrixHasGrid) {
                         foreach ($matrixColors as $ci => $mColor) {
+                            $colorVariantStatuses = [];
                             foreach ($matrixSizes as $si => $mSize) {
                                 $mColorKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mColor));
                                 $mSizeKey = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) $mSize));
@@ -988,18 +1041,18 @@
                                 $existingVariant = $matrixVariants->first(fn ($v) => (($mColorModel && $v->color_id === $mColorModel->id) || \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['color'] ?? ''))) === $mColorKey) && \Illuminate\Support\Str::lower(\Illuminate\Support\Str::squish((string) ($v->attributes['size'] ?? $v->size))) === $mSizeKey);
                                 $matrixStock[$ci][$si] = (int) old("stock_matrix.{$ci}.{$si}", $existingVariant?->stock_quantity ?? 0);
                                 $matrixReserved[$ci][$si] = $existingVariant ? ($matrixHeld[$existingVariant->id] ?? 0) : 0;
+                                if ($existingVariant) {
+                                    $colorVariantStatuses[] = $existingVariant->status;
+                                }
                             }
+                            $matrixDisabled[$ci] = (bool) old("stock_matrix_disabled.{$ci}", $colorVariantStatuses !== [] && ! in_array('active', $colorVariantStatuses, true));
                         }
                     }
                     $matrixColorHex = $product->colors->mapWithKeys(fn ($c) => [strtolower((string) ($c->name ?: $c->hex_code)) => $c->hex_code])->all();
                 @endphp
                 <section class="bg-white -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 border-b border-neutral-200"
-                    x-data="{
-                        stockGrid: @js($matrixStock),
-                        rowTotal(ci) { return Object.values(this.stockGrid[ci] || {}).reduce((s, v) => s + (parseInt(v) || 0), 0); },
-                        colTotal(si) { return Object.values(this.stockGrid).reduce((s, row) => s + (parseInt(row[si]) || 0), 0); },
-                        get grandTotal() { return Object.keys(this.stockGrid).reduce((s, ci) => s + this.rowTotal(ci), 0); },
-                    }">
+                    x-data="commerceProductStock(@js(['stockGrid' => $matrixStock, 'disabledColors' => $matrixDisabled, 'colors' => array_values($matrixColors), 'sizes' => array_values($matrixSizes), 'retailMove' => $retailMove, 'labels' => ['moveRetailDirty' => __('Save your stock changes before moving sizes to retail.'), 'moveRetailError' => __('Could not move these sizes to retail')]]))"
+                    data-product-stock>
                     <h2 class="text-lg font-bold text-neutral-900">{{ __('Pricing & Inventory') }}</h2>
                     <p class="text-xs text-neutral-500 mt-0.5">{{ __('Configure minimum order quantities, stock numbers, and optional bulk price breaks.') }}</p>
 
@@ -1034,7 +1087,15 @@
                         {{-- Color × Size Inventory Matrix --}}
                         <div class="mt-8 border-t border-neutral-200 pt-5">
                             <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-800">{{ __('Inventory by Color & Size') }}</h3>
-                            <p class="text-[11px] text-neutral-500 mb-3">{{ __('Enter the piece count for each color and size. Totals update automatically.') }}</p>
+                            <p class="text-[11px] text-neutral-500 mb-3">{{ __('Enter the piece count for each color and size. Totals update automatically. Use the eye icon to hide a color from the store; hidden colors are not counted in totals.') }}</p>
+                            @if ($retailMove)
+                                <p class="text-[11px] text-neutral-500 mb-3" data-move-to-retail-hint>{{ __('When a color has a size lower than the others, hover that size and use “Move extra to retail”. Every size drops to that count and the extra pieces go to the Custom Order page.') }}</p>
+                                <div class="mb-3 flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800" x-show="retailEditUrl" x-cloak>
+                                    <i class="ph ph-check-circle"></i>
+                                    <span>{{ __('Moved to the retail copy of this product.') }}</span>
+                                    <a class="font-semibold underline" :href="retailEditUrl">{{ __('Open retail product') }}</a>
+                                </div>
+                            @endif
                             @if (collect($matrixReserved)->flatten()->sum() > 0)
                                 <p class="text-[11px] text-amber-700 mb-3">{{ __('Some pieces are reserved by unpaid orders. The storefront only sells on-hand stock minus reserved pieces, so a color can show as sold out while it still has stock here.') }}</p>
                             @endif
@@ -1055,17 +1116,31 @@
                                     </thead>
                                     <tbody class="divide-y divide-neutral-100">
                                         @foreach($matrixColors as $ci => $mColor)
-                                            <tr>
+                                            <tr :class="isColorDisabled({{ $ci }}) && 'bg-neutral-50 opacity-50'" data-color-row="{{ $mColor }}">
                                                 <td class="px-3 py-2 font-semibold text-neutral-800 whitespace-nowrap">
                                                     <span class="inline-flex items-center gap-2">
+                                                        <button type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
+                                                                @click="toggleColor({{ $ci }})" data-toggle-color="{{ $mColor }}"
+                                                                :title="isColorDisabled({{ $ci }}) ? @js(__('Show this color in the store')) : @js(__('Hide this color from the store'))"
+                                                                :aria-pressed="isColorDisabled({{ $ci }}) ? 'true' : 'false'" aria-label="{{ __('Show or hide color') }} · {{ $mColor }}">
+                                                            <i class="ph" :class="isColorDisabled({{ $ci }}) ? 'ph-eye-slash' : 'ph-eye'"></i>
+                                                        </button>
                                                         <span class="h-3.5 w-3.5 rounded-full border border-neutral-300" style="background-color: {{ $matrixColorHex[strtolower($mColor)] ?? $mColor }}"></span>
                                                         {{ $mColor }}
                                                     </span>
                                                     <input type="hidden" name="stock_matrix_colors[{{ $ci }}]" value="{{ $mColor }}">
+                                                    <input type="hidden" name="stock_matrix_disabled[{{ $ci }}]" :value="isColorDisabled({{ $ci }}) ? 1 : 0" value="{{ $matrixDisabled[$ci] ? 1 : 0 }}">
                                                 </td>
                                                 @foreach($matrixSizes as $si => $mSize)
-                                                    <td class="px-1.5 py-1.5">
+                                                    <td class="group relative px-1.5 py-1.5">
                                                         <input type="number" min="0" class="form-input h-9 w-full min-w-16 text-center text-sm font-bold" name="stock_matrix[{{ $ci }}][{{ $si }}]" x-model.number="stockGrid[{{ $ci }}][{{ $si }}]" placeholder="0">
+                                                        @if ($retailMove)
+                                                            <button type="button" class="absolute inset-x-1.5 -bottom-1 z-10 flex items-center justify-center gap-1 rounded bg-primary px-1 py-0.5 text-[10px] font-semibold text-white opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed"
+                                                                    x-show="!isColorDisabled({{ $ci }}) && canLevel({{ $ci }}, {{ $si }})" x-cloak @click="openLevel({{ $ci }})" :disabled="retail.saving"
+                                                                    data-level-cell="{{ $mColor }}|{{ $mSize }}" aria-label="{{ __('Move extra to retail') }} · {{ $mColor }}">
+                                                                <i class="ph ph-storefront"></i> {{ __('Move extra to retail') }}
+                                                            </button>
+                                                        @endif
                                                         @if ($matrixReserved[$ci][$si] > 0)
                                                             <p class="mt-0.5 text-center text-[10px] font-semibold text-amber-700" title="{{ __('Held by unpaid orders; shoppers cannot buy these pieces until the orders are paid, cancelled or expire.') }}">{{ __(':count reserved', ['count' => $matrixReserved[$ci][$si]]) }}</p>
                                                         @endif
@@ -1087,6 +1162,9 @@
                                 </table>
                             </div>
                         </div>
+                        @if ($retailMove)
+                            @include('commerce::user.inventory.move-to-retail-modal')
+                        @endif
                     @endif
 
                     {{-- Price Break Rules (Optional) --}}

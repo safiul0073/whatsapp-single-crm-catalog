@@ -19,6 +19,7 @@ class ShippingMethod extends Model
         'estimated_delivery_min_days',
         'estimated_delivery_max_days',
         'is_active',
+        'round_up_to_kg',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ class ShippingMethod extends Model
             'is_active' => 'boolean',
             'estimated_delivery_min_days' => 'integer',
             'estimated_delivery_max_days' => 'integer',
+            'round_up_to_kg' => 'decimal:3',
         ];
     }
 

@@ -64,6 +64,7 @@ return new class extends Migration
             $table->foreignId('brand_id')->nullable()->constrained('commerce_brands')->nullOnDelete();
             $table->foreignId('audience_id')->nullable()->constrained('commerce_audiences')->nullOnDelete();
             $table->foreignIdFor(Media::class, 'primary_media_id')->nullable()->constrained('media')->nullOnDelete();
+            $table->foreignId('retail_source_product_id')->nullable()->constrained('commerce_products')->nullOnDelete();
             $table->string('name');
             $table->string('slug');
             $table->string('sku')->nullable();

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Manufacturing\Http\Requests\StorefrontInquiryRequest;
+use App\Modules\Manufacturing\Models\GalleryItem;
 use App\Modules\Manufacturing\Models\Inquiry;
 use App\Modules\Manufacturing\Models\InquiryFile;
 use App\Modules\Manufacturing\Models\ManufacturingOrder;
@@ -74,7 +75,58 @@ class InquiryController extends Controller
                     'fabrics' => array_values((array) $type->fabrics),
                     'gsm_options' => array_values(array_map('intval', (array) $type->gsm_options)),
                 ])->values()->all(),
+            'has_factory_profile' => $settings->hasProfile(),
+            'gallery_count' => $this->galleryQuery($workspace->id)->count(),
         ]]);
+    }
+
+    public function factory(Request $request): JsonResponse
+    {
+        $workspace = $this->enabledWorkspace($request);
+        $settings = ManufacturingSetting::forWorkspace($workspace->id);
+        $query = $this->galleryQuery($workspace->id);
+
+        return response()->json(['data' => [
+            'profile' => collect($settings->resolvedProfile())->except('cover_media_id')->all(),
+            'min_qty' => (int) $settings->default_min_qty,
+            'product_types' => ProductType::query()->where('workspace_id', $workspace->id)->where('active', true)->orderBy('position')->orderBy('id')->get()
+                ->map(fn (ProductType $type): array => ['id' => $type->id, 'name' => $type->name, 'description' => $type->description, 'image' => $type->image, 'min_qty' => (int) $type->min_qty])
+                ->values()->all(),
+            'gallery_count' => (clone $query)->count(),
+            'gallery' => $query->limit(8)->get()->map(fn (GalleryItem $item): array => $item->toStorefront())->values()->all(),
+        ]]);
+    }
+
+    public function gallery(Request $request): JsonResponse
+    {
+        $workspace = $this->enabledWorkspace($request);
+        $category = in_array($request->query('category'), GalleryItem::CATEGORIES, true) ? $request->query('category') : null;
+        $base = $this->galleryQuery($workspace->id);
+        $page = (clone $base)->when($category, fn (Builder $query) => $query->where('category', $category))->paginate(24);
+
+        return response()->json([
+            'data' => collect($page->items())->map(fn (GalleryItem $item): array => $item->toStorefront())->values()->all(),
+            'categories' => (clone $base)->reorder()->distinct()->pluck('category')->sort()->values()->all(),
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
+        ]);
+    }
+
+    private function enabledWorkspace(Request $request): Workspace
+    {
+        $workspace = $request->attributes->get('store_workspace');
+        abort_unless($workspace instanceof Workspace && $this->inquiries->enabled($workspace->id), 404);
+
+        return $workspace;
+    }
+
+    /**
+     * Active gallery items whose library file still exists, in display order.
+     */
+    private function galleryQuery(int $workspaceId): Builder
+    {
+        return GalleryItem::query()->where('workspace_id', $workspaceId)->where('active', true)
+            ->whereHas('media', fn (Builder $query) => $query->whereIn('type', ['image', 'video']))
+            ->with(['media', 'productType'])->orderBy('position')->orderBy('id');
     }
 
     public function index(StorefrontInquiryRequest $request): JsonResponse

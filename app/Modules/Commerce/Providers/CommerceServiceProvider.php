@@ -15,8 +15,10 @@ use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Console\ImportLegacy;
 use App\Modules\Commerce\Storefront\Console\ProvisionStore;
 use App\Modules\Commerce\Storefront\Console\RefreshProductRatings;
+use App\Modules\Commerce\Storefront\Console\SeasonalCategories;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\LiveStream;
+use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Services\CmsService;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
@@ -58,6 +60,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         ProductMedia::deleted(fn ($media) => RevalidateStorefront::dispatch($media->workspace_id, ['all'])->afterCommit());
         Category::saved(fn ($category) => RevalidateStorefront::dispatch($category->workspace_id, ['all'])->afterCommit());
         Category::deleted(fn ($category) => RevalidateStorefront::dispatch($category->workspace_id, ['all'])->afterCommit());
+        ReferralSetting::saved(fn (ReferralSetting $settings) => RevalidateStorefront::dispatch((int) $settings->workspace_id, ['referral/program'])->afterCommit());
         StorefrontSetting::saved(function (StorefrontSetting $setting): void {
             CmsService::forgetSettingsCache((int) $setting->workspace_id);
             StoreFeatures::flush();
@@ -79,7 +82,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
                 ->unique()
                 ->each(fn (int $workspaceId) => RevalidateStorefront::dispatch($workspaceId, ['all']));
         });
-        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class]);
+        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class, SeasonalCategories::class]);
     }
 
     public function register(): void
