@@ -7,7 +7,7 @@
     $baseDir = rtrim($baseDir ?? (getenv('DEPLOY_BASE_DIR') ?: '/var/www/marketing-app'), '/');
     $keepReleases = (int) ($keepReleases ?? (getenv('KEEP_RELEASES') ?: 5));
     $phpVersionFile = $phpVersionFile ?? (getenv('DEPLOY_PHP_VERSION_FILE') ?: '/etc/marketing-php-version');
-    $queueService = $queueService ?? (getenv('DEPLOY_QUEUE_SERVICE') ?: 'marketing-queue');
+    $horizonService = $horizonService ?? (getenv('DEPLOY_HORIZON_SERVICE') ?: 'marketing-horizon');
     $reverbService = $reverbService ?? (getenv('DEPLOY_REVERB_SERVICE') ?: 'marketing-reverb');
 
     if (! empty($__task)) {
@@ -103,10 +103,10 @@
 @task('reload-services', ['on' => 'vps'])
     set -euo pipefail
     PHP_VER="$(cat "{{ $phpVersionFile }}")"
-    echo "==> Reloading PHP ${PHP_VER}-FPM, {{ $queueService }}, and {{ $reverbService }}"
+    echo "==> Reloading PHP ${PHP_VER}-FPM, {{ $horizonService }}, and {{ $reverbService }}"
     sudo systemctl reload "php${PHP_VER}-fpm"
-    php "{{ $baseDir }}/current/artisan" queue:restart || true
-    sudo supervisorctl restart "{{ $queueService }}:*" || true
+    php "{{ $baseDir }}/current/artisan" horizon:terminate || true
+    sudo supervisorctl start "{{ $horizonService }}" || true
     sudo supervisorctl restart "{{ $reverbService }}" || sudo supervisorctl start "{{ $reverbService }}"
 @endtask
 
@@ -130,16 +130,16 @@
     mv -Tf "{{ $baseDir }}/current_tmp" "{{ $baseDir }}/current"
     PHP_VER="$(cat "{{ $phpVersionFile }}")"
     sudo systemctl reload "php${PHP_VER}-fpm"
-    php "{{ $baseDir }}/current/artisan" queue:restart || true
-    sudo supervisorctl restart "{{ $queueService }}:*" || true
+    php "{{ $baseDir }}/current/artisan" horizon:terminate || true
+    sudo supervisorctl start "{{ $horizonService }}" || true
     sudo supervisorctl restart "{{ $reverbService }}" || true
     echo "==> Rolled back to $PREVIOUS"
 @endtask
 
 @task('restart-workers', ['on' => 'vps'])
     set -euo pipefail
-    php "{{ $baseDir }}/current/artisan" queue:restart || true
-    sudo supervisorctl restart "{{ $queueService }}:*" || true
+    php "{{ $baseDir }}/current/artisan" horizon:terminate || true
+    sudo supervisorctl start "{{ $horizonService }}" || true
     sudo supervisorctl restart "{{ $reverbService }}" || true
     sudo supervisorctl status
 @endtask
