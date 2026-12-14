@@ -553,6 +553,12 @@ class LiveStreamService
         ?string $targetPeerId = null,
         array $payload = [],
     ): void {
+        // The TrimStrings middleware drops the SDP's final CRLF, and browsers
+        // reject an SDP whose last line is not terminated.
+        if (isset($payload['sdp']) && is_string($payload['sdp']) && $payload['sdp'] !== '') {
+            $payload['sdp'] = rtrim($payload['sdp'], "\r\n")."\r\n";
+        }
+
         $relayed = $this->broadcastSafely(new LiveWebRtcSignal(
             $stream->id,
             $type,

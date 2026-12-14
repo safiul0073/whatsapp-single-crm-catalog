@@ -161,8 +161,12 @@ it('allows owner mobile app to go live on storefront, relay webrtc signals, pin 
         'type' => 'offer',
         'sender_peer_id' => 'owner_broadcaster',
         'target_peer_id' => 'viewer_123',
-        'payload' => ['sdp' => 'broadcaster-offer'],
+        'payload' => ['sdp' => "v=0\r\na=ssrc:1 msid:a b\r\n"],
     ])->assertOk();
+
+    // TrimStrings strips the SDP's final CRLF; browsers reject it without one.
+    Event::assertDispatched(LiveWebRtcSignal::class, fn ($e) => $e->type === 'offer'
+        && $e->payload['sdp'] === "v=0\r\na=ssrc:1 msid:a b\r\n");
 
     // 5. Pin product in real time
     $this->postJson("/api/v1/mobile/workspaces/{$this->store->id}/lives/{$liveId}/pin-product", [
