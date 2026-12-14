@@ -1,6 +1,9 @@
 <?php
 
+use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\MetaErrorTranslator;
+use App\Modules\WhatsAppCloud\Services\WhatsAppCloudDriver;
+use Illuminate\Support\Facades\Http;
 
 it('explains Meta errors in plain language with a next step', function (array $error, string $title, bool $reconnect): void {
     $translated = app(MetaErrorTranslator::class)->translate(['error' => $error + ['fbtrace_id' => 'TRACE1']]);
@@ -29,4 +32,26 @@ it('falls back to Meta\'s own message for unknown codes', function (): void {
 
 it('marks rate limits as retryable', function (): void {
     expect(app(MetaErrorTranslator::class)->translate(['error' => ['code' => 130429]])['retryable'])->toBeTrue();
+});
+
+it('shows Meta\'s own reason for a missing or invalid parameter instead of a removed item', function (): void {
+    $translated = app(MetaErrorTranslator::class)->translate(['error' => ['code' => 100, 'message' => 'The parameter to is required.']]);
+
+    expect($translated['message'])->toBe('Meta rejected the request: The parameter to is required.')
+        ->and($translated['message'])->not->toContain('removed');
+});
+
+it('does not call Meta when the WhatsApp recipient has no number', function (): void {
+    Http::fake();
+
+    $result = app(WhatsAppCloudDriver::class)->sendMessage(
+        new ChannelAccount(['provider_phone_id' => '123']),
+        ['phone' => null],
+        ['type' => 'text', 'body' => 'Order cancelled'],
+    );
+
+    Http::assertNothingSent();
+    expect($result['ok'])->toBeFalse()
+        ->and($result['error_code'])->toBe('missing_recipient')
+        ->and($result['error'])->toContain('no WhatsApp number');
 });
