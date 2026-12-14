@@ -68,6 +68,6 @@
         @include('commerce::user.partials.order.modal-hold')
         @include('commerce::user.partials.order.modal-message')
         @can('commerce.orders.update')@include('commerce::user.partials.order.share-packing-slip-modal')@endcan
-        @can('commerce.orders.update')@include('commerce::user.partials.order.cancel-unpaid-modal')@endcan
+        @if($canCancel && $order->payment_state === 'paid')@include('commerce::user.partials.order.cancel-unpaid-modal')@endif
     </div>
 </x-layouts.user>
