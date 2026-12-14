@@ -4,97 +4,70 @@ namespace App\Modules\Shipping\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\Shipping\Http\Requests\ShippingMethodRequest;
+use App\Modules\Shipping\Models\CarrierAccount;
 use App\Modules\Shipping\Models\ShippingMethod;
+use App\Modules\Shipping\Services\Carriers\UpsRateClient;
+use App\Modules\Shipping\Services\Rates\UpsZoneRateSync;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Collection;
 
 class ShippingMethodController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request): View
     {
         $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
 
-        $methods = ShippingMethod::where('workspace_id', $workspaceId)->get();
+        $methods = ShippingMethod::query()
+            ->with('liveCarrierAccount:id,name')
+            ->withCount('rates')
+            ->where('workspace_id', $workspaceId)
+            ->orderBy('name')
+            ->get();
 
-        return view('shipping::user.methods.index', compact('methods'));
+        return view('shipping::user.methods.index', ['methods' => $methods, 'upsServices' => UpsRateClient::SERVICES]);
     }
 
-    public function create()
+    public function create(Request $request): View
     {
-        return view('shipping::user.methods.create');
+        return view('shipping::user.methods.create', $this->liveOptions($request));
     }
 
-    public function store(Request $request)
+    public function store(ShippingMethodRequest $request): RedirectResponse
     {
         $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
 
-        $request->validate([
-            'name' => [
-                'required', 'string', 'max:100',
-                Rule::unique('shipping_methods')->where('workspace_id', $workspaceId),
-            ],
-            'carrier' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:500'],
-            'estimated_delivery_min_days' => ['nullable', 'integer', 'min:0'],
-            'estimated_delivery_max_days' => ['nullable', 'integer', 'min:0', 'gte:estimated_delivery_min_days'],
-            'round_up_to_kg' => ['nullable', 'numeric', 'min:0', 'max:100'],
-        ]);
-
-        ShippingMethod::create([
+        ShippingMethod::query()->create([
             'workspace_id' => $workspaceId,
-            'name' => $request->name,
-            'code' => str($request->name)->slug(),
+            'code' => str($request->input('name'))->slug(),
             'type' => 'manual',
-            'carrier' => $request->carrier,
-            'description' => $request->description,
-            'estimated_delivery_min_days' => $request->estimated_delivery_min_days,
-            'estimated_delivery_max_days' => $request->estimated_delivery_max_days,
-            'round_up_to_kg' => $request->input('round_up_to_kg'),
-            'is_active' => true,
+            ...$request->methodData(),
         ]);
 
         return redirect()->route('user.shipping.methods.index')->with('success', __('Shipping method created.'));
     }
 
-    public function edit(Request $request, ShippingMethod $method)
+    public function edit(Request $request, ShippingMethod $method): View
     {
         $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($method->workspace_id !== $workspaceId, 403);
 
-        return view('shipping::user.methods.edit', compact('method'));
+        return view('shipping::user.methods.edit', ['method' => $method, ...$this->liveOptions($request)]);
     }
 
-    public function update(Request $request, ShippingMethod $method)
+    public function update(ShippingMethodRequest $request, ShippingMethod $method): RedirectResponse
     {
         $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($method->workspace_id !== $workspaceId, 403);
 
-        $request->validate([
-            'name' => [
-                'required', 'string', 'max:100',
-                Rule::unique('shipping_methods')->where('workspace_id', $workspaceId)->ignore($method->id),
-            ],
-            'carrier' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:500'],
-            'estimated_delivery_min_days' => ['nullable', 'integer', 'min:0'],
-            'estimated_delivery_max_days' => ['nullable', 'integer', 'min:0', 'gte:estimated_delivery_min_days'],
-            'round_up_to_kg' => ['nullable', 'numeric', 'min:0', 'max:100'],
-        ]);
-
-        $method->update([
-            'name' => $request->name,
-            'carrier' => $request->carrier,
-            'description' => $request->description,
-            'estimated_delivery_min_days' => $request->estimated_delivery_min_days,
-            'estimated_delivery_max_days' => $request->estimated_delivery_max_days,
-            'round_up_to_kg' => $request->input('round_up_to_kg'),
-            'is_active' => $request->boolean('is_active', true),
-        ]);
+        $method->update($request->methodData());
 
         return redirect()->route('user.shipping.methods.index')->with('success', __('Shipping method updated.'));
     }
 
-    public function destroy(Request $request, ShippingMethod $method)
+    public function destroy(Request $request, ShippingMethod $method): RedirectResponse
     {
         $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
         abort_if($method->workspace_id !== $workspaceId, 403);
@@ -102,5 +75,31 @@ class ShippingMethodController extends Controller
         $method->delete();
 
         return redirect()->route('user.shipping.methods.index')->with('success', __('Shipping method deleted.'));
+    }
+
+    public function syncLive(Request $request, ShippingMethod $method, UpsZoneRateSync $sync): RedirectResponse
+    {
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+        abort_if($method->workspace_id !== $workspaceId || ! $method->isLive(), 403);
+
+        $result = $sync->syncMethod($method->load('liveCarrierAccount'));
+        $method->refresh();
+
+        return back()->with($method->live_sync_error ? 'error' : 'success', $method->live_sync_error
+            ? __('UPS sync finished with problems: :error', ['error' => $method->live_sync_error])
+            : __(':count UPS rate(s) updated.', ['count' => $result['updated']]));
+    }
+
+    /**
+     * @return array{upsAccounts: Collection<int, CarrierAccount>, upsServices: array<string, string>}
+     */
+    private function liveOptions(Request $request): array
+    {
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+
+        return [
+            'upsAccounts' => CarrierAccount::query()->where('workspace_id', $workspaceId)->where('carrier', 'ups')->orderBy('name')->get(['id', 'name', 'environment']),
+            'upsServices' => UpsRateClient::SERVICES,
+        ];
     }
 }

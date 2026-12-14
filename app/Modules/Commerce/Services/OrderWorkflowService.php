@@ -30,7 +30,7 @@ class OrderWorkflowService
         'payment_declined' => ['awaiting_payment', 'paid', 'cancelled'],
         'shipped' => ['completed'],
         'completed' => [],
-        'cancelled' => ['awaiting_payment'],
+        'cancelled' => ['awaiting_payment', 'paid'],
     ];
 
     public function __construct(protected AuditLogService $audit) {}
@@ -137,15 +137,21 @@ class OrderWorkflowService
             }
             $unified = $locked->source !== 'native_whatsapp' || $locked->groups()->exists();
             if ($locked->status === 'cancelled') {
-                if (! $locked->events()->where('key', 'hold_expired')->exists() || $locked->paid_at) {
-                    throw ValidationException::withMessages(['status' => 'Only orders cancelled because their payment window expired can be reopened.']);
+                $paymentNotReceived = $locked->events()->where('key', 'cancelled')->whereNotNull('note')->exists();
+                $holdExpired = $locked->events()->where('key', 'hold_expired')->exists() && ! $locked->paid_at;
+                if (! $paymentNotReceived && ! $holdExpired) {
+                    throw ValidationException::withMessages(['status' => 'Only orders cancelled because their payment window expired or the payment was not received can be reopened.']);
+                }
+                if ($to === 'paid' && ! $paymentNotReceived) {
+                    throw ValidationException::withMessages(['status' => 'Only orders cancelled because the payment was not received can be marked paid again.']);
                 }
                 $locked->reservations()->where('state', 'released')->update(['state' => 'expired', 'expires_at' => now()]);
                 app(OrderInventoryService::class)->reserve($locked->load('items'));
                 app(RewardWalletService::class)->redeemOrderAgain($locked->workspace_id, $locked);
                 app(ReferralService::class)->orderReopened($locked);
                 $locked->inventory_restored_at = null;
-                $locked->events()->whereIn('key', ['hold_expired', 'reservation_expired', 'cancelled'])->delete();
+                $locked->inventory_adjusted_at = null;
+                $locked->events()->whereIn('key', ['hold_expired', 'reservation_expired', 'cancelled', 'paid'])->delete();
             }
             if ($locked->status === 'draft' && $to !== 'cancelled') {
                 app(OrderInventoryService::class)->reserve($locked->load('items'));
@@ -171,6 +177,18 @@ class OrderWorkflowService
             }
             if ($to === 'awaiting_payment' && $locked->status === 'payment_declined') {
                 $locked->payment_state = 'unpaid';
+            }
+            $paymentNotReceived = $to === 'cancelled' && ($data['cancel_kind'] ?? null) === 'payment_not_received';
+            $cancelProof = null;
+            if ($paymentNotReceived) {
+                if ($locked->payment_state !== 'paid') {
+                    throw ValidationException::withMessages(['cancel_kind' => 'Only paid orders can be cancelled for a missing payment.']);
+                }
+                $locked->payment_state = 'unpaid';
+                $locked->paid_at = null;
+                if (($data['cancel_proof'] ?? null) instanceof UploadedFile) {
+                    $cancelProof = $data['cancel_proof']->store("commerce/orders/{$locked->id}/cancellations", 'public');
+                }
             }
             if ($to === 'cancelled' && $unified) {
                 app(OrderInventoryService::class)->release($locked);
@@ -204,9 +222,12 @@ class OrderWorkflowService
             if ($to === 'completed') {
                 $locked->shipment()->update(['delivered_at' => $locked->delivered_at]);
             }
-            app(UnifiedOrderService::class)->event($locked, $to, match ($to) {
-                'paid' => 'Payment confirmed', 'processing' => 'Preparing your order', 'packed' => 'Great news! Your order is packed and leaving our warehouse 📦', 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', 'payment_declined' => 'Payment declined by the bank', default => ucfirst(str_replace('_', ' ', $to))
-            });
+            app(UnifiedOrderService::class)->event($locked, $to, match (true) {
+                $paymentNotReceived => 'Order cancelled – payment not received',
+                default => match ($to) {
+                    'paid' => 'Payment confirmed', 'processing' => 'Preparing your order', 'packed' => 'Great news! Your order is packed and leaving our warehouse 📦', 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', 'payment_declined' => 'Payment declined by the bank', default => ucfirst(str_replace('_', ' ', $to))
+                },
+            }, $paymentNotReceived ? $data['cancel_reason'] : null, $cancelProof);
             $this->audit->logCustom('commerce.order.status_changed', ['order_id' => $locked->id, 'status' => $to]);
             if (in_array($to, ['shipped', 'completed', 'cancelled'], true)) {
                 app(ReferralService::class)->orderStatusChanged($locked);

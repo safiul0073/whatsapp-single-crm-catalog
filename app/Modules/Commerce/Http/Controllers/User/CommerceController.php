@@ -754,7 +754,7 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
 
-        $query = Order::query()->with(['contact.identities', 'payments'])->withExists(['editRequests as has_pending_edit_request' => fn ($q) => $q->where('status', 'pending')])->where('workspace_id', $workspace->id);
+        $query = Order::query()->with(['contact.identities', 'payments', 'receiverEntry.receiver:id,name', 'events:id,order_id,key,note'])->withExists(['editRequests as has_pending_edit_request' => fn ($q) => $q->where('status', 'pending')])->where('workspace_id', $workspace->id);
 
         if ($request->filled('search')) {
             $search = trim($request->string('search')->toString());

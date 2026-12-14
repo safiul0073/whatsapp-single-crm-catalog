@@ -16,6 +16,8 @@ class ShippingZone extends Model
         'is_active',
         'fuel_surcharge_percent',
         'extra_charge',
+        'quote_country_code',
+        'quote_postal_code',
     ];
 
     protected function casts(): array

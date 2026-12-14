@@ -17,6 +17,7 @@ use App\Modules\Shipping\Services\ShippingCalculatorService;
 use App\Modules\Workspaces\Models\Workspace;
 use App\Rules\InternationalPhone;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -464,15 +465,30 @@ class UnifiedOrderService
         }
     }
 
-    public function event(Order $order, string $key, string $label): void
+    public function event(Order $order, string $key, string $label, ?string $note = null, ?string $attachment = null): void
     {
-        $event = $order->events()->firstOrCreate(['key' => $key], ['label' => $label, 'occurred_at' => now()]);
+        $event = $order->events()->firstOrCreate(['key' => $key], ['label' => $label, 'note' => $note, 'attachment' => $attachment, 'occurred_at' => now()]);
         if ($event->wasRecentlyCreated && $key !== 'draft') {
             DB::afterCommit(fn () => rescue(fn () => NotifyOrderEvent::dispatch($event->id), report: true));
         }
         if ($event->wasRecentlyCreated && $key === 'paid') {
             MetaConversionsService::queuePurchase($order);
         }
+    }
+
+    /**
+     * The reason and proof the owner gave when cancelling an order, for the customer.
+     *
+     * @return array{reason: string, proof_url: ?string}|null
+     */
+    protected function cancellation(Order $order): ?array
+    {
+        $event = $order->status === 'cancelled' ? $order->events->firstWhere('key', 'cancelled') : null;
+        if (! $event || blank($event->note)) {
+            return null;
+        }
+
+        return ['reason' => $event->note, 'proof_url' => $event->attachment ? Storage::disk('public')->url($event->attachment) : null];
     }
 
     public function payload(Order $order): array
@@ -546,6 +562,7 @@ class UnifiedOrderService
                 'shipment' => $order->shipment?->toArray(),
                 'shipments' => CustomerShipmentPresenter::forOrder($order),
                 'timeline' => $order->trackingTimeline(),
+                'cancellation' => $this->cancellation($order),
             ]
         );
         $precision = (new StoreOrderSetting(['currency' => $order->currency]))->precision();

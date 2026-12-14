@@ -35,6 +35,7 @@ Route::middleware('permission:shipping.manage')->group(function () {
     Route::put('shipping/rates/{rate}', [ShippingController::class, 'updateRate'])->name('shipping.rates.update');
     Route::delete('shipping/rates/{rate}', [ShippingController::class, 'destroyRate'])->name('shipping.rates.destroy');
 
+    Route::post('shipping/methods/{method}/sync-live', [ShippingMethodController::class, 'syncLive'])->name('shipping.methods.sync-live');
     Route::resource('shipping/methods', ShippingMethodController::class)
         ->names('shipping.methods')
         ->except(['show']);
