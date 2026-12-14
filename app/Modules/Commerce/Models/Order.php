@@ -226,6 +226,11 @@ class Order extends Model
         return $this->hasMany(OrderReservation::class);
     }
 
+    public function receiverEntry(): HasOne
+    {
+        return $this->hasOne(ReceiverEntry::class);
+    }
+
     public function shipment(): HasOne
     {
         return $this->hasOne(OrderShipment::class);

@@ -5,6 +5,7 @@ namespace App\Modules\Shipping\Providers;
 use App\Modules\Commerce\Models\OrderEvent;
 use App\Modules\Shared\Support\BasePanelModuleProvider;
 use App\Modules\Shipping\Console\SeedShippingRoles;
+use App\Modules\Shipping\Console\SyncLiveShippingRates;
 use App\Modules\Shipping\Console\SyncShippingTracking;
 use App\Modules\Shipping\Jobs\CreateShipmentForOrder;
 use App\Modules\Shipping\Services\Rates\CourierApiRateProvider;
@@ -33,6 +34,6 @@ class ShippingServiceProvider extends BasePanelModuleProvider
             }
         });
 
-        $this->commands([SeedShippingRoles::class, SyncShippingTracking::class]);
+        $this->commands([SeedShippingRoles::class, SyncShippingTracking::class, SyncLiveShippingRates::class]);
     }
 }

@@ -103,8 +103,8 @@ class InvoiceService
 
         return $this->render($invoice->workspace_id, [
             'number' => (string) $invoice->number,
-            'date' => ($invoice->issued_at ?? $invoice->created_at ?? now())->format('d M Y'),
-            'reference' => $invoice->due_date ? 'Due: '.$invoice->due_date->format('d M Y') : '',
+            'date' => ($invoice->due_date ?? $invoice->issued_at ?? $invoice->created_at ?? now())->format('d M Y'),
+            'reference' => '',
             'status' => 'Status: '.strtoupper($invoice->status),
             'is_paid' => $isPaid,
             'bill_to' => ['name' => (string) $invoice->bill_to_name, 'lines' => array_values(array_filter([

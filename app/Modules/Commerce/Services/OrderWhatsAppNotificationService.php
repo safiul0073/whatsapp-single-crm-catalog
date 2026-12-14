@@ -14,6 +14,7 @@ use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\ChannelManager;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class OrderWhatsAppNotificationService
 {
@@ -49,7 +50,14 @@ class OrderWhatsAppNotificationService
         if ($order->shipping_quote_required) {
             $body .= ' · Shipping quote required';
         }
+        if (filled($event->note)) {
+            $body .= ' · Reason: '.$event->note;
+        }
         $payload = ['type' => 'text', 'body' => $body];
+        if (filled($event->attachment)) {
+            $isPdf = str_ends_with(strtolower($event->attachment), '.pdf');
+            $payload = ['type' => $isPdf ? 'document' : 'image', 'url' => Storage::disk('public')->url($event->attachment), 'caption' => $body] + ($isPdf ? ['filename' => 'payment-proof-'.$order->number.'.pdf'] : []);
+        }
         $conversation ??= Conversation::query()->firstOrCreate(
             ['workspace_id' => $order->workspace_id, 'provider' => $account->provider, 'contact_id' => $contact->id, 'channel_account_id' => $account->id],
             ['provider_conversation_id' => ltrim((string) $phone, '+'), 'status' => ConversationStatus::Open->value, 'labels' => []],

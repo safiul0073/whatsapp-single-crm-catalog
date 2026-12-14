@@ -54,7 +54,7 @@ class OrderInventoryService
             $variant = ProductVariant::query()->lockForUpdate()->findOrFail($reservation->variant_id);
             $variant->decrement('stock_quantity', $reservation->quantity);
             $reservation->update(['state' => 'consumed']);
-            InventoryMovement::query()->firstOrCreate(['idempotency_key' => "order:{$order->id}:paid:{$variant->id}"], [
+            InventoryMovement::query()->firstOrCreate(['idempotency_key' => "order:{$order->id}:paid:{$variant->id}".($reservation->generation > 1 ? ":g{$reservation->generation}" : '')], [
                 'workspace_id' => $order->workspace_id, 'variant_id' => $variant->id, 'order_id' => $order->id,
                 'quantity_delta' => -$reservation->quantity, 'reason' => 'order_paid',
             ]);
@@ -68,7 +68,7 @@ class OrderInventoryService
         foreach ($order->reservations()->orderBy('variant_id')->get() as $reservation) {
             ProductVariant::query()->lockForUpdate()->findOrFail($reservation->variant_id);
             if ($reservation->state === 'consumed' && ! $order->shipped_at) {
-                $movement = InventoryMovement::query()->firstOrCreate(['idempotency_key' => "order:{$order->id}:cancelled:{$reservation->variant_id}"], [
+                $movement = InventoryMovement::query()->firstOrCreate(['idempotency_key' => "order:{$order->id}:cancelled:{$reservation->variant_id}".($reservation->generation > 1 ? ":g{$reservation->generation}" : '')], [
                     'workspace_id' => $order->workspace_id, 'variant_id' => $reservation->variant_id, 'order_id' => $order->id,
                     'quantity_delta' => $reservation->quantity, 'reason' => 'order_cancelled',
                 ]);

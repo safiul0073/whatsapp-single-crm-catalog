@@ -26,6 +26,7 @@ class ShippingController extends Controller
 
         return view('shipping::user.shipping.index', [
             'zones' => $zones,
+            'liveMethods' => ShippingMethod::query()->with('liveCarrierAccount:id,name')->where('workspace_id', $workspaceId)->whereNotNull('live_carrier_account_id')->get(),
         ]);
     }
 

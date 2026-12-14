@@ -347,6 +347,36 @@
                                             {{ str($order->payment_state)->replace('_', ' ')->title() }}
                                         </span>
                                     </div>
+                                    @if($order->receiverEntry?->receiver)
+                                        <div class="mt-0.5 flex items-center gap-1 text-xs">
+                                            <span class="text-neutral-400">{{ __('Receiver:') }}</span>
+                                            @can('commerce.orders.payments.view')
+                                                <a href="{{ route('user.commerce.receivers.index', ['receiver' => $order->receiverEntry->receiver->id]) }}" class="font-medium text-primary hover:underline" data-order-receiver>{{ $order->receiverEntry->receiver->name }}</a>
+                                            @else
+                                                <span class="font-medium text-neutral-600" data-order-receiver>{{ $order->receiverEntry->receiver->name }}</span>
+                                            @endcan
+                                        </div>
+                                    @endif
+                                    @can('commerce.orders.update')
+                                        @if($order->payment_state !== 'paid' && (in_array($order->status, ['awaiting_payment', 'payment_declined'], true) || ($order->status === 'cancelled' && filled($order->events->firstWhere('key', 'cancelled')?->note))))
+                                            <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}" class="mt-1.5">
+                                                @csrf @method('PUT')
+                                                <input type="hidden" name="status" value="paid">
+                                                <button type="submit" class="inline-flex h-7 items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 text-xs font-semibold text-success transition hover:bg-success hover:text-white" data-mark-paid data-confirm data-confirm-title="{{ __('Confirm this payment?') }}" data-confirm-message="{{ __('The order is marked paid and the held stock is taken out of inventory.') }}" data-confirm-button="{{ __('Confirm') }}" data-confirm-variant="primary" data-confirm-icon="ph-check-circle" aria-label="{{ __('Mark order :number as paid', ['number' => $order->number]) }}">
+                                                    <i class="ph ph-check-circle text-sm"></i>
+                                                    <span>{{ __('Mark paid') }}</span>
+                                                </button>
+                                            </form>
+                                        @endif
+                                    @endcan
+                                @can('commerce.orders.update')
+                                    @if($order->payment_state === 'paid' && in_array($order->status, ['paid', 'processing', 'packed'], true))
+                                        <button type="button" class="mt-1.5 inline-flex h-7 items-center gap-1 rounded-md border border-error/30 px-2 text-xs font-semibold text-error transition hover:bg-error/10" data-cancel-unpaid x-data @click="$dispatch('open-cancel-unpaid', {{ Js::from(['action' => route('user.commerce.orders.transition', $order), 'label' => $order->number]) }})">
+                                            <i class="ph ph-prohibit text-sm"></i>
+                                            <span>{{ __('Not received?') }}</span>
+                                        </button>
+                                    @endif
+                                @endcan
                                 </td>
 
                                 {{-- Total Amount --}}
@@ -513,5 +543,6 @@
 
         @include('commerce::user.partials.order.modal-message')
         @can('commerce.orders.update')@include('commerce::user.partials.order.share-packing-slip-modal')@endcan
+        @can('commerce.orders.update')@include('commerce::user.partials.order.cancel-unpaid-modal')@endcan
     </div>
 </x-layouts.user>

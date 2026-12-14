@@ -68,6 +68,8 @@ Schedule::call(function (): void {
 // Courier tracking for booked shipments; only reads tracking, never books or pays.
 Schedule::call(fn () => app(TrackingService::class)->due()->each(fn ($shipment) => SyncShipmentTracking::dispatch($shipment->id)))->name('shipping-sync-tracking')->everyThirtyMinutes()->withoutOverlapping();
 
+Schedule::command('shipping:sync-live-rates')->name('shipping-sync-live-rates')->dailyAt('03:00')->withoutOverlapping()->runInBackground();
+
 Schedule::call(fn () => app(MetaPagePostService::class)->publishDue())->name('meta-page-posts')->everyMinute()->withoutOverlapping();
 Schedule::call(fn () => app(TikTokPostService::class)->refreshPending())->name('tiktok-post-status')->everyMinute()->withoutOverlapping();
 Schedule::command('horizon:snapshot')->everyFiveMinutes();

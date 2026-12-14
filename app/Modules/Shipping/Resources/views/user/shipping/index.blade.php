@@ -22,6 +22,26 @@
         </div>
         @include('shipping::user.management.partials.section-tabs', ['section' => 'storefront'])
 
+        @foreach($liveMethods as $liveMethod)
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border {{ $liveMethod->live_sync_error ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50' }} px-4 py-3">
+                <div class="text-sm">
+                    <span class="font-semibold text-neutral-800">{{ $liveMethod->name }}</span>
+                    <span class="ml-2 rounded-full bg-white px-2 py-0.5 text-xs font-medium text-emerald-700">{{ __('Live · UPS') }}</span>
+                    <span class="ml-2 text-neutral-600">{{ $liveMethod->live_synced_at ? __('Synced :time', ['time' => $liveMethod->live_synced_at->diffForHumans()]) : __('Not synced yet') }}</span>
+                    @if($liveMethod->live_sync_error)
+                        <p class="mt-1 text-xs text-amber-800">{{ $liveMethod->live_sync_error }}</p>
+                    @endif
+                </div>
+                <form action="{{ route('user.shipping.methods.sync-live', $liveMethod) }}" method="POST">
+                    @csrf
+                    <x-ui.button type="submit" variant="outline">
+                        <i class="ph ph-arrows-clockwise"></i>
+                        <span>{{ __('Sync now') }}</span>
+                    </x-ui.button>
+                </form>
+            </div>
+        @endforeach
+
         <div class="bg-white shadow-xs rounded-md border border-neutral-200">
             @forelse($zones as $zone)
                 <div class="p-5 border-b border-neutral-200 last:border-b-0">
@@ -49,7 +69,7 @@
                             <tbody>
                                 @forelse($zone->rates as $rate)
                                     <tr class="border-b border-neutral-100 last:border-b-0">
-                                        <td class="py-2 px-4">{{ $rate->method->name ?? 'Standard' }}</td>
+                                        <td class="py-2 px-4">{{ $rate->method->name ?? 'Standard' }}@if($rate->method?->live_carrier_account_id) <span class="ml-1 text-xs font-medium text-emerald-700">{{ __('Live') }}</span>@endif</td>
                                         <td class="py-2 px-4">
                                             {{ (float) $rate->min_weight_kg }} kg - {{ $rate->max_weight_kg ? (float) $rate->max_weight_kg . ' kg' : 'and up' }}
                                         </td>

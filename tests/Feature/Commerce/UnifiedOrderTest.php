@@ -1346,3 +1346,18 @@ it('shows reserved pieces in the stock matrix and marks fully reserved variants'
         ->assertSuccessful()
         ->assertSeeText('Fully reserved');
 });
+
+it('sends the cancellation reason and proof image on WhatsApp', function () {
+    Storage::fake('public');
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $channel = ChannelAccount::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'name' => 'Sales', 'status' => 'connected', 'provider_account_id' => 'waba-test', 'provider_phone_id' => 'phone-test']);
+    $c['settings']->update(['whatsapp_notifications' => true, 'whatsapp_channel_id' => $channel->id]);
+    $event = $order->events()->create(['key' => 'cancelled', 'label' => 'Order cancelled – payment not received', 'note' => 'Payment not found.', 'attachment' => 'commerce/orders/1/cancellations/proof.jpg', 'occurred_at' => now()]);
+
+    $this->mock(ChannelManager::class)->shouldReceive('sendMessage')->once()
+        ->withArgs(fn ($account, $to, array $payload): bool => $payload['type'] === 'image' && str_contains($payload['caption'], 'Reason: Payment not found.') && str_contains($payload['url'], 'proof.jpg'))
+        ->andReturn(['ok' => true, 'provider_message_id' => 'cancel-1']);
+
+    app(OrderWhatsAppNotificationService::class)->send($order->fresh('contact'), $event);
+});

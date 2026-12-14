@@ -52,6 +52,9 @@
                 <div class="relative flex" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
                     <button type="button" class="btn btn-outline btn-sm h-full" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="{{ __('More actions') }}"><i class="ph ph-dots-three-vertical text-base"></i></button>
                     <div x-show="open" x-cloak class="order-menu" role="menu">
+                        @if($canCancel && $order->payment_state === 'paid')
+                            <button type="button" class="order-menu-item text-error" role="menuitem" data-cancel-unpaid @click="open = false; $dispatch('open-cancel-unpaid', {{ Js::from(['action' => route('user.commerce.orders.transition', $order), 'label' => $order->number]) }})"><i class="ph ph-prohibit"></i> {{ __('Cancel – payment not received') }}</button>
+                        @endif
                         @if($canCancel)
                         <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
                             @csrf @method('PUT')
@@ -111,8 +114,30 @@
         </div>
     @elseif($order->status === 'cancelled')
         <div role="status" class="flex flex-col gap-3 rounded-md border border-danger/30 bg-danger/10 p-3 text-sm text-title sm:flex-row sm:items-center sm:justify-between">
-            <p>{{ $holdLapsed ? __('This order was cancelled automatically because payment was not completed in time.') : __('This order was cancelled.') }}</p>
-            @if($holdLapsed && $canUpdate)
+            @php($cancelEvent = $order->events->firstWhere('key', 'cancelled'))
+            <div>
+                <p>{{ $holdLapsed ? __('This order was cancelled automatically because payment was not completed in time.') : ($cancelEvent?->note ? __('Cancelled – payment not received.') : __('This order was cancelled.')) }}</p>
+                @if($cancelEvent?->note)
+                    <p class="mt-1 whitespace-pre-line text-body" data-cancel-reason>{{ $cancelEvent->note }}</p>
+                    @if($cancelEvent->attachment)
+                        <a href="{{ Storage::disk('public')->url($cancelEvent->attachment) }}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><i class="ph ph-paperclip"></i> {{ __('View proof') }}</a>
+                    @endif
+                @endif
+            </div>
+            @if($cancelEvent?->note && $canUpdate)
+                <div class="flex flex-wrap gap-2">
+                    <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
+                        @csrf @method('PUT')
+                        <input type="hidden" name="status" value="paid">
+                        <button type="submit" class="btn btn-primary btn-sm" data-reopen-paid data-confirm data-confirm-title="{{ __('Payment received after all?') }}" data-confirm-message="{{ __('The order is reopened as paid, the stock is taken out of inventory again and the customer is told on WhatsApp.') }}" data-confirm-button="{{ __('Mark paid') }}" data-confirm-variant="primary" data-confirm-icon="ph-check-circle"><i class="ph ph-check-circle"></i> {{ __('Payment received – mark paid') }}</button>
+                    </form>
+                    <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
+                        @csrf @method('PUT')
+                        <input type="hidden" name="status" value="awaiting_payment">
+                        <button type="submit" class="btn btn-outline btn-sm"><i class="ph ph-arrow-counter-clockwise"></i> {{ __('Reopen – wait for payment') }}</button>
+                    </form>
+                </div>
+            @elseif($holdLapsed && $canUpdate)
                 <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
                     @csrf @method('PUT')
                     <input type="hidden" name="status" value="awaiting_payment">
