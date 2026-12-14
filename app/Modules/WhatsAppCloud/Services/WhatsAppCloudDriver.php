@@ -47,6 +47,21 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
         $token = (string) $account->credential('access_token');
 
         $metaPayload = $payload['meta_payload'] ?? $this->payloads->build($phone, $payload);
+
+        if (trim((string) ($metaPayload['to'] ?? $phone)) === '') {
+            $error = __('This customer has no WhatsApp number, so the message was not sent.');
+
+            return [
+                'ok' => false,
+                'provider' => $this->provider(),
+                'provider_message_id' => null,
+                'status' => MessageStatus::Failed->value,
+                'error_code' => 'missing_recipient',
+                'error' => $error,
+                'response' => ['error' => ['message' => $error]],
+            ];
+        }
+
         try {
             $response = $this->client->sendMessage((string) $account->provider_phone_id, $token, $metaPayload);
         } catch (\Throwable $exception) {

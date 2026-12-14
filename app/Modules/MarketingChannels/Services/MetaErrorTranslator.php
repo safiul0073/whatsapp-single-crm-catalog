@@ -23,6 +23,14 @@ class MetaErrorTranslator
         $metaMessage = $this->metaMessage($error) ?? $fallback;
         $entry = $this->entry($code, $subcode);
 
+        if ($code === '100' && $subcode === null && is_string($metaMessage) && preg_match('/parameter|invalid/i', $metaMessage)) {
+            $entry = [
+                'title' => 'Meta rejected the request',
+                'message' => 'Meta rejected the request: '.$metaMessage,
+                'action' => 'Check the contact and message details, then try again.',
+            ];
+        }
+
         return [
             'title' => __($entry['title'] ?? 'Meta returned an error'),
             'message' => __($entry['message'] ?? ($metaMessage ?: 'Meta did not complete the request.')),
