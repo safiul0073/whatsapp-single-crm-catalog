@@ -10,6 +10,7 @@ use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Http\Requests\AdminRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\ChatChannelsRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\LiveAdminRequest;
@@ -463,15 +464,13 @@ class AdminController extends Controller
         return $this->redirectTab($r, 'pages', 'Page deleted.');
     }
 
-    public function preview(AdminRequest $r, int $id): RedirectResponse
+    public function preview(AdminRequest $r, StorefrontUrl $urls, int $id): RedirectResponse
     {
         $w = $this->workspace($r);
         $p = StorefrontPage::query()->where('workspace_id', $w)->findOrFail($id);
-        $host = StoreDomain::query()->where('workspace_id', $w)->where('is_primary', true)->where('status', 'active')->value('host');
-        abort_unless($host, 422, 'Configure an active primary domain.');
-        $url = parse_url(config('storefront.url'));
+        abort_unless(StoreDomain::query()->where('workspace_id', $w)->where('is_primary', true)->where('status', 'active')->exists(), 422, 'Configure an active primary domain.');
 
-        return redirect()->away(($url['scheme'] ?? 'http').'://'.$host.(isset($url['port']) ? ':'.$url['port'] : '').'/api/draft?token='.urlencode($this->cms->previewToken($w, $p->slug)).'&slug='.urlencode($p->slug));
+        return redirect()->away($urls->path($w, '/api/draft?token='.urlencode($this->cms->previewToken($w, $p->slug)).'&slug='.urlencode($p->slug)));
     }
 
     public function slider(AdminRequest $r, ?int $id = null): RedirectResponse
