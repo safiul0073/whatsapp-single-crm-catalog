@@ -13,6 +13,7 @@ class WhatsAppMessagePayloadBuilder
             'product' => $this->product($phone, $payload),
             'product_list' => $this->productList($phone, $payload),
             'template' => $this->template($phone, $payload),
+            'interactive_buttons' => $this->replyButtons($phone, $payload),
             'image', 'video', 'audio', 'document' => $this->media($phone, $payload),
             default => $this->text($phone, $payload),
         };
@@ -109,6 +110,29 @@ class WhatsAppMessagePayloadBuilder
             'to' => $phone,
             'type' => $type,
             $type => $media,
+        ];
+    }
+
+    /**
+     * A text message with up to three quick-reply buttons.
+     */
+    protected function replyButtons(string $phone, array $payload): array
+    {
+        return [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $phone,
+            'type' => 'interactive',
+            'interactive' => [
+                'type' => 'button',
+                'body' => ['text' => (string) ($payload['body'] ?? '')],
+                'action' => [
+                    'buttons' => collect($payload['buttons'] ?? [])->take(3)->map(fn (array $button): array => [
+                        'type' => 'reply',
+                        'reply' => ['id' => (string) $button['id'], 'title' => mb_substr((string) $button['title'], 0, 20)],
+                    ])->values()->all(),
+                ],
+            ],
         ];
     }
 

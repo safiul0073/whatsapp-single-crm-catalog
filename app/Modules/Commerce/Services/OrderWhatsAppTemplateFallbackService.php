@@ -58,7 +58,7 @@ class OrderWhatsAppTemplateFallbackService
             'type' => 'template',
             'template_name' => $template->name,
             'language' => $template->language,
-            'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $body]]]],
+            'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => trim(preg_replace('/\s*\n+\s*/', ' · ', $body))]]]],
         ];
     }
 

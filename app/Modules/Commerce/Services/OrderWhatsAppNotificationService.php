@@ -46,7 +46,14 @@ class OrderWhatsAppNotificationService
             return $this->skipped($order, 'no connected WhatsApp channel selected in order settings', false);
         }
         $conversation = Conversation::query()->where('workspace_id', $order->workspace_id)->where('contact_id', $contact->id)->where('channel_account_id', $account->id)->latest('id')->first();
-        $body = $event->label.' · Order '.$order->number.' · '.$order->currency.' '.($order->total ?? $order->subtotal).' · Tracking '.$order->tracking_code;
+        $body = $event->label.' · Order '.$order->number.' · '.$order->currency.' '.($order->total ?? $order->subtotal);
+        $courier = $order->loadMissing('shipment')->courierDetails();
+        if (filled($courier['tracking_number'] ?? null)) {
+            $body .= ' · Tracking '.$courier['tracking_number'].(filled($courier['carrier']) ? ' ('.$courier['carrier'].')' : '');
+        }
+        if (filled($courier['tracking_url'] ?? null)) {
+            $body .= ' · Track: '.$courier['tracking_url'];
+        }
         if ($order->shipping_quote_required) {
             $body .= ' · Shipping quote required';
         }
@@ -54,6 +61,10 @@ class OrderWhatsAppNotificationService
             $body .= ' · Reason: '.$event->note;
         }
         $payload = ['type' => 'text', 'body' => $body];
+        if ($event->key === 'shipped' && filled($courier['tracking_number'] ?? null) && blank($event->attachment)) {
+            $body = $this->shippedBody($order, $courier);
+            $payload = ['type' => 'interactive_buttons', 'body' => $body, 'buttons' => [['id' => OrderReceiptReplyService::BUTTON_PREFIX.$order->id, 'title' => OrderReceiptReplyService::BUTTON_TITLE]]];
+        }
         if (filled($event->attachment)) {
             $isPdf = str_ends_with(strtolower($event->attachment), '.pdf');
             $payload = ['type' => $isPdf ? 'document' : 'image', 'url' => Storage::disk('public')->url($event->attachment), 'caption' => $body] + ($isPdf ? ['filename' => 'payment-proof-'.$order->number.'.pdf'] : []);
@@ -87,6 +98,30 @@ class OrderWhatsAppNotificationService
         }
 
         return true;
+    }
+
+    /**
+     * @param  array{carrier: ?string, tracking_number: ?string, tracking_url: ?string}  $courier
+     */
+    protected function shippedBody(Order $order, array $courier): string
+    {
+        $name = trim((string) ($order->customer_snapshot['name'] ?? $order->contact?->name));
+        $lines = [
+            '✈️ Your order is on its way'.($name !== '' ? ', '.$name : '').'!',
+            '',
+            '📦 Order: '.$order->number,
+        ];
+        if (filled($courier['carrier'] ?? null)) {
+            $lines[] = '🚚 Carrier: '.$courier['carrier'];
+        }
+        $lines[] = '🔢 Tracking no: '.$courier['tracking_number'];
+        if (filled($courier['tracking_url'] ?? null)) {
+            $lines[] = '🔗 Track your parcel: '.$courier['tracking_url'];
+        }
+        $lines[] = '';
+        $lines[] = 'When your parcel arrives, just tap "'.OrderReceiptReplyService::BUTTON_TITLE.'" or reply RECEIVED so we can confirm the delivery. 💛';
+
+        return implode("\n", $lines);
     }
 
     protected function skipped(Order $order, string $reason, bool $isFinal): bool

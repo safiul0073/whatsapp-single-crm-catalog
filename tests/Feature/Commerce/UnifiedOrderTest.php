@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Modules\Commerce\Jobs\NotifyOrderEvent;
+use App\Modules\Commerce\Jobs\SendOrderReviewRequest;
 use App\Modules\Commerce\Models\CommerceMessageAttempt;
 use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Order;
@@ -10,6 +11,7 @@ use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderOwnerWhatsAppNotificationService;
 use App\Modules\Commerce\Services\OrderPackingService;
+use App\Modules\Commerce\Services\OrderReceiptReplyService;
 use App\Modules\Commerce\Services\OrderWhatsAppNotificationService;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\StoreFeatures;
@@ -30,6 +32,7 @@ use App\Modules\Shipping\Models\ShippingZone;
 use App\Modules\SystemNotifications\Models\SystemNotification;
 use App\Modules\SystemNotifications\Services\SystemNotificationService;
 use App\Modules\WhatsAppCloud\Services\WhatsAppCloudDriver;
+use App\Modules\WhatsAppCloud\Services\WhatsAppMessagePayloadBuilder;
 use App\Modules\Workspaces\Models\WorkspaceRole;
 use App\Modules\Workspaces\Models\WorkspaceRolePermission;
 use App\Modules\Workspaces\Services\TeamManagementService;
@@ -71,7 +74,7 @@ function withRetailLine(array $c): array
 }
 
 beforeEach(function () {
-    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class, SendOrderReviewRequest::class]);
 });
 
 it('snapshots three ratio boxes and reserves their exact variant pieces', function () {
@@ -532,6 +535,67 @@ it('resends as the template right away when WhatsApp rejects the free text for t
 
     expect($types)->toBe(['text', 'template'])
         ->and($order->events()->first()->whatsapp_notified_at)->not->toBeNull();
+});
+
+it('sends a friendly shipped message with the carrier tracking number, link and a received button', function () {
+    $c = unifiedContext();
+    [$order] = orderFallbackSetup($c);
+    $sent = [];
+    $this->mock(ChannelManager::class)->shouldReceive('sendMessage')->twice()
+        ->andReturnUsing(function ($account, $recipient, $payload) use (&$sent): array {
+            $sent[] = $payload;
+
+            return ['ok' => true, 'provider_message_id' => 'wamid.'.count($sent)];
+        });
+    $service = app(OrderWhatsAppNotificationService::class);
+
+    $service->send($order, $order->events()->first());
+    expect($sent[0]['type'])->toBe('text')->and($sent[0]['body'])->not->toContain('TRK-')->not->toContain('Tracking');
+
+    $order->update(['tracking_number' => '1Z999AA10123456784', 'tracking_url' => 'https://www.ups.com/track?tracknum=1Z999AA10123456784']);
+    $order->shipment()->create(['carrier' => 'UPS', 'tracking_number' => '1Z999AA10123456784', 'tracking_url' => 'https://www.ups.com/track?tracknum=1Z999AA10123456784', 'shipped_at' => now()]);
+    $shipped = $order->events()->create(['key' => 'shipped', 'label' => 'Shipped / in transit', 'occurred_at' => now()]);
+    $service->send($order->fresh(), $shipped);
+
+    expect($sent[1]['type'])->toBe('interactive_buttons')
+        ->and($sent[1]['buttons'][0]['id'])->toBe('order_received:'.$order->id)
+        ->and($sent[1]['body'])->toContain('✈️')->toContain('Carrier: UPS')->toContain('Tracking no: 1Z999AA10123456784')
+        ->toContain('https://www.ups.com/track?tracknum=1Z999AA10123456784')->not->toContain('TRK-')
+        ->and(app(WhatsAppMessagePayloadBuilder::class)->build('+15555550100', $sent[1])['interactive']['action']['buttons'][0]['reply']['title'])->toBe('✅ I received it');
+});
+
+it('completes the shipped order and sends the rating request when the customer replies received', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $order->forceFill(['status' => 'shipped'])->save();
+    $conversation = Conversation::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'contact_id' => $order->contact_id]);
+    $service = app(OrderReceiptReplyService::class);
+    $reply = fn (string $body, array $payload = []) => Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $conversation->id, 'contact_id' => $order->contact_id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'text', 'body' => $body, 'payload' => $payload, 'status' => 'received']);
+
+    expect($service->handle($conversation, $reply('Where is my order?')))->toBeFalse()
+        ->and($order->fresh()->status)->toBe('shipped');
+
+    expect($service->handle($conversation, $reply('Received ✅')))->toBeTrue()
+        ->and($order->fresh()->status)->toBe('completed');
+    Queue::assertPushed(SendOrderReviewRequest::class, fn ($job) => $job->orderId === $order->id);
+
+    expect($service->handle($conversation, $reply('received')))->toBeFalse();
+});
+
+it('completes only the order named by the received button for this customer', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $order->forceFill(['status' => 'shipped'])->save();
+    $stranger = Contact::create(['workspace_id' => $c['workspace']->id, 'phone' => '+15555550199', 'name' => 'Other']);
+    $foreign = Conversation::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'contact_id' => $stranger->id]);
+    $own = Conversation::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'contact_id' => $order->contact_id]);
+    $button = ['interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'order_received:'.$order->id, 'title' => '✅ I received it']]];
+    $service = app(OrderReceiptReplyService::class);
+
+    expect($service->handle($foreign, Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $foreign->id, 'contact_id' => $stranger->id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'interactive', 'body' => '✅ I received it', 'payload' => $button, 'status' => 'received'])))->toBeFalse()
+        ->and($order->fresh()->status)->toBe('shipped');
+    expect($service->handle($own, Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $own->id, 'contact_id' => $order->contact_id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'interactive', 'body' => '✅ I received it', 'payload' => $button, 'status' => 'received'])))->toBeTrue()
+        ->and($order->fresh()->status)->toBe('completed');
 });
 
 it('does not resend as a template for failures that are not about the 24-hour window', function () {
@@ -1298,11 +1362,11 @@ it('refreshes the storefront when an order holds, consumes or releases stock', f
     $workspaceId = $c['workspace']->id;
     $forWorkspace = fn (RevalidateStorefront $job): bool => $job->workspace === $workspaceId && $job->tags === ['all'];
 
-    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class, SendOrderReviewRequest::class]);
     $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
     Queue::assertPushed(RevalidateStorefront::class, $forWorkspace);
 
-    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class, SendOrderReviewRequest::class]);
     $this->travel(25)->hours();
     app(OrderInventoryService::class)->expire();
     Queue::assertPushed(RevalidateStorefront::class, $forWorkspace);
@@ -1313,7 +1377,7 @@ it('refreshes the storefront when a paid order takes stock off the shelf', funct
     $c = unifiedContext();
     $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
 
-    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class]);
+    Queue::fake([NotifyOrderEvent::class, RevalidateStorefront::class, SendOrderReviewRequest::class]);
     app(OrderWorkflowService::class)->transition($order->fresh(), 'paid');
 
     expect($c['variants'][0]->fresh()->stock_quantity)->toBe(94);
