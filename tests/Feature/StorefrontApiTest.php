@@ -26,6 +26,7 @@ use App\Modules\Commerce\Services\ProductService;
 use App\Modules\Commerce\Services\ProductTypeService;
 use App\Modules\Commerce\Services\ReceiverLedgerService;
 use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
 use App\Modules\Commerce\Storefront\Jobs\VerifyStoreDomainJob;
@@ -1924,3 +1925,24 @@ it('rejects review attachments of the wrong type or too many', function (): void
     $six = array_map(fn (int $i) => UploadedFile::fake()->image("p{$i}.jpg"), range(1, 6));
     $this->post($url, ['rating' => 5, 'body' => 'x', 'media' => $six], $h)->assertUnprocessable()->assertJsonValidationErrors('media');
 });
+
+it('builds customer links without the local port on real domains', function (string $host, string $expected): void {
+    config(['storefront.url' => 'http://localhost:3000']);
+    StoreDomain::query()->where('workspace_id', $this->store->id)->update(['is_primary' => false]);
+    StoreDomain::query()->create(['workspace_id' => $this->store->id, 'host' => $host, 'is_primary' => true, 'status' => 'active', 'verification_token' => 'a']);
+
+    expect(app(StorefrontUrl::class)->path($this->store->id, '/account/orders/abc'))->toBe($expected);
+})->with([
+    'real domain' => ['fashionfiest.com', 'https://fashionfiest.com/account/orders/abc'],
+    'local domain' => ['shop.localhost', 'http://shop.localhost:3000/account/orders/abc'],
+]);
+
+it('normalizes the fallback storefront url when the store has no domain', function (string $configured, string $expected): void {
+    config(['storefront.url' => $configured]);
+    StoreDomain::query()->where('workspace_id', $this->store->id)->delete();
+
+    expect(app(StorefrontUrl::class)->path($this->store->id, '/products/shirt'))->toBe($expected);
+})->with([
+    'real domain' => ['http://fashionfiest.com:3000', 'https://fashionfiest.com/products/shirt'],
+    'localhost' => ['http://localhost:3000', 'http://localhost:3000/products/shirt'],
+]);

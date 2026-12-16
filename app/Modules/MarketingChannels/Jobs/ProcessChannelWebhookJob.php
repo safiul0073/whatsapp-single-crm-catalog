@@ -10,6 +10,7 @@ use App\Modules\Campaigns\Models\CampaignRecipient;
 use App\Modules\Chatbots\Jobs\GenerateAiReplyJob;
 use App\Modules\Chatbots\Services\ChannelAiReplyService;
 use App\Modules\Commerce\Services\OrderIntakeService;
+use App\Modules\Commerce\Services\OrderReceiptReplyService;
 use App\Modules\Contacts\Enums\ContactOptInStatus;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
@@ -308,6 +309,10 @@ class ProcessChannelWebhookJob implements ShouldQueue
         }
 
         if ($this->isInformationalNotice($payload)) {
+            return [];
+        }
+
+        if ($account->provider === 'whatsapp' && $message->wasRecentlyCreated && app(OrderReceiptReplyService::class)->handle($conversation, $message)) {
             return [];
         }
 

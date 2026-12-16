@@ -64,7 +64,16 @@ class OrderReviewRequestService
 
         $link = $this->urls->path($order->workspace_id, '/account/orders/'.rawurlencode((string) $order->submission_reference));
         $name = $order->customer_snapshot['name'] ?? $order->contact?->name;
-        $body = 'Hi '.($name ?: 'there').', your order '.$order->number.' has been delivered. How did you like '.$this->productSummary($names).'? Please rate it here: '.$link;
+        $body = implode("\n", [
+            '🎉 Thank you, '.($name ?: 'dear customer').'! We are so happy your order '.$order->number.' arrived safely.',
+            '',
+            '📸 Please take a few photos or a short video of '.$this->productSummary($names).', upload them with your review and give it an honest star rating here:',
+            '👉 '.$link,
+            '',
+            '🎁 Every rating with photos or videos earns you a bonus on your next order.',
+            '',
+            'So don\'t forget to rate us. It means the world to us! 💛',
+        ]);
 
         $reached = $this->push($order, $names);
         $reached = $this->email($order, $link, $names) || $reached;
@@ -207,6 +216,6 @@ class OrderReviewRequestService
             return null;
         }
 
-        return ['type' => 'template', 'template_name' => $template->name, 'language' => $template->language, 'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $body]]]]];
+        return ['type' => 'template', 'template_name' => $template->name, 'language' => $template->language, 'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => trim(preg_replace('/\s*\n+\s*/', ' ', $body))]]]]];
     }
 }
