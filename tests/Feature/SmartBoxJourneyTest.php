@@ -119,6 +119,28 @@ it('recommends in-stock products that fit the room left in the box', function ()
         ->and(collect($journey['recommendations'])->firstWhere('name', 'Cap')['fits_pieces'])->toBe(2);
 });
 
+it('lists every product light enough to fill the weight left, beyond the recommendation cap', function () {
+    $hoodie = smartBoxProduct($this, 'Hoodie', 10, 0.5);
+    foreach (range(1, 10) as $i) {
+        smartBoxProduct($this, "Sock{$i}", 2, 0.1);
+    }
+    smartBoxProduct($this, 'Tee', 5, 0.2);
+    smartBoxProduct($this, 'Jacket', 30, 0.6);
+    smartBoxProduct($this, 'Gone', 3, 0.1, stock: 0);
+
+    $query = http_build_query(['remaining_kg' => 0.4, 'exclude_variant_ids' => [$hoodie->id]]);
+    $response = $this->getJson("/api/storefront/v1/pack-boxes/fill-options?{$query}", $this->headers)->assertOk();
+    $names = collect($response->json('data'))->pluck('name');
+
+    expect($response->json('meta.total'))->toBe(11)
+        ->and($names)->toContain('Tee')->toContain('Sock10')->not->toContain('Jacket')->not->toContain('Gone')->not->toContain('Hoodie')
+        ->and(collect($response->json('data'))->firstWhere('name', 'Tee')['fits_pieces'])->toBe(2);
+
+    $search = $this->getJson('/api/storefront/v1/pack-boxes/fill-options?remaining_kg=0.4&q=tee', $this->headers)->assertOk();
+    expect(collect($search->json('data'))->pluck('name')->all())->toBe(['Tee']);
+    $this->getJson('/api/storefront/v1/pack-boxes/fill-options?remaining_kg=0', $this->headers)->assertUnprocessable();
+});
+
 it('uses sample rates for Open Deals estimates but never for checkout', function () {
     $hoodie = smartBoxProduct($this, 'Hoodie', 10, 0.5);
     smartBoxRate($this, 20, 5, sample: true);

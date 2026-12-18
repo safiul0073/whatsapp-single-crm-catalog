@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Route;
 $storefrontRoutes = function (): void {
     Route::get('pack-templates', [PackController::class, 'templates']);
     Route::post('pack-boxes/estimate', [PackController::class, 'estimate'])->middleware('throttle:120,1');
+    Route::get('pack-boxes/fill-options', [PackController::class, 'fillOptions'])->middleware('throttle:120,1');
     Route::get('geo/postal-lookup', [GeoController::class, 'postalLookup']);
     Route::get('catalog/menu', [CatalogController::class, 'menu']);
     Route::get('catalog/categories', [CatalogController::class, 'categories']);
