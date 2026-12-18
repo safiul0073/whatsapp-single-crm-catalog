@@ -254,37 +254,81 @@ class SmartBoxJourneyService
 
         $picks = [];
         foreach ($products as $rank => $product) {
-            $best = null;
-            foreach ($product->variants as $variant) {
-                $unit = $this->packs->unitWeight($variant);
-                $available = (int) $variant->stock_quantity - (int) ($held[$variant->id] ?? 0);
-                if (in_array($variant->id, $inBox, true) || $unit <= 0 || $unit > $remainingKg + 0.0005 || $available < 1) {
-                    continue;
-                }
-                $pieces = min($available, (int) floor(($remainingKg + 0.0005) / $unit));
-                $fill = $pieces * $unit / $remainingKg;
-                if (! $best || $fill > $best['fill']) {
-                    $best = ['fill' => $fill, 'pieces' => $pieces, 'unit' => $unit, 'variant' => $variant];
-                }
-            }
-            if ($best) {
-                $picks[] = [
-                    'product_id' => $product->id,
-                    'slug' => $product->slug,
-                    'name' => $product->name,
-                    'image' => $best['variant']->image ?: $product->primaryMedia?->url,
-                    'price' => OrderMoney::decimal(OrderMoney::minor($product->single_piece_price ?? $best['variant']->price ?? 0, $precision), $precision),
-                    'unit_kg' => round($best['unit'], 3),
-                    'fits_pieces' => $best['pieces'],
-                    'fill_percent' => round(min(100, $best['fill'] * 100), 1),
-                    'in_box' => in_array($product->id, $productIds, true),
-                    'rank' => $rank,
-                ];
+            $pick = $this->pick($product, $remainingKg, $inBox, $held, $precision);
+            if ($pick) {
+                $picks[] = [...$pick, 'in_box' => in_array($product->id, $productIds, true), 'rank' => $rank];
             }
         }
         usort($picks, fn (array $a, array $b): int => [$b['in_box'], $b['fill_percent'], $a['rank']] <=> [$a['in_box'], $a['fill_percent'], $b['rank']]);
 
         return array_map(fn (array $pick): array => collect($pick)->except('rank')->all(), array_slice($picks, 0, self::MAX_RECOMMENDATIONS));
+    }
+
+    /**
+     * Every in-stock retail product with a size light enough for the weight still left in a box, for the
+     * "fill this box" search: paged and optionally filtered by name, newest first.
+     *
+     * @param  list<int>  $excludeVariantIds
+     * @return array{data: list<array<string, mixed>>, meta: array{current_page: int, last_page: int, per_page: int, total: int}}
+     */
+    public function fillOptions(Workspace $workspace, float $remainingKg, array $excludeVariantIds, ?string $search, int $page, int $perPage = 24): array
+    {
+        $precision = StoreOrderSetting::forWorkspace($workspace->id)->precision();
+        $limit = $remainingKg + 0.0005;
+        $fits = fn ($query) => $query->where('status', 'active')->where('stock_quantity', '>', 0)
+            ->whereNotIn('id', $excludeVariantIds === [] ? [0] : $excludeVariantIds)
+            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 > 0')
+            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 <= CAST(? AS DECIMAL(10,4))', [$limit]);
+        $paginator = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')
+            ->whereIn('selling_mode', ['retail', 'both'])
+            ->when($search !== null && trim($search) !== '', fn ($query) => $query->where('name', 'like', '%'.addcslashes(trim((string) $search), '%_\\').'%'))
+            ->whereHas('variants', $fits)
+            ->with(['primaryMedia', 'variants' => $fits])
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'page', max(1, $page));
+        $held = $this->held($paginator->getCollection()->flatMap(fn (Product $product) => $product->variants->modelKeys())->all());
+        $items = $paginator->getCollection()->map(fn (Product $product): ?array => $this->pick($product, $remainingKg, $excludeVariantIds, $held, $precision))->filter()->values()->all();
+
+        return ['data' => $items, 'meta' => ['current_page' => $paginator->currentPage(), 'last_page' => $paginator->lastPage(), 'per_page' => $paginator->perPage(), 'total' => $paginator->total()]];
+    }
+
+    /**
+     * The product's size that fills the most of the weight left, skipping sizes already in the box.
+     *
+     * @param  list<int>  $skipVariantIds
+     * @param  Collection<int, int>  $held
+     * @return array<string, mixed>|null
+     */
+    private function pick(Product $product, float $remainingKg, array $skipVariantIds, Collection $held, int $precision): ?array
+    {
+        $best = null;
+        foreach ($product->variants as $variant) {
+            $unit = $this->packs->unitWeight($variant);
+            $available = (int) $variant->stock_quantity - (int) ($held[$variant->id] ?? 0);
+            if (in_array($variant->id, $skipVariantIds, true) || $unit <= 0 || $unit > $remainingKg + 0.0005 || $available < 1) {
+                continue;
+            }
+            $pieces = min($available, (int) floor(($remainingKg + 0.0005) / $unit));
+            $fill = $pieces * $unit / $remainingKg;
+            if (! $best || $fill > $best['fill']) {
+                $best = ['fill' => $fill, 'pieces' => $pieces, 'unit' => $unit, 'variant' => $variant];
+            }
+        }
+        if (! $best) {
+            return null;
+        }
+
+        return [
+            'product_id' => $product->id,
+            'slug' => $product->slug,
+            'name' => $product->name,
+            'image' => $best['variant']->image ?: $product->primaryMedia?->url,
+            'price' => OrderMoney::decimal(OrderMoney::minor($product->single_piece_price ?? $best['variant']->price ?? 0, $precision), $precision),
+            'unit_kg' => round($best['unit'], 3),
+            'fits_pieces' => $best['pieces'],
+            'fill_percent' => round(min(100, $best['fill'] * 100), 1),
+            'in_box' => false,
+        ];
     }
 
     /**

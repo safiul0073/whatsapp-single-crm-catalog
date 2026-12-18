@@ -43,8 +43,8 @@
             <p class="rounded-md bg-section p-4 text-center text-sm text-body">{{ __('No boxes have been created for this order yet.') }}</p>
         @else
             @foreach($packTiles->groupBy(fn ($tile) => $tile['item']->product_name) as $productName => $productTiles)
-                <section class="space-y-1 break-inside-avoid-page">
-                    <h2 class="flex items-baseline justify-between gap-3 border-b border-border-default pb-0.5 text-sm font-semibold">
+                <section class="space-y-1">
+                    <h2 class="flex items-baseline justify-between gap-3 break-after-avoid border-b border-border-default pb-0.5 text-sm font-semibold">
                         <span>{{ $productName }}</span>
                         <span class="text-xs font-normal text-body">{{ $productTiles->count() }} {{ __('packs') }} · {{ $productTiles->sum('pieces') }} {{ __('pcs') }}</span>
                     </h2>

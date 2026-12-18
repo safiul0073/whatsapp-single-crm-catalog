@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\PackBoxesEstimateRequest;
+use App\Modules\Commerce\Storefront\Http\Requests\PackFillOptionsRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\PackRequest;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
@@ -133,6 +134,23 @@ class PackController extends Controller
             $connection->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Every retail product light enough to top up a custom order box with the weight it still has room for.
+     */
+    public function fillOptions(PackFillOptionsRequest $r): JsonResponse
+    {
+        $workspace = $r->attributes->get('store_workspace');
+        abort_unless(StoreFeatures::retailEnabled($workspace->id), 422, 'Custom orders are not available in this store.');
+
+        return response()->json($this->journeys->fillOptions(
+            $workspace,
+            (float) $r->validated('remaining_kg'),
+            array_map('intval', $r->validated('exclude_variant_ids') ?? []),
+            $r->validated('q'),
+            (int) ($r->validated('page') ?? 1),
+        ));
     }
 
     /**
