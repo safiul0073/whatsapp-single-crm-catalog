@@ -119,6 +119,15 @@
             </div>
             @if($isEdit)
                 <div class="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+                    @can('commerce.products.manage')
+                        <x-ui.button variant="primary" size="sm" href="{{ route('user.commerce.products.create', in_array($productKind ?? null, ['wholesale', 'retail'], true) ? ['mode' => $productKind] : []) }}" class="whitespace-nowrap" data-create-another-product><i class="ph ph-plus"></i> {{ __('Add product') }}</x-ui.button>
+                        <form method="POST" action="{{ route('user.commerce.products.duplicate', $product) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-outline btn-sm whitespace-nowrap">
+                                <i class="ph ph-copy"></i> {{ __('Duplicate') }}
+                            </button>
+                        </form>
+                    @endcan
                     @include('commerce::user.partials.product-catalog')
                     @include('commerce::user.partials.product-showcase')
                 </div>
@@ -1175,7 +1184,7 @@
                                 <p class="text-[11px] text-neutral-500">{{ __('Set volume discounts based on order quantity ranges.') }}</p>
                             </div>
                             <button type="button" class="btn btn-xs btn-outline text-xs shadow-2xs" @click="addTierPrice()">
-                                <i class="ph ph-plus"></i> {{ __('+ Add Price Break') }}
+                                <i class="ph ph-plus"></i> {{ __('Add Price Break') }}
                             </button>
                         </div>
 
@@ -1622,7 +1631,7 @@
                             <p class="text-xs text-neutral-500 mt-0.5">{{ __('Configure the 4–5 icon badges that display directly below the main product photo.') }}</p>
                         </div>
                         <button type="button" class="btn btn-sm btn-primary text-xs shadow-2xs" @click="addFeatureHighlight()">
-                            <i class="ph ph-plus"></i> {{ __('+ Add Feature') }}
+                            <i class="ph ph-plus"></i> {{ __('Add Feature') }}
                         </button>
                     </div>
 
@@ -1764,7 +1773,7 @@
                             <p class="text-xs text-neutral-500 mt-0.5">{{ __('Review and edit the technical specifications table for the storefront.') }}</p>
                         </div>
                         <button type="button" class="btn btn-sm btn-outline text-xs shadow-2xs" @click="addSpecification()">
-                            <i class="ph ph-plus"></i> {{ __('+ Add Specification') }}
+                            <i class="ph ph-plus"></i> {{ __('Add Specification') }}
                         </button>
                     </div>
 
