@@ -54,6 +54,15 @@
             @endforelse
         @endif
 
+        @can('commerce.products.manage')
+            <form method="POST" action="{{ route('user.commerce.products.duplicate', $product) }}">
+                @csrf
+                <button type="submit" class="floating-dropdown-item w-full text-left">
+                    <i class="ph ph-copy"></i> {{ __('Duplicate') }}
+                </button>
+            </form>
+        @endcan
+
         <form method="POST" action="{{ route('user.commerce.products.destroy', $product) }}" class="border-t border-neutral-100">
             @csrf
             @method('DELETE')

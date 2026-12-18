@@ -179,7 +179,7 @@ class RetailTransferService
         return $slug;
     }
 
-    protected function uniqueSku(int $workspaceId, string $value): string
+    public function uniqueSku(int $workspaceId, string $value): string
     {
         $sku = Str::limit($value, 120, '');
         $suffix = 2;

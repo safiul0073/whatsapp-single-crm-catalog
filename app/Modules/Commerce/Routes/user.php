@@ -61,6 +61,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::put('products/{product}/variants', [CommerceController::class, 'updateVariants'])->middleware('permission:commerce.products.manage')->name('products.variants.update');
     Route::post('products/{product}/catalog', [CommerceController::class, 'syncProductCatalog'])->middleware('permission:commerce.catalog.manage')->name('products.catalog.sync');
     Route::put('products/{product}/publish', [CommerceController::class, 'publish'])->middleware('permission:commerce.products.manage')->name('products.publish');
+    Route::post('products/{product}/duplicate', [CommerceController::class, 'duplicate'])->middleware('permission:commerce.products.manage')->name('products.duplicate');
     Route::post('products/media', [CommerceController::class, 'uploadMedia'])->middleware('permission:commerce.products.manage')->name('products.media.upload');
     Route::put('products/bulk/kind', [CommerceController::class, 'bulkKindProducts'])->middleware('permission:commerce.products.manage')->name('products.bulk-kind');
     Route::delete('products/bulk', [CommerceController::class, 'bulkDestroyProducts'])->middleware('permission:commerce.products.manage')->name('products.bulk-destroy');

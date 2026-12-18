@@ -270,6 +270,14 @@ class CommerceController extends Controller
         return redirect()->route('user.commerce.products.edit', $product);
     }
 
+    public function duplicate(Request $request, Product $product): RedirectResponse
+    {
+        $this->assertWorkspace($request, $product->workspace_id);
+        $copy = $this->products->duplicate($product);
+
+        return redirect()->route('user.commerce.products.edit', ['product' => $copy, 'step' => 1])->with('success', __('Product duplicated as a draft. Update what is different, set its stock, then publish it.'));
+    }
+
     public function destroy(Request $request, Product $product): RedirectResponse
     {
         $this->assertWorkspace($request, $product->workspace_id);

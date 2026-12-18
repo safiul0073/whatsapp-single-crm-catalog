@@ -73,6 +73,62 @@ class ProductService
         });
     }
 
+    /**
+     * Creates an independent draft of a product with the same details, photos, colors, sizes, prices and wholesale rules.
+     * Stock starts at zero so the same pieces are never counted on two products.
+     */
+    public function duplicate(Product $source): Product
+    {
+        return DB::transaction(function () use ($source): Product {
+            $source->load(['colors', 'gallery', 'tierPrices', 'options.values', 'variants' => fn ($query) => $query->where('status', '!=', 'archived')->orderBy('id')]);
+            $copy = $source->replicate(['published_at', 'rating', 'reviews_count']);
+            $copy->fill([
+                'retail_source_product_id' => null,
+                'name' => Str::limit($source->name, 240, '').' '.__('(Copy)'),
+                'slug' => $this->uniqueSlug($source->workspace_id, Str::limit($source->slug, 240, '').'-copy'),
+                'status' => 'draft',
+            ])->save();
+
+            $skus = app(RetailTransferService::class);
+            $colorIds = [];
+            foreach ($source->colors as $color) {
+                $newColor = $color->replicate()->fill(['product_id' => $copy->id]);
+                $newColor->save();
+                $colorIds[$color->id] = $newColor->id;
+            }
+            if (! empty($source->ws_size_ratios)) {
+                $copy->update(['ws_size_ratios' => collect($source->ws_size_ratios)->mapWithKeys(fn (mixed $ratios, int|string $colorId): array => [$colorIds[$colorId] ?? $colorId => $ratios])->all()]);
+            }
+            foreach ($source->tierPrices as $tier) {
+                $tier->replicate()->fill(['product_id' => $copy->id])->save();
+            }
+            foreach ($source->gallery as $media) {
+                $media->replicate()->fill(['product_id' => $copy->id, 'color_id' => $colorIds[$media->color_id] ?? null])->save();
+            }
+            foreach ($source->options as $option) {
+                $newOption = $option->replicate()->fill(['product_id' => $copy->id]);
+                $newOption->save();
+                foreach ($option->values as $value) {
+                    $value->replicate()->fill(['option_id' => $newOption->id])->save();
+                }
+            }
+            foreach ($source->variants as $variant) {
+                $sku = $skus->uniqueSku($copy->workspace_id, Str::limit($variant->sku, 115, '').'-COPY');
+                $variant->replicate(['low_stock_notified_at'])->fill([
+                    'product_id' => $copy->id,
+                    'color_id' => $colorIds[$variant->color_id] ?? null,
+                    'sku' => $sku,
+                    'meta_retailer_id' => $sku,
+                    'stock_quantity' => 0,
+                ])->save();
+            }
+
+            $this->audit->logCustom('commerce.product.duplicated', ['product_id' => $source->id, 'duplicate_product_id' => $copy->id]);
+
+            return $this->loadProduct($copy);
+        });
+    }
+
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data): Product {

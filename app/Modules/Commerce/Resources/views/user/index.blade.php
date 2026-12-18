@@ -219,6 +219,14 @@
                                 @if (filled(config('commerce.showcase_frontend_url')))
                                     @include('commerce::user.partials.product-showcase')
                                 @endif
+                                @can('commerce.products.manage')
+                                    <form method="POST" action="{{ route('user.commerce.products.duplicate', $product) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline w-full">
+                                            <i class="ph ph-copy"></i> {{ __('Duplicate') }}
+                                        </button>
+                                    </form>
+                                @endcan
                                 <div class="grid gap-2 sm:grid-cols-2">
                                     <x-ui.button variant="outline" href="{{ route('user.commerce.products.edit', $product) }}" class="w-full">{{ __('Manage') }}</x-ui.button>
                                     <form method="POST" action="{{ route('user.commerce.products.destroy', $product) }}">
