@@ -83,6 +83,21 @@ it('shows the duplicate action on the product list and edit page', function (): 
     $this->get(route('user.commerce.products.edit', $product))->assertOk()->assertSee($url, false);
 });
 
+it('keeps a copy as a draft while it is edited and names the button that makes it live', function (): void {
+    $product = productToDuplicate($this->workspace->id);
+    $this->post(route('user.commerce.products.duplicate', $product))->assertRedirect();
+    $copy = Product::query()->whereKeyNot($product->id)->sole();
+
+    $this->put(route('user.commerce.products.details.update', $copy), ['name' => 'Polo Blue', 'next_step' => 2])->assertRedirect()->assertSessionHasNoErrors();
+    $this->put(route('user.commerce.products.details.update', $copy), ['name' => 'Polo Blue', 'status' => 'draft', 'next_step' => 9])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($copy->fresh()->name)->toBe('Polo Blue')
+        ->and($copy->fresh()->status)->toBe('draft')
+        ->and($copy->fresh()->published_at)->toBeNull();
+    $this->get(route('user.commerce.products.edit', ['product' => $copy, 'step' => 9]))->assertOk()->assertSee('Publish Product')->assertDontSee('Save Product');
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 9]))->assertOk()->assertSee('Save Product')->assertDontSee('Publish Product');
+});
+
 it('links to creating another product of the same kind from the edit page', function (): void {
     $product = productToDuplicate($this->workspace->id);
 
