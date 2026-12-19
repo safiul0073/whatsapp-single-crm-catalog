@@ -30,6 +30,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -87,7 +88,8 @@ class InquiryController extends Controller
         $query = $this->galleryQuery($workspace->id);
 
         return response()->json(['data' => [
-            'profile' => collect($settings->resolvedProfile())->except('cover_media_id')->all(),
+            'profile' => collect($settings->resolvedProfile())->except('cover_media_id')
+                ->map(fn (mixed $value, string $key): mixed => $key === 'leaders' ? array_map(fn (array $leader): array => Arr::except($leader, 'media_id'), $value) : $value)->all(),
             'min_qty' => (int) $settings->default_min_qty,
             'product_types' => ProductType::query()->where('workspace_id', $workspace->id)->where('active', true)->orderBy('position')->orderBy('id')->get()
                 ->map(fn (ProductType $type): array => ['id' => $type->id, 'name' => $type->name, 'description' => $type->description, 'image' => $type->image, 'min_qty' => (int) $type->min_qty])
@@ -102,11 +104,15 @@ class InquiryController extends Controller
         $workspace = $this->enabledWorkspace($request);
         $category = in_array($request->query('category'), GalleryItem::CATEGORIES, true) ? $request->query('category') : null;
         $base = $this->galleryQuery($workspace->id);
-        $page = (clone $base)->when($category, fn (Builder $query) => $query->where('category', $category))->paginate(24);
+        $kind = in_array($request->query('kind'), ['image', 'video'], true) ? $request->query('kind') : null;
+        $ofKind = fn (Builder $query, string $type): Builder => $query->whereHas('media', fn (Builder $media) => $media->where('type', $type));
+        $page = (clone $base)->when($category, fn (Builder $query) => $query->where('category', $category))
+            ->when($kind, fn (Builder $query) => $ofKind($query, $kind))->paginate(24);
 
         return response()->json([
             'data' => collect($page->items())->map(fn (GalleryItem $item): array => $item->toStorefront())->values()->all(),
             'categories' => (clone $base)->reorder()->distinct()->pluck('category')->sort()->values()->all(),
+            'kinds' => ['image' => $ofKind(clone $base, 'image')->count(), 'video' => $ofKind(clone $base, 'video')->count()],
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
         ]);
     }

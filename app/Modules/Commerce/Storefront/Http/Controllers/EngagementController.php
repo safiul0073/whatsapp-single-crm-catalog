@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Storefront\Http\Requests\EngagementRequest;
 use App\Modules\Commerce\Storefront\Http\Resources\ProductResource;
+use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
 use App\Modules\Commerce\Storefront\Models\StorefrontContent;
 use App\Modules\Commerce\Storefront\Models\Wishlist;
@@ -66,7 +67,11 @@ class EngagementController extends Controller
         $average = $total > 0 ? round($counts->reduce(fn (int $carry, $n, $star): int => $carry + ((int) $star * (int) $n), 0) / $total, 1) : 0;
 
         $page = (clone $base)
-            ->with(['product:id,name,slug,primary_media_id', 'product.primaryMedia', 'customer:id,contact_id', 'customer.contact:id,name'])
+            ->with([
+                'product:id,name,slug,primary_media_id', 'product.primaryMedia', 'customer:id,contact_id', 'customer.contact:id,name',
+                'customer.addresses' => fn ($q) => $q->orderByDesc('is_default')->orderByDesc('id'),
+                'customer.orders' => fn ($q) => $q->select(['id', 'contact_id', 'shipping_address'])->whereNotNull('shipping_address')->latest('id')->limit(1),
+            ])
             ->latest()
             ->paginate(20, ['id', 'product_id', 'customer_id', 'rating', 'body', 'media', 'created_at']);
 
@@ -77,6 +82,7 @@ class EngagementController extends Controller
             'media' => $review->mediaUrls(),
             'created_at' => $review->created_at?->toIso8601String(),
             'customer_name' => Str::of((string) $review->customer?->contact?->name)->trim()->before(' ')->value() ?: null,
+            ...$this->reviewerLocation($review->customer),
             'product' => $review->product ? [
                 'name' => $review->product->name,
                 'slug' => $review->product->slug,
@@ -85,6 +91,22 @@ class EngagementController extends Controller
         ]);
 
         return response()->json(['data' => $page, 'summary' => ['average' => $average, 'total' => $total, 'distribution' => $distribution]]);
+    }
+
+    /**
+     * City and country only, from the default saved address or else the latest order.
+     * The rest of the address is private and must never reach this public list.
+     *
+     * @return array{customer_city: ?string, customer_country: ?string}
+     */
+    private function reviewerLocation(?Customer $customer): array
+    {
+        $address = $customer?->addresses->first()?->address ?? $customer?->orders->first()?->shipping_address ?? [];
+
+        return [
+            'customer_city' => trim((string) ($address['city'] ?? '')) ?: null,
+            'customer_country' => strtoupper(trim((string) ($address['country'] ?? ''))) ?: null,
+        ];
     }
 
     public function review(EngagementRequest $r, string $slug, CatalogService $catalog): JsonResponse

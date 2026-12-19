@@ -244,6 +244,21 @@
   }
 }
 
+/* Wide preview for cover photos and gallery items (wrap the picker) */
+.media-picker-wide {
+  .media-picker {
+    @apply gap-2;
+  }
+
+  .media-picker-header .form-label {
+    @apply mb-0 text-xs text-neutral-600;
+  }
+
+  .media-picker-preview img {
+    @apply aspect-video h-auto w-full max-w-sm rounded-md p-0;
+  }
+}
+
 .media-picker-file-icon {
   @apply flex items-center gap-2 px-3 py-2 rounded-md border border-neutral-100 bg-neutral-50;
 

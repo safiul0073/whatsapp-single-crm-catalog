@@ -1238,6 +1238,32 @@ it('derives product rating and reviews_count from approved reviews only', functi
         ->and($this->product->fresh()->reviews_count)->toBe(0);
 });
 
+it('shows only the city and country of a reviewer', function (): void {
+    $address = ['name' => 'Private Name', 'phone' => '+8801999999999', 'line1' => 'Secret Road 7', 'city' => 'Dhaka', 'country' => 'BD'];
+    $withAddress = ratingReviewer($this, '+8801700000011');
+    $withAddress->addresses()->create(['workspace_id' => $this->store->id, 'label' => 'Old', 'is_default' => false, 'address' => [...$address, 'city' => 'Khulna']]);
+    $withAddress->addresses()->create(['workspace_id' => $this->store->id, 'label' => 'Home', 'is_default' => true, 'address' => $address]);
+    $withAddress->addresses()->create(['workspace_id' => $this->store->id, 'label' => 'New', 'is_default' => false, 'address' => [...$address, 'city' => 'Sylhet']]);
+    $withOrder = ratingReviewer($this, '+8801700000012');
+    foreach (['Boston', 'Austin'] as $i => $city) {
+        Order::query()->create(['workspace_id' => $this->store->id, 'contact_id' => $withOrder->contact_id, 'number' => 'LOC-'.$i, 'status' => 'completed', 'currency' => 'USD', 'subtotal' => 1, 'total' => 1, 'shipping_address' => [...$address, 'city' => $city, 'country' => 'US']]);
+    }
+    $without = ratingReviewer($this, '+8801700000013');
+    foreach ([$withAddress, $withOrder, $without] as $i => $customer) {
+        ProductReview::query()->create(['workspace_id' => $this->store->id, 'customer_id' => $customer->id, 'product_id' => $this->product->id, 'rating' => 5, 'body' => 'ok', 'status' => 'approved'])
+            ->forceFill(['created_at' => now()->subMinutes($i)])->save();
+    }
+
+    $response = $this->getJson('/api/storefront/v1/catalog/reviews', $this->headers)->assertOk()
+        ->assertJsonPath('data.data.0.customer_city', 'Dhaka')
+        ->assertJsonPath('data.data.0.customer_country', 'BD')
+        ->assertJsonPath('data.data.1.customer_city', 'Austin')
+        ->assertJsonPath('data.data.1.customer_country', 'US')
+        ->assertJsonPath('data.data.2.customer_city', null)
+        ->assertJsonPath('data.data.2.customer_country', null);
+    expect($response->getContent())->not->toContain('Secret Road')->not->toContain('+8801999999999')->not->toContain('Private Name');
+});
+
 it('lists every approved review of the store with a rating summary', function (): void {
     ProductReview::withoutEvents(function (): void {
         ProductReview::query()->create(['workspace_id' => $this->store->id, 'customer_id' => $this->customer->id, 'product_id' => $this->product->id, 'rating' => 5, 'body' => 'Great', 'status' => 'approved']);
