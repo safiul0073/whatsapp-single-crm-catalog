@@ -81,7 +81,7 @@ class MetaSocialSetupService
     {
         $connected = $accounts->filter(fn (ChannelAccount $account): bool => $account->status === ChannelAccountStatus::Connected);
         $hasError = $accounts->contains(fn (ChannelAccount $account): bool => filled(data_get($account->settings, 'last_error')));
-        $hasEvents = $connected->contains(fn (ChannelAccount $account): bool => $account->webhookEvents()->exists());
+        $hasEvents = $connected->contains(fn (ChannelAccount $account): bool => $this->isWebhookReady($account));
 
         $labels = match ($provider) {
             'messenger' => [__('Prepare your Facebook Page'), __('You need admin access to the Page and a Page access token.')],
@@ -92,9 +92,23 @@ class MetaSocialSetupService
         return ChannelSetupSteps::build([
             ['key' => 'prepare', 'label' => $labels[0], 'description' => $labels[1], 'done' => $accounts->isNotEmpty()],
             ['key' => 'connect', 'label' => __('Connect the account'), 'description' => __('Save the account details. We validate them before marking the channel connected.'), 'done' => $connected->isNotEmpty()],
-            ['key' => 'webhook', 'label' => __('Receive webhook events'), 'description' => __('Add the webhook URL to your Meta app, then send a test message.'), 'done' => $hasEvents, 'skipped' => $provider === 'threads' && $connected->isEmpty()],
+            ['key' => 'webhook', 'label' => __('Receive webhook events'), 'description' => __('Subscribe your Page webhooks and receive a test message in the inbox.'), 'done' => $hasEvents, 'skipped' => $provider === 'threads' && $connected->isEmpty()],
             ['key' => 'test', 'label' => __('Test the connection'), 'description' => __('Run a connection test and resolve any token errors.'), 'done' => $connected->isNotEmpty() && ! $hasError],
         ]);
+    }
+
+    protected function isWebhookReady(ChannelAccount $account): bool
+    {
+        if ($account->webhookEvents()->exists() || filled(data_get($account->settings, 'webhook_subscribed_at'))) {
+            return true;
+        }
+
+        if (data_get($account->settings, 'readiness.status') === 'ready') {
+            return true;
+        }
+
+        return collect((array) data_get($account->settings, 'readiness.items', []))
+            ->contains(fn ($item): bool => is_array($item) && ($item['key'] ?? null) === 'webhooks' && ($item['state'] ?? null) === 'done');
     }
 
     protected function threadsWebhookUrl(): string
@@ -374,6 +388,73 @@ class MetaSocialSetupService
         ]);
     }
 
+    /**
+     * Subscribes (or re-subscribes) a connected Page to webhook fields and stores the live field list
+     * reported back by Meta so reviewers and owners can confirm pages_manage_metadata status.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function syncWebhooks(?User $user, ChannelAccount $channel): array
+    {
+        $workspace = $this->workspaces->current($user);
+
+        abort_unless($channel->workspace_id === $workspace->id && in_array($channel->provider, ['messenger', 'instagram'], true), 404);
+
+        $pageId = $this->firstFilled(data_get($channel->settings, 'page_id'), $channel->provider_phone_id, $channel->provider === 'messenger' ? $channel->provider_account_id : null);
+        $token = (string) $channel->credential('access_token');
+
+        if (! $pageId || $token === '') {
+            return [
+                'ok' => false,
+                'message' => __('Reconnect this channel with Meta before subscribing webhooks.'),
+            ];
+        }
+
+        try {
+            $subscribe = $this->client->subscribePage($pageId, $token, self::PAGE_WEBHOOK_FIELDS);
+            if (! $subscribe->successful()) {
+                $error = app(MetaErrorTranslator::class)->summary($subscribe->json(), __('Meta rejected the webhook subscription request.'));
+
+                return ['ok' => false, 'message' => $error];
+            }
+
+            $list = $this->client->pageSubscriptions($pageId, $token);
+            $fields = $list->successful()
+                ? collect($list->json('data', []))
+                    ->flatMap(fn ($app): array => (array) ($app['subscribed_fields'] ?? []))
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all()
+                : explode(',', self::PAGE_WEBHOOK_FIELDS);
+
+            $settings = $channel->settings ?? [];
+            unset($settings['last_error']);
+
+            $channel->update([
+                'status' => ChannelAccountStatus::Connected->value,
+                'settings' => array_merge($settings, [
+                    'webhook_subscribed_at' => now()->toIso8601String(),
+                    'webhook_subscribed_fields' => $fields,
+                ]),
+                'last_synced_at' => now(),
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => __('Subscribed webhooks for Page :page (:fields).', [
+                    'page' => data_get($channel->settings, 'page_name') ?: $pageId,
+                    'fields' => implode(', ', $fields),
+                ]),
+            ];
+        } catch (\Throwable $exception) {
+            return [
+                'ok' => false,
+                'message' => Str::limit($exception->getMessage(), 300),
+            ];
+        }
+    }
+
     public function disconnect(?User $user, ChannelAccount $channel): void
     {
         $workspace = $this->workspaces->current($user);
@@ -406,6 +487,7 @@ class MetaSocialSetupService
             ->get()
             ->each(function (ChannelAccount $account) use ($provider): void {
                 $account->setAttribute('webhook_url', $this->webhookUrl($account));
+                $account->setAttribute('last_webhook_at', $account->webhookEvents()->latest('created_at')->value('created_at'));
 
                 if ($provider === 'messenger') {
                     $offers = app(MessengerMarketingService::class);

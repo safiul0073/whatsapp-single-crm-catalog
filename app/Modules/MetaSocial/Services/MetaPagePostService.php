@@ -223,14 +223,35 @@ class MetaPagePostService
     /**
      * What is on the Page and the Instagram account right now.
      *
-     * @return array{facebook: array<int, array<string, mixed>>, instagram: array<int, array<string, mixed>>, error: ?string}
+     * @return array{
+     *     facebook: array<int, array<string, mixed>>,
+     *     instagram: array<int, array<string, mixed>>,
+     *     page: array{id: string, name: string}|null,
+     *     instagram_account: array{id: string, name: string, username: string|null}|null,
+     *     error: ?string
+     * }
      */
     public function recent(?User $user, string $pageId, ?string $instagramId): array
     {
         $workspaceId = (int) $this->workspaces->current($user)->id;
-        $result = ['facebook' => [], 'instagram' => [], 'error' => null];
+        $page = collect($this->pageTokens->pages($workspaceId))->firstWhere('id', $pageId);
+        $instagramAccount = filled($instagramId)
+            ? collect($this->pageTokens->instagramAccounts($workspaceId))->firstWhere('id', (string) $instagramId)
+            : null;
 
-        if (! collect($this->pageTokens->pages($workspaceId))->contains('id', $pageId)) {
+        $result = [
+            'facebook' => [],
+            'instagram' => [],
+            'page' => $page ? ['id' => (string) $page['id'], 'name' => (string) ($page['name'] ?? $page['id'])] : null,
+            'instagram_account' => $instagramAccount ? [
+                'id' => (string) $instagramAccount['id'],
+                'name' => (string) ($instagramAccount['name'] ?? $instagramAccount['username'] ?? $instagramAccount['id']),
+                'username' => filled($instagramAccount['username'] ?? null) ? (string) $instagramAccount['username'] : null,
+            ] : null,
+            'error' => null,
+        ];
+
+        if (! $page) {
             return $result;
         }
 
@@ -238,19 +259,27 @@ class MetaPagePostService
             $token = $this->pageTokens->forPage($workspaceId, $pageId);
             $result['facebook'] = collect((array) data_get($this->check($this->client->pagePublishedPosts($pageId, $token)), 'data', []))
                 ->map(fn (array $post): array => [
+                    'id' => (string) ($post['id'] ?? ''),
                     'message' => mb_strimwidth((string) ($post['message'] ?? ''), 0, 160, '…'),
                     'picture' => $post['full_picture'] ?? null,
                     'url' => $post['permalink_url'] ?? null,
                     'created_time' => $post['created_time'] ?? null,
+                    'likes_count' => (int) data_get($post, 'reactions.summary.total_count', 0),
+                    'comments_count' => (int) data_get($post, 'comments.summary.total_count', 0),
+                    'shares_count' => (int) data_get($post, 'shares.count', 0),
                 ])->all();
 
-            if (filled($instagramId) && collect($this->pageTokens->instagramAccounts($workspaceId))->contains('id', $instagramId)) {
+            if ($instagramAccount) {
                 $result['instagram'] = collect((array) data_get($this->check($this->client->instagramMedia((string) $instagramId, $token)), 'data', []))
                     ->map(fn (array $media): array => [
+                        'id' => (string) ($media['id'] ?? ''),
                         'message' => mb_strimwidth((string) ($media['caption'] ?? ''), 0, 160, '…'),
                         'picture' => $media['media_url'] ?? $media['thumbnail_url'] ?? null,
                         'url' => $media['permalink'] ?? null,
                         'created_time' => $media['timestamp'] ?? null,
+                        'likes_count' => (int) ($media['like_count'] ?? 0),
+                        'comments_count' => (int) ($media['comments_count'] ?? 0),
+                        'shares_count' => null,
                     ])->all();
             }
         } catch (Throwable $exception) {

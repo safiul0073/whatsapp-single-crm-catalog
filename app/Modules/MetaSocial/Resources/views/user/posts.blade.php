@@ -122,14 +122,41 @@
                 @endif
                 <div class="mt-4 grid gap-6 lg:grid-cols-2" data-meta-recent>
                     @foreach (['facebook' => __('On Facebook'), 'instagram' => __('On Instagram')] as $network => $title)
+                        @php
+                            $identity = $network === 'facebook' ? ($recent['page'] ?? null) : ($recent['instagram_account'] ?? null);
+                            $identityLabel = $network === 'facebook'
+                                ? ($identity['name'] ?? null)
+                                : (filled($identity['username'] ?? null) ? '@'.$identity['username'] : ($identity['name'] ?? null));
+                        @endphp
                         <div>
-                            <h4 class="font-semibold text-heading">{{ $title }}</h4>
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h4 class="font-semibold text-heading">{{ $title }}</h4>
+                                @if ($identity && $identityLabel)
+                                    <span class="badge badge-light inline-flex items-center gap-1.5 text-xs" data-meta-recent-identity="{{ $network }}">
+                                        <i class="ph {{ $network === 'facebook' ? 'ph-facebook-logo' : 'ph-instagram-logo' }} text-sm"></i>
+                                        <span>{{ $identityLabel }}</span>
+                                        <span class="text-body/70">· {{ __('ID: :id', ['id' => $identity['id']]) }}</span>
+                                    </span>
+                                @endif
+                            </div>
                             @forelse ($recent[$network] as $item)
-                                <a href="{{ $item['url'] }}" target="_blank" rel="noopener" class="mt-2 flex gap-3 rounded-md border border-neutral-200 p-2 text-sm">
+                                <a href="{{ $item['url'] }}" target="_blank" rel="noopener" class="mt-2 flex gap-3 rounded-md border border-neutral-200 p-3 text-sm transition hover:border-primary/40">
                                     @if ($item['picture'])
-                                        <img src="{{ $item['picture'] }}" alt="" class="h-14 w-14 rounded object-cover">
+                                        <img src="{{ $item['picture'] }}" alt="" class="h-14 w-14 shrink-0 rounded object-cover">
                                     @endif
-                                    <span class="text-body">{{ $item['message'] ?: __('(no text)') }}</span>
+                                    <div class="min-w-0 flex-1 space-y-1.5">
+                                        <p class="text-body">{{ $item['message'] ?: __('(no text)') }}</p>
+                                        <div class="flex flex-wrap items-center gap-3 text-xs text-body/80">
+                                            <span class="inline-flex items-center gap-1"><i class="ph ph-thumbs-up"></i> {{ number_format((int) ($item['likes_count'] ?? 0)) }}</span>
+                                            <span class="inline-flex items-center gap-1"><i class="ph ph-chat-circle"></i> {{ number_format((int) ($item['comments_count'] ?? 0)) }}</span>
+                                            @if (isset($item['shares_count']) && $item['shares_count'] !== null)
+                                                <span class="inline-flex items-center gap-1"><i class="ph ph-share-network"></i> {{ number_format((int) $item['shares_count']) }}</span>
+                                            @endif
+                                            @if (filled($item['created_time'] ?? null))
+                                                <span class="inline-flex items-center gap-1"><i class="ph ph-clock"></i> {{ \Illuminate\Support\Carbon::parse($item['created_time'])->diffForHumans() }}</span>
+                                            @endif
+                                        </div>
+                                    </div>
                                 </a>
                             @empty
                                 <p class="mt-2 text-sm text-body">{{ __('Nothing to show.') }}</p>

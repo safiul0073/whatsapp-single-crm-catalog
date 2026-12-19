@@ -16,6 +16,7 @@ Route::middleware(['can:meta-social.manage'])->group(function (): void {
         ->whereIn('provider', ['messenger', 'instagram'])
         ->name('meta-social.setup.select');
     Route::delete('channels/social/selection', [MetaSocialSetupController::class, 'cancelSelection'])->name('meta-social.setup.selection.cancel');
+    Route::post('channels/social/{channel}/webhooks/subscribe', [MetaSocialSetupController::class, 'subscribeWebhooks'])->name('meta-social.setup.webhooks.subscribe');
     Route::delete('channels/social/{channel}', [MetaSocialSetupController::class, 'disconnect'])->name('meta-social.setup.disconnect');
     Route::put('channels/social/{channel}/offers', [MetaSocialSetupController::class, 'offers'])->name('meta-social.setup.offers');
     Route::get('meta/messenger-offers', [MessengerOffersController::class, 'index'])->name('meta-social.offers.index');

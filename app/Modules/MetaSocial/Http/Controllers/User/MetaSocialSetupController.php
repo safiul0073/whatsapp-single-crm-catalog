@@ -81,6 +81,19 @@ class MetaSocialSetupController extends Controller
         return back()->with('status', __('Messenger offer settings saved.'));
     }
 
+    public function subscribeWebhooks(ChannelAccount $channel): RedirectResponse
+    {
+        $result = $this->service->syncWebhooks(auth()->user(), $channel);
+
+        if ($result['ok']) {
+            $this->readiness->check($channel->fresh());
+        }
+
+        return redirect()
+            ->to(route('user.meta-social.setup').'#'.$channel->provider)
+            ->with($result['ok'] ? 'status' : 'error', $result['message']);
+    }
+
     public function disconnect(ChannelAccount $channel): RedirectResponse
     {
         $this->service->disconnect(auth()->user(), $channel);
