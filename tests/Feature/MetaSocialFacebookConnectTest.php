@@ -1,7 +1,10 @@
 <?php
 
+use App\Http\Middleware\EnsureOnboardingComplete;
+use App\Http\Middleware\EnsureTwoFactorAuthenticated;
 use App\Models\User;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
+use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\MetaSocial\Services\MetaSocialSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -172,4 +175,49 @@ it('keeps the webhook verify token when a Page is reconnected', function (): voi
     $this->withoutMiddleware()->actingAs($user)->post(route('user.meta-social.setup.embedded', 'messenger'), ['code' => 'login-code-2']);
 
     expect(ChannelAccount::query()->where('provider', 'messenger')->sole()->webhook_verify_token)->toBe($firstToken);
+});
+
+it('subscribes Page webhooks manually and marks the setup step complete', function (): void {
+    $user = facebookConnectUser();
+    $workspace = app(WorkspaceResolver::class)->current($user);
+    $channel = ChannelAccount::query()->create([
+        'workspace_id' => $workspace->id,
+        'provider' => 'messenger',
+        'name' => 'Factory Fits',
+        'status' => 'connected',
+        'credentials' => ['access_token' => 'page-token'],
+        'provider_account_id' => 'page-1',
+        'provider_phone_id' => 'page-1',
+        'provider_display_id' => 'Factory Fits',
+        'webhook_verify_token' => 'verify-123',
+        'settings' => ['page_id' => 'page-1', 'page_name' => 'Factory Fits'],
+        'connected_at' => now(),
+    ]);
+
+    Http::fake([
+        'graph.facebook.com/*/page-1/subscribed_apps*' => Http::sequence()
+            ->push(['success' => true])
+            ->push(['data' => [['id' => 'app-1', 'subscribed_fields' => ['messages', 'messaging_postbacks']]]])
+            ->push(['data' => [['id' => 'app-1', 'subscribed_fields' => ['messages', 'messaging_postbacks']]]]),
+        'graph.facebook.com/*/page-1*' => Http::response(['id' => 'page-1', 'name' => 'Factory Fits']),
+        'graph.facebook.com/*/debug_token*' => Http::response(['data' => ['scopes' => ['pages_messaging', 'pages_manage_metadata']]]),
+    ]);
+
+    $this->withoutMiddleware([EnsureOnboardingComplete::class, EnsureTwoFactorAuthenticated::class])
+        ->actingAs($user)
+        ->post(route('user.meta-social.setup.webhooks.subscribe', $channel))
+        ->assertRedirect(route('user.meta-social.setup').'#messenger')
+        ->assertSessionHas('status');
+
+    $channel->refresh();
+    expect(data_get($channel->settings, 'webhook_subscribed_fields'))->toBe(['messages', 'messaging_postbacks'])
+        ->and(data_get($channel->settings, 'webhook_subscribed_at'))->not->toBeNull();
+
+    $this->withoutMiddleware([EnsureOnboardingComplete::class, EnsureTwoFactorAuthenticated::class])
+        ->actingAs($user)
+        ->get(route('user.meta-social.setup'))
+        ->assertOk()
+        ->assertSee('Webhook Subscriptions')
+        ->assertSee('4 of 4 done')
+        ->assertSee('messaging_postbacks');
 });

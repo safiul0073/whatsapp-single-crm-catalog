@@ -130,7 +130,12 @@ class MetaSocialReadinessChecker implements ReadinessChecker
         }
 
         $response = $this->safe(fn (): Response => $this->client->pageSubscriptions($pageId, $token));
-        $subscribed = $response?->successful() && collect($response->json('data', []))->isNotEmpty();
+        $apps = $response?->successful() ? collect($response->json('data', [])) : collect();
+        $subscribed = $apps->isNotEmpty();
+        $fields = $apps->flatMap(fn ($app): array => (array) ($app['subscribed_fields'] ?? []))->filter()->unique()->values()->all();
+        $detail = $subscribed && $fields !== []
+            ? __('Subscribed fields: :fields', ['fields' => implode(', ', $fields)])
+            : null;
 
         return ReadinessItem::make(
             'webhooks',
@@ -140,6 +145,7 @@ class MetaSocialReadinessChecker implements ReadinessChecker
             $subscribed ? [] : [__('Reconnect with Meta. The app subscribes the Page automatically when it connects.'), __('Make sure you are an admin of the Page, or have full control in Business Settings.')],
             null,
             ['receive'],
+            $detail,
         );
     }
 

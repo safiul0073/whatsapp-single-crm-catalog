@@ -119,6 +119,65 @@
 
                             <x-marketing-channels::readiness-checklist :report="data_get($account->settings, 'readiness')" :channel="$account" />
 
+                            @if (! $isThreads)
+                                @php
+                                    $webhookPageId = data_get($account->settings, 'page_id') ?: $account->provider_phone_id ?: ($provider === 'messenger' ? $account->provider_account_id : null);
+                                    $webhookPageName = data_get($account->settings, 'page_name') ?: $account->name;
+                                    $subscribedFields = (array) data_get($account->settings, 'webhook_subscribed_fields', []);
+                                    $subscribedAt = data_get($account->settings, 'webhook_subscribed_at');
+                                    $lastWebhookAt = $account->getAttribute('last_webhook_at');
+                                    $webhookIsSubscribed = filled($subscribedAt) || $subscribedFields !== [];
+                                @endphp
+                                <div class="rounded-md border border-neutral-200 p-4" data-meta-webhook-card="{{ $account->id }}">
+                                    <div class="flex flex-wrap items-start justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <p class="text-sm font-semibold text-heading">{{ __('Webhook Subscriptions') }}</p>
+                                                <span class="badge {{ $webhookIsSubscribed ? 'badge-success' : 'badge-warning' }}">
+                                                    {{ $webhookIsSubscribed ? __('Subscribed') : __('Not synced yet') }}
+                                                </span>
+                                            </div>
+                                            <p class="mt-0.5 text-xs text-body">
+                                                {{ __('Page: :page', ['page' => $webhookPageName]) }}
+                                                @if ($webhookPageId)
+                                                    · {{ __('ID: :id', ['id' => $webhookPageId]) }}
+                                                @endif
+                                            </p>
+                                        </div>
+                                        <form method="POST" action="{{ route('user.meta-social.setup.webhooks.subscribe', $account) }}">
+                                            @csrf
+                                            <button type="submit" class="btn-sm btn-outline" data-meta-subscribe-webhooks>
+                                                <i class="ph ph-arrows-clockwise text-base"></i>
+                                                {{ $webhookIsSubscribed ? __('Sync Webhooks') : __('Subscribe Webhooks') }}
+                                            </button>
+                                        </form>
+                                    </div>
+                                    <div class="mt-3 flex flex-wrap gap-1.5">
+                                        @forelse ($subscribedFields as $field)
+                                            <span class="badge badge-light text-xs">{{ $field }}</span>
+                                        @empty
+                                            @if ($webhookIsSubscribed)
+                                                @foreach (explode(',', \App\Modules\MetaSocial\Services\MetaSocialSetupService::PAGE_WEBHOOK_FIELDS) as $field)
+                                                    <span class="badge badge-light text-xs">{{ $field }}</span>
+                                                @endforeach
+                                            @else
+                                                <span class="text-xs text-body">{{ __('Click "Subscribe Webhooks" to subscribe this Page to Messenger & Instagram events.') }}</span>
+                                            @endif
+                                        @endforelse
+                                    </div>
+                                    @if ($subscribedAt || $lastWebhookAt)
+                                        <div class="mt-3 flex flex-wrap gap-4 text-xs text-body">
+                                            @if ($subscribedAt)
+                                                <span>{{ __('Last subscribed: :time', ['time' => \Illuminate\Support\Carbon::parse($subscribedAt)->diffForHumans()]) }}</span>
+                                            @endif
+                                            @if ($lastWebhookAt)
+                                                <span>{{ __('Last event received: :time', ['time' => \Illuminate\Support\Carbon::parse($lastWebhookAt)->diffForHumans()]) }}</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </div>
+                            @endif
+
                             @if ($provider === 'messenger')
                                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 p-4">
                                     <p class="text-sm text-body">{{ __('Offers on Messenger: :count subscribed customers', ['count' => $account->offer_subscribers]) }}</p>

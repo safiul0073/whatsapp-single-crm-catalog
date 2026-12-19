@@ -191,18 +191,38 @@ it('deletes the Facebook post and keeps other workspaces\' posts private', funct
     expect(MetaPagePost::query()->count())->toBe(0);
 });
 
-it('shows what is live on the Page and Instagram', function (): void {
+it('shows what is live on the Page and Instagram with identity and engagement', function (): void {
     [$user] = postsContext();
     Http::fake([
-        'graph.facebook.com/*/page-1/published_posts*' => Http::response(['data' => [['id' => 'page-1_1', 'message' => 'Live on Facebook', 'permalink_url' => 'https://facebook.com/p/1']]]),
-        'graph.facebook.com/*/ig-1/media*' => Http::response(['data' => [['id' => 'm1', 'caption' => 'Live on Instagram', 'permalink' => 'https://instagram.com/p/1', 'media_url' => 'https://cdn.example.test/i.jpg']]]),
+        'graph.facebook.com/*/page-1/published_posts*' => Http::response(['data' => [[
+            'id' => 'page-1_1',
+            'message' => 'Live on Facebook',
+            'permalink_url' => 'https://facebook.com/p/1',
+            'reactions' => ['summary' => ['total_count' => 12]],
+            'comments' => ['summary' => ['total_count' => 4]],
+            'shares' => ['count' => 3],
+        ]]]),
+        'graph.facebook.com/*/ig-1/media*' => Http::response(['data' => [[
+            'id' => 'm1',
+            'caption' => 'Live on Instagram',
+            'permalink' => 'https://instagram.com/p/1',
+            'media_url' => 'https://cdn.example.test/i.jpg',
+            'like_count' => 27,
+            'comments_count' => 5,
+        ]]]),
     ]);
 
     $this->withoutMiddleware()->actingAs($user)
         ->get(route('user.meta-social.posts.index', ['recent' => 1, 'page_id' => 'page-1', 'instagram_account_id' => 'ig-1']))
         ->assertOk()
         ->assertSee('Live on Facebook')
-        ->assertSee('Live on Instagram');
+        ->assertSee('Live on Instagram')
+        ->assertSee('Acme Page')
+        ->assertSee('ID: page-1')
+        ->assertSee('@acme')
+        ->assertSee('ID: ig-1')
+        ->assertSee('12')
+        ->assertSee('27');
 });
 
 it('lists Messenger offer subscribers and saves the offer settings', function (): void {
