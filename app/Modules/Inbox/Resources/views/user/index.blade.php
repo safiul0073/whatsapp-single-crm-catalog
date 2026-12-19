@@ -130,7 +130,7 @@
             <i class="ph ph-chats-circle text-2xl"></i>
           </span>
           <h3 class="heading-4 mt-4">{{ __('No conversations') }}</h3>
-          <p class="m-text mt-1">{{ __('WhatsApp messages will appear here as contacts reply.') }}</p>
+          <p class="m-text mt-1">{{ __('Messages from your connected channels will appear here as contacts reply.') }}</p>
         </div>
       </div>
     </section>

@@ -13,6 +13,7 @@ use App\Modules\MetaSocial\Services\MetaSocialSettingsService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Auth\Middleware\Authorize;
 use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -32,12 +33,16 @@ function metaSocialWorkspace(User $user): Workspace
 }
 
 it('registers Meta social user admin and webhook routes', function (): void {
+    $receiveRoute = Route::getRoutes()->getByName('webhooks.meta.receive');
+
     expect(Route::has('user.meta-social.setup'))->toBeTrue()
         ->and(Route::has('user.meta-social.setup.embedded'))->toBeTrue()
         ->and(Route::has('user.whatsapp-cloud.channel-setup.test-channel'))->toBeTrue()
         ->and(Route::has('admin.meta-social.settings.index'))->toBeTrue()
         ->and(Route::has('webhooks.meta.verify'))->toBeTrue()
-        ->and(Route::has('webhooks.meta.receive'))->toBeTrue();
+        ->and(Route::has('webhooks.meta.receive'))->toBeTrue()
+        ->and($receiveRoute)->not->toBeNull()
+        ->and($receiveRoute->excludedMiddleware())->toContain(ValidateCsrfToken::class);
 });
 
 it('renders Messenger and Instagram setup options without exposing credentials', function (): void {

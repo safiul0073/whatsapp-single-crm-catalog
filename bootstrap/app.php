@@ -25,6 +25,8 @@ $trustedProxyHeaders = Request::HEADER_X_FORWARDED_FOR
 
 $csrfExcept = [
     'webhooks/channels/*',
+    'webhooks/meta/*',
+    'webhooks/whatsapp/*',
     'widgets/chatbot/*',
 ];
 
