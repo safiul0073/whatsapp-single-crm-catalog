@@ -1840,8 +1840,8 @@
                         value="active"
                         class="btn btn-primary btn-sm flex items-center gap-1.5 font-bold"
                     >
-                        <i class="ph ph-floppy-disk text-base"></i>
-                        <span>{{ __('Save Product') }}</span>
+                        <i class="ph {{ $product->status === 'active' ? 'ph-floppy-disk' : 'ph-globe' }} text-base"></i>
+                        <span>{{ $product->status === 'active' ? __('Save Product') : __('Publish Product') }}</span>
                     </button>
                 </div>
             </form>
