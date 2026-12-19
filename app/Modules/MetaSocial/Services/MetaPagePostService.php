@@ -264,9 +264,9 @@ class MetaPagePostService
                     'picture' => $post['full_picture'] ?? null,
                     'url' => $post['permalink_url'] ?? null,
                     'created_time' => $post['created_time'] ?? null,
-                    'likes_count' => (int) data_get($post, 'reactions.summary.total_count', 0),
-                    'comments_count' => (int) data_get($post, 'comments.summary.total_count', 0),
-                    'shares_count' => (int) data_get($post, 'shares.count', 0),
+                    'likes_count' => isset($post['reactions']['summary']['total_count']) ? (int) data_get($post, 'reactions.summary.total_count') : null,
+                    'comments_count' => isset($post['comments']['summary']['total_count']) ? (int) data_get($post, 'comments.summary.total_count') : null,
+                    'shares_count' => isset($post['shares']['count']) ? (int) data_get($post, 'shares.count') : null,
                 ])->all();
 
             if ($instagramAccount) {

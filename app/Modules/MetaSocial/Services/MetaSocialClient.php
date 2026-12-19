@@ -140,7 +140,7 @@ class MetaSocialClient
     public function pagePublishedPosts(string $pageId, string $pageToken, int $limit = 12): Response
     {
         return Http::withToken($pageToken)->timeout(20)->get($this->graphUrl($pageId.'/published_posts'), [
-            'fields' => 'id,message,full_picture,permalink_url,created_time,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares',
+            'fields' => 'id,message,full_picture,permalink_url,created_time',
             'limit' => $limit,
         ]);
     }

@@ -147,13 +147,20 @@
                                     <div class="min-w-0 flex-1 space-y-1.5">
                                         <p class="text-body">{{ $item['message'] ?: __('(no text)') }}</p>
                                         <div class="flex flex-wrap items-center gap-3 text-xs text-body/80">
-                                            <span class="inline-flex items-center gap-1"><i class="ph ph-thumbs-up"></i> {{ number_format((int) ($item['likes_count'] ?? 0)) }}</span>
-                                            <span class="inline-flex items-center gap-1"><i class="ph ph-chat-circle"></i> {{ number_format((int) ($item['comments_count'] ?? 0)) }}</span>
+                                            @if (isset($item['likes_count']) && $item['likes_count'] !== null)
+                                                <span class="inline-flex items-center gap-1"><i class="ph ph-thumbs-up"></i> {{ number_format((int) $item['likes_count']) }}</span>
+                                            @endif
+                                            @if (isset($item['comments_count']) && $item['comments_count'] !== null)
+                                                <span class="inline-flex items-center gap-1"><i class="ph ph-chat-circle"></i> {{ number_format((int) $item['comments_count']) }}</span>
+                                            @endif
                                             @if (isset($item['shares_count']) && $item['shares_count'] !== null)
                                                 <span class="inline-flex items-center gap-1"><i class="ph ph-share-network"></i> {{ number_format((int) $item['shares_count']) }}</span>
                                             @endif
                                             @if (filled($item['created_time'] ?? null))
                                                 <span class="inline-flex items-center gap-1"><i class="ph ph-clock"></i> {{ \Illuminate\Support\Carbon::parse($item['created_time'])->diffForHumans() }}</span>
+                                            @endif
+                                            @if (filled($item['id'] ?? null))
+                                                <span class="text-body/60">{{ __('ID: :id', ['id' => $item['id']]) }}</span>
                                             @endif
                                         </div>
                                     </div>
