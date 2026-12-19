@@ -204,7 +204,7 @@ it('numbers inquiries per workspace and skips numbers already taken', function (
 
 it('serves the factory profile and gallery publicly, per store, without hidden items', function (): void {
     $media = fn (string $type, string $path): int => Media::query()->create(['name' => $path, 'file_name' => $path, 'original_name' => $path, 'mime_type' => $type === 'video' ? 'video/mp4' : 'image/jpeg', 'extension' => 'jpg', 'type' => $type, 'size' => 10, 'disk' => 'local', 'path' => $path])->id;
-    ManufacturingSetting::forWorkspace($this->store->id)->update(['profile' => ['name' => 'One Knit', 'about' => 'We knit.', 'machines' => ['Juki'], 'highlights' => [['title' => 'QC', 'text' => 'Every piece']], 'cover_media_id' => $media('image', 'cover.jpg')]]);
+    ManufacturingSetting::forWorkspace($this->store->id)->update(['profile' => ['name' => 'One Knit', 'about' => 'We knit.', 'machines' => ['Juki'], 'highlights' => [['title' => 'QC', 'text' => 'Every piece']], 'cover_media_id' => $media('image', 'cover.jpg'), 'leaders' => [['media_id' => $media('image', 'md.jpg'), 'name' => 'Person One', 'role' => 'MD', 'message' => 'Welcome']]]]);
     $gallery = GalleryItem::class;
     $gallery::query()->create(['workspace_id' => $this->store->id, 'media_id' => $media('image', 'a.jpg'), 'category' => 'factory', 'caption' => 'Floor', 'product_type_id' => $this->type->id]);
     $gallery::query()->create(['workspace_id' => $this->store->id, 'media_id' => $media('video', 'b.mp4'), 'category' => 'production']);
@@ -218,6 +218,7 @@ it('serves the factory profile and gallery publicly, per store, without hidden i
         ->assertJsonPath('data.profile.machines', ['Juki'])
         ->assertJsonPath('data.profile.highlights.0.title', 'QC')
         ->assertJsonMissingPath('data.profile.cover_media_id')
+        ->assertJsonPath('data.profile.leaders.0.name', 'Person One')->assertJsonMissingPath('data.profile.leaders.0.media_id')
         ->assertJsonPath('data.product_types.0.name', 'Oversized T-shirt')
         ->assertJsonPath('data.gallery_count', 2)
         ->assertJsonPath('data.gallery.0.product_type.name', 'Oversized T-shirt');
@@ -225,6 +226,10 @@ it('serves the factory profile and gallery publicly, per store, without hidden i
     $this->getJson('/api/storefront/v1/manufacturing/gallery', $this->headers)->assertOk()
         ->assertJsonCount(2, 'data')->assertJsonPath('categories', ['factory', 'production'])->assertJsonPath('data.1.kind', 'video');
     $this->getJson('/api/storefront/v1/manufacturing/gallery?category=production', $this->headers)->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson('/api/storefront/v1/manufacturing/gallery?kind=video', $this->headers)->assertOk()
+        ->assertJsonCount(1, 'data')->assertJsonPath('data.0.kind', 'video')->assertJsonPath('kinds', ['image' => 1, 'video' => 1]);
+    $this->getJson('/api/storefront/v1/manufacturing/gallery?kind=video&category=factory', $this->headers)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson('/api/storefront/v1/manufacturing/gallery?kind=document', $this->headers)->assertOk()->assertJsonCount(2, 'data');
     $this->getJson('/api/storefront/v1/manufacturing/factory', [...$this->headers, 'X-Store-Host' => 'two.localhost'])->assertNotFound();
     $this->getJson('/api/v1/mobile/storefront/manufacturing/gallery', ['X-Store-Host' => 'one.localhost'])->assertOk();
 });

@@ -215,6 +215,12 @@ it('tells the storefront when custom orders are on so it can show the Custom Ord
     expect($cms->settings($this->workspace->id)['manufacturing_enabled'])->toBeTrue();
 });
 
+it('links the factory page in the sidebar only for members who can manage it', function (): void {
+    $link = 'href="'.route('user.manufacturing.factory.edit').'"';
+    $this->get(route('user.manufacturing.inquiries.index'))->assertOk()->assertSee($link, false);
+    $this->actingAs(($this->member)('Merchandiser'))->get(route('user.manufacturing.inquiries.index'))->assertOk()->assertDontSee($link, false);
+});
+
 it('saves the factory profile and manages the gallery for the own workspace only', function (): void {
     $library = fn (User $user, string $type = 'image'): int => Media::query()->create(['name' => 'f', 'file_name' => 'f.jpg', 'original_name' => 'f.jpg', 'mime_type' => 'image/jpeg', 'extension' => 'jpg', 'type' => $type, 'size' => 10, 'disk' => 'public', 'path' => 'media/f.jpg', 'uploaded_by' => $user->id])->id;
     $this->get(route('user.manufacturing.factory.edit'))->assertOk()->assertSee(__('Factory profile & gallery'));
@@ -232,8 +238,39 @@ it('saves the factory profile and manages the gallery for the own workspace only
     $this->post(route('user.manufacturing.factory.gallery.store'), ['media_id' => $library($this->owner), 'category' => 'factory', 'caption' => 'Floor', 'active' => '1'])->assertSessionHasNoErrors();
     $item = GalleryItem::query()->sole();
     expect($item->workspace_id)->toBe($this->workspace->id)->and($item->active)->toBeTrue();
+    $this->get(route('user.manufacturing.factory.edit'))->assertOk()
+        ->assertSee('data-modal-open="gallery-item-'.$item->id.'"', false)->assertSee('id="gallery-item-'.$item->id.'"', false)
+        ->assertSee('id="gallery-item-new"', false);
     $this->put(route('user.manufacturing.factory.gallery.update', $item), ['category' => 'team', 'active' => '0'])->assertSessionHasNoErrors();
     expect($item->refresh()->category)->toBe('team')->and($item->active)->toBeFalse()->and($item->caption)->toBeNull();
+
+    $this->put(route('user.manufacturing.factory.profile.update'), [
+        'name' => 'Knit Co', 'business_type' => 'Manufacturer', 'payment_terms' => '50% advance', 'phone' => '+880 1700-000000', 'email' => 'sales@example.com',
+        'export_markets' => "Germany\nJapan", 'quality_steps' => "Fabric check | Every roll\nFinal check", 'milestones' => '2012 | Founded', 'faqs' => 'Can I visit? | Yes | by booking',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $profile = ManufacturingSetting::forWorkspace($this->workspace->id)->resolvedProfile();
+    expect($profile['business_type'])->toBe('Manufacturer')->and($profile['export_markets'])->toBe(['Germany', 'Japan'])
+        ->and($profile['quality_steps'])->toBe([['title' => 'Fabric check', 'text' => 'Every roll'], ['title' => 'Final check', 'text' => '']])
+        ->and($profile['faqs'])->toBe([['title' => 'Can I visit?', 'text' => 'Yes | by booking']])
+        ->and($profile['highlights'])->toBe([])->and($profile['address'])->toBeNull();
+    $this->get(route('user.manufacturing.factory.edit'))->assertOk()->assertSee('Fabric check | Every roll')->assertSee('sales@example.com');
+    $this->put(route('user.manufacturing.factory.profile.update'), ['email' => 'not-an-email', 'phone' => 'javascript:1', 'faqs' => 'No answer'])
+        ->assertSessionHasErrors(['email', 'phone', 'faqs.0.text']);
+
+    $photo = $library($this->owner);
+    $this->put(route('user.manufacturing.factory.profile.update'), ['name' => 'Knit Co', 'leaders' => [
+        ['media_id' => '', 'name' => '', 'role' => '', 'message' => ''],
+        ['media_id' => $photo, 'name' => 'Person One', 'role' => 'Managing Director', 'message' => "Welcome.\n\nVisit us."],
+        ['media_id' => '', 'name' => 'Person Two', 'role' => '', 'message' => ''],
+    ]])->assertRedirect()->assertSessionHasNoErrors();
+    $leaders = ManufacturingSetting::forWorkspace($this->workspace->id)->resolvedProfile()['leaders'];
+    expect($leaders)->toHaveCount(2)
+        ->and($leaders[0])->toMatchArray(['media_id' => $photo, 'name' => 'Person One', 'role' => 'Managing Director'])
+        ->and($leaders[0]['message'])->toContain('Visit us.')->and($leaders[0]['photo_url'])->not->toBeNull()
+        ->and($leaders[1])->toBe(['media_id' => null, 'photo_url' => null, 'name' => 'Person Two', 'role' => null, 'message' => null]);
+    $this->get(route('user.manufacturing.factory.edit'))->assertOk()->assertSee('Managing Director')->assertSee('name="leaders[0][media_id]"', false);
+    $this->put(route('user.manufacturing.factory.profile.update'), ['leaders' => [1 => ['message' => 'No name'], 2 => ['name' => 'X', 'media_id' => $library(User::factory()->create())]]])
+        ->assertSessionHasErrors(['leaders.1.name', 'leaders.2.media_id']);
 
     $stranger = User::factory()->create();
     $foreign = GalleryItem::query()->create(['workspace_id' => app(WorkspaceResolver::class)->current($stranger)->id, 'media_id' => $library($stranger), 'category' => 'team']);

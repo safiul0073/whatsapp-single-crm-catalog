@@ -39,11 +39,11 @@ class FactoryController extends Controller
     {
         $workspace = $this->workspace($request);
         $data = $request->validated();
-        $profile = ['cover_media_id' => $data['cover_media_id'] ?? null, 'highlights' => $data['highlights'] ?? []];
+        $profile = ['cover_media_id' => $data['cover_media_id'] ?? null, 'leaders' => array_values($data['leaders'] ?? [])];
         foreach (ManufacturingSetting::PROFILE_TEXT_FIELDS as $key) {
             $profile[$key] = $data[$key] ?? null;
         }
-        foreach (ManufacturingSetting::PROFILE_LIST_FIELDS as $key) {
+        foreach ([...ManufacturingSetting::PROFILE_LIST_FIELDS, ...ManufacturingSetting::PROFILE_PAIR_FIELDS] as $key) {
             $profile[$key] = $data[$key] ?? [];
         }
         ManufacturingSetting::forWorkspace($workspace->id)->update(['profile' => $profile]);
