@@ -43,13 +43,20 @@ class MetaWebhookController extends Controller
             return $rejection;
         }
 
+        $object = is_string(data_get($payload, 'object')) ? strtolower((string) data_get($payload, 'object')) : null;
+        $expectedProvider = match ($object) {
+            'page' => 'messenger',
+            'instagram' => 'instagram',
+            default => null,
+        };
+
         $entries = data_get($payload, 'entry');
         $entries = is_array($entries) ? array_values($entries) : [];
         $matched = [];
         $hasForeignEntry = $entries === [];
 
         foreach ($entries as $entry) {
-            $account = $this->channelForEntry(is_array($entry) ? $entry : [], $accounts);
+            $account = $this->channelForEntry(is_array($entry) ? $entry : [], $accounts, $expectedProvider);
 
             if ($account) {
                 $matched[$account->id]['account'] = $account;
@@ -81,7 +88,7 @@ class MetaWebhookController extends Controller
         return response('', 200);
     }
 
-    protected function channelForEntry(array $entry, $accounts): ?ChannelAccount
+    protected function channelForEntry(array $entry, $accounts, ?string $expectedProvider = null): ?ChannelAccount
     {
         $entryId = $entry['id'] ?? null;
 
@@ -89,11 +96,15 @@ class MetaWebhookController extends Controller
             return null;
         }
 
-        return $accounts->first(fn (ChannelAccount $account): bool => in_array((string) $entryId, array_map('strval', array_filter([
-            $account->provider_account_id,
-            $account->provider_phone_id,
-            $account->provider_display_id,
-        ])), true));
+        $candidates = $expectedProvider !== null
+            ? $accounts->where('provider', $expectedProvider)
+            : $accounts;
+
+        return $candidates->first(fn (ChannelAccount $account): bool => (string) $account->provider_account_id === (string) $entryId)
+            ?? $candidates->first(fn (ChannelAccount $account): bool => in_array((string) $entryId, array_map('strval', array_filter([
+                $account->provider_phone_id,
+                $account->provider_display_id,
+            ])), true));
     }
 
     protected function channelForToken(string $token): ?ChannelAccount
