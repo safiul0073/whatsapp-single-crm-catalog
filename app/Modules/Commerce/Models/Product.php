@@ -251,24 +251,30 @@ class Product extends Model
         return intdiv(OrderMoney::minor($row['price'], $precision) * $packs * 2 + $row['packs'], $row['packs'] * 2);
     }
 
+    /**
+     * Pack sizes per color. A color without saved ratios (e.g. added after the wholesale step was saved) gets the
+     * same default the product form shows, so it is never sold as an empty pack.
+     */
     public function getEffectiveSizeRatios(): array
     {
-        if (! empty($this->ws_size_ratios)) {
-            return $this->ws_size_ratios;
+        $configured = $this->ws_size_ratios ?? [];
+        $this->loadMissing('colors');
+        if ($configured !== [] && $this->colors->every(fn (ProductColor $color): bool => array_key_exists($color->id, $configured))) {
+            return $configured;
         }
 
-        $this->loadMissing('options.values', 'colors');
+        $this->loadMissing('options.values');
         $sizeOption = $this->options->first(fn ($o) => strtolower($o->code) === 'size' || strtolower($o->name) === 'size');
         if (! $sizeOption) {
-            return [];
+            return $configured;
         }
 
         $colorMoq = max(1, $this->ws_color_moq ?? 1);
         $defaultRatio = $sizeOption->values->pluck('value')->mapWithKeys(fn (string $size) => [$size => $colorMoq])->all();
 
-        $ratios = [];
+        $ratios = $configured;
         foreach ($this->colors as $color) {
-            $ratios[$color->id] = $defaultRatio;
+            $ratios[$color->id] ??= $defaultRatio;
         }
 
         return $ratios;

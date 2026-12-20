@@ -219,10 +219,7 @@ Alpine.data('commercePos', () => {
         maxPacksFor(colorId) {
             const product = this.selectedProduct;
             const entries = this.packRatioEntries(colorId);
-            if (!entries.length) {
-                const color = product?.colors?.find(item => String(item.id) === String(colorId));
-                return Math.max(0, Number(color?.available || 0));
-            }
+            if (!entries.length) return 0;
             return entries.reduce((minPacks, [size, perPack]) => {
                 const variant = product.variants.find(item => String(item.color_id) === String(colorId) && item.size === size);
                 const available = Math.floor(Number(variant?.available || 0) / perPack);
@@ -242,6 +239,7 @@ Alpine.data('commercePos', () => {
             const current = Number(this.packCounts[colorId] || 0);
             this.detailImageFailed = false;
             if (current < 1) {
+                if (!this.packRatioEntries(colorId).length) { this.notify(`${color.name} has no pack sizes configured.`); return; }
                 const max = this.maxPacksFor(colorId);
                 if (max < 1) { this.notify(`${color.name} has insufficient stock for a full pack.`); return; }
                 this.packCounts = { ...this.packCounts, [colorId]: 1 };

@@ -589,6 +589,56 @@ it('creates telegram contacts and inbox messages from new webhook senders', func
         ->and($event->fresh()->status)->toBe(ChannelWebhookEventStatus::Processed);
 });
 
+it('keeps the whatsapp message when a concurrent webhook creates the contact identity first', function (): void {
+    [, $workspace] = inboxChannelContext();
+
+    $channel = inboxChannel($workspace->id, 'whatsapp');
+    $event = ChannelWebhookEvent::query()->create([
+        'workspace_id' => $workspace->id,
+        'channel_account_id' => $channel->id,
+        'provider' => 'whatsapp',
+        'event_type' => 'message.received',
+        'provider_event_id' => 'whatsapp-race-1',
+        'payload_hash' => sha1('whatsapp-race-1'),
+        'payload' => [
+            'entry' => [[
+                'id' => 'whatsapp-account',
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => 'phone-123'],
+                        'messages' => [[
+                            'id' => 'wamid.race-1',
+                            'from' => '15550001111',
+                            'type' => 'text',
+                            'text' => ['body' => 'Hello twice'],
+                        ]],
+                    ],
+                ]],
+            ]],
+        ],
+        'status' => ChannelWebhookEventStatus::Pending->value,
+    ]);
+
+    $raced = false;
+    Contact::created(function (Contact $contact) use (&$raced): void {
+        $raced = true;
+        DB::table('contact_provider_identities')->insert([
+            'workspace_id' => $contact->workspace_id,
+            'contact_id' => $contact->id,
+            'provider' => 'whatsapp',
+            'provider_contact_id' => '15550001111',
+        ]);
+    });
+
+    app()->call([(new ProcessChannelWebhookJob($event->id)), 'handle']);
+
+    expect($raced)->toBeTrue()
+        ->and(ContactProviderIdentity::query()->where('provider_contact_id', '15550001111')->count())->toBe(1)
+        ->and(Message::query()->where('provider_message_id', 'wamid.race-1')->where('body', 'Hello twice')->exists())->toBeTrue()
+        ->and($event->fresh()->status)->toBe(ChannelWebhookEventStatus::Processed);
+});
+
 it('creates threads contacts and inbox messages from webhook replies', function (): void {
     [$user, $workspace] = inboxChannelContext();
 
