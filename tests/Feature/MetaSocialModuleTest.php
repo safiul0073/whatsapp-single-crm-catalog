@@ -502,3 +502,68 @@ it('saves nothing when Meta shares no Page during login', function (): void {
 
     expect(ChannelAccount::query()->where('provider', 'messenger')->exists())->toBeFalse();
 });
+
+it('routes page webhooks to Messenger even when an Instagram channel shares the same linked Page ID', function (): void {
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $workspace = metaSocialWorkspace($user);
+
+    $instagram = ChannelAccount::query()->create([
+        'workspace_id' => $workspace->id,
+        'provider' => 'instagram',
+        'name' => 'amazing_vendor',
+        'status' => 'connected',
+        'credentials' => ['access_token' => 'ig-token'],
+        'webhook_verify_token' => 'shared-token',
+        'provider_account_id' => '17841402172822192',
+        'provider_phone_id' => '522339657636734',
+        'settings' => ['inbox_active' => true, 'page_id' => '522339657636734'],
+    ]);
+
+    $messenger = ChannelAccount::query()->create([
+        'workspace_id' => $workspace->id,
+        'provider' => 'messenger',
+        'name' => 'Factory Fits',
+        'status' => 'connected',
+        'credentials' => ['access_token' => 'page-token'],
+        'webhook_verify_token' => 'shared-token',
+        'provider_account_id' => '522339657636734',
+        'provider_phone_id' => '522339657636734',
+        'settings' => ['inbox_active' => true, 'page_id' => '522339657636734'],
+    ]);
+
+    $this->postJson('/webhooks/meta/shared-token', [
+        'object' => 'page',
+        'entry' => [[
+            'id' => '522339657636734',
+            'time' => 1710000000,
+            'messaging' => [[
+                'sender' => ['id' => 'psid-999'],
+                'recipient' => ['id' => '522339657636734'],
+                'timestamp' => 1710000001,
+                'message' => ['mid' => 'm_messenger_route_1', 'text' => 'Hello Messenger'],
+            ]],
+        ]],
+    ])->assertOk();
+
+    $this->postJson('/webhooks/meta/shared-token', [
+        'object' => 'instagram',
+        'entry' => [[
+            'id' => '17841402172822192',
+            'time' => 1710000002,
+            'messaging' => [[
+                'sender' => ['id' => 'igsid-999'],
+                'recipient' => ['id' => '17841402172822192'],
+                'timestamp' => 1710000003,
+                'message' => ['mid' => 'm_instagram_route_1', 'text' => 'Hello Instagram'],
+            ]],
+        ]],
+    ])->assertOk();
+
+    $messengerMsg = Message::query()->where('provider_message_id', 'm_messenger_route_1')->firstOrFail();
+    $instagramMsg = Message::query()->where('provider_message_id', 'm_instagram_route_1')->firstOrFail();
+
+    expect($messengerMsg->provider)->toBe('messenger')
+        ->and($messengerMsg->channel_account_id)->toBe($messenger->id)
+        ->and($instagramMsg->provider)->toBe('instagram')
+        ->and($instagramMsg->channel_account_id)->toBe($instagram->id);
+});
