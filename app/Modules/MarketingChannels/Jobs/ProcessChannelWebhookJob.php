@@ -449,12 +449,13 @@ class ProcessChannelWebhookJob implements ShouldQueue
             ? $this->contactForPhone($account->workspace_id, $phone, $contactData)
             : Contact::query()->create($contactData);
 
-        return ContactProviderIdentity::query()->create([
+        return ContactProviderIdentity::query()->createOrFirst([
             'workspace_id' => $account->workspace_id,
-            'contact_id' => $contact->id,
-            'channel_account_id' => $account->id,
             'provider' => $account->provider,
             'provider_contact_id' => $providerContactId,
+        ], [
+            'contact_id' => $contact->id,
+            'channel_account_id' => $account->id,
             'address' => $phone,
             'username' => $username,
             'identity_type' => match ($account->provider) {

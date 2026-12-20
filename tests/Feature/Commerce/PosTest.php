@@ -474,6 +474,26 @@ it('sells pack-priced wholesale as whole packs at the pack list price', function
     $this->getJson(route('user.commerce.pos.products'))->assertOk()->assertJsonPath('data.0.pack_pricing', true)->assertJsonPath('data.0.min_packs', 2);
 });
 
+it('gives a color added after the pack sizes were saved the default pack instead of an empty one', function () {
+    $c = posContext();
+    posManager($c['user']);
+    $c['product']->options()->create(['workspace_id' => $c['workspace']->id, 'name' => 'Size', 'code' => 'size', 'position' => 0])
+        ->values()->createMany(collect(['S', 'M', 'L'])->map(fn (string $size, int $position): array => ['workspace_id' => $c['workspace']->id, 'value' => $size, 'position' => $position])->all());
+    $blue = $c['product']->colors()->create(['workspace_id' => $c['workspace']->id, 'name' => 'Blue', 'hex_code' => '#0000FF', 'position' => 1]);
+    foreach (['S', 'M', 'L'] as $size) {
+        $c['product']->variants()->create(['workspace_id' => $c['workspace']->id, 'color_id' => $blue->id, 'sku' => 'POS-BLUE-'.$size, 'meta_retailer_id' => 'POS-BLUE-'.$size, 'size' => $size, 'price' => 10, 'stock_quantity' => 100, 'status' => 'active']);
+    }
+
+    $this->actingAs($c['user'])->getJson(route('user.commerce.pos.products'))->assertOk()
+        ->assertJsonPath('data.0.ratios.'.$c['color']->id.'.M', 3)
+        ->assertJsonPath('data.0.ratios.'.$blue->id.'.S', 6)
+        ->assertJsonPath('data.0.ratios.'.$blue->id.'.M', 6)
+        ->assertJsonPath('data.0.ratios.'.$blue->id.'.L', 6);
+
+    $c['data']['groups'] = [['product_id' => $c['product']->id, 'mode' => 'wholesale', 'color_id' => $blue->id, 'box_count' => 1]];
+    expect(app(PosService::class)->checkout($c['workspace'], $c['data'], $c['user'])->items->sum('quantity'))->toBe(18);
+});
+
 it('applies cashier discounts and records split payments with cash change', function () {
     $c = posContext();
     posManager($c['user']);
