@@ -7,6 +7,9 @@ const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAt
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
 
+// Keeps the returned counts limited to the product kind (wholesale, retail) the page shows.
+const withMode = (url, mode) => (mode ? `${url}?mode=${mode}` : url);
+
 // "Move to retail" for one color: shared by the inventory drawer and the product form's stock grid.
 // The host component provides `product` (name, move_to_retail_url, colors, sizes, cells), dirtyCount() and afterMoveToRetail(payload).
 const moveToRetailMethods = (config) => ({
@@ -63,7 +66,7 @@ const moveToRetailMethods = (config) => ({
         this.retail.saving = true;
         this.retail.error = '';
         try {
-            const response = await fetch(this.product.move_to_retail_url, {
+            const response = await fetch(withMode(this.product.move_to_retail_url, config.mode), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({ color: this.retail.color, idempotency_key: this.retail.key, sizes }),
@@ -89,7 +92,7 @@ Alpine.data('commerceInventory', (config) => ({
     threshold: Number(config.threshold) || 0,
     bulkValue: '',
     history: { title: '', sku: '', loading: false, rows: [], error: '' },
-    product: { name: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: false, saving: false, removingColor: null, error: '' },
+    product: { name: '', selling_mode: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: false, saving: false, removingColor: null, error: '' },
     ...moveToRetailMethods(config),
     init() {
         'use strict';
@@ -116,7 +119,7 @@ Alpine.data('commerceInventory', (config) => ({
     async openProduct(url) {
         'use strict';
         this.bulkValue = '';
-        this.product = { name: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: true, saving: false, removingColor: null, error: '' };
+        this.product = { name: '', selling_mode: '', edit_url: null, remove_color_url: null, move_to_retail_url: null, colors: [], sizes: [], cells: [], loading: true, saving: false, removingColor: null, error: '' };
         openDrawer('inventory-product-drawer');
         try {
             const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -163,7 +166,7 @@ Alpine.data('commerceInventory', (config) => ({
         }
         this.product.removingColor = ci;
         try {
-            const response = await fetch(this.product.remove_color_url, {
+            const response = await fetch(withMode(this.product.remove_color_url, config.mode), {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({ color: color.name }),
@@ -202,6 +205,30 @@ Alpine.data('commerceInventory', (config) => ({
     grandTotal() {
         'use strict';
         return this.product.cells.reduce((sum, row, ci) => sum + this.rowTotal(ci), 0);
+    },
+    hasPacks() {
+        'use strict';
+        return this.product.colors.some((color) => color.pack);
+    },
+    packPieces(color) {
+        'use strict';
+        return Object.values(color.pack ?? {}).reduce((sum, quantity) => sum + quantity, 0);
+    },
+    // Full wholesale packs a color can fill with the stock typed so far, or null when it has no pack.
+    colorPacks(ci) {
+        'use strict';
+        const pack = this.product.colors[ci]?.pack;
+        if (!pack) {
+            return null;
+        }
+        return Math.min(...Object.entries(pack).map(([size, quantity]) => {
+            const cell = this.product.cells[ci]?.[this.product.sizes.indexOf(size)];
+            return cell?.active ? Math.floor(Math.max(0, this.cellValue(cell) - cell.reserved) / quantity) : 0;
+        }));
+    },
+    totalPacks() {
+        'use strict';
+        return this.product.colors.reduce((sum, color, ci) => sum + (this.colorPacks(ci) ?? 0), 0);
     },
     stateOf(cell) {
         'use strict';
@@ -263,7 +290,7 @@ Alpine.data('commerceInventory', (config) => ({
         for (const cell of this.dirtyCells()) {
             const quantity = Math.max(0, this.cellValue(cell));
             try {
-                const response = await fetch(cell.adjust_url, {
+                const response = await fetch(withMode(cell.adjust_url, config.mode), {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
                     body: JSON.stringify({ mode: 'set', quantity, reason: 'correction', note: null, idempotency_key: newKey() }),

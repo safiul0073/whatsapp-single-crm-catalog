@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
 use App\Modules\Commerce\Models\ProductOption;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Services\InventoryService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -216,4 +217,52 @@ it('levels a color to its lowest size and moves the extra pieces to retail', fun
     $copy = $product->fresh()->retailCopy;
     expect(collect(['S', 'M', 'L', 'XL'])->map(fn (string $size): int => $variants['Red-'.$size]->fresh()->stock_quantity)->all())->toBe([7, 7, 7, 7])
         ->and($copy->variants()->orderBy('id')->pluck('stock_quantity', 'size')->all())->toBe(['S' => 4, 'M' => 6, 'XL' => 4]);
+});
+
+it('splits inventory into wholesale and retail with pack counts for wholesale products', function (): void {
+    [$product, $variants] = wholesaleWithBrokenRed($this->workspace->id);
+    $this->postJson(route('user.commerce.inventory.colors.retail', $product), moveRedPayload($variants, ['S' => 5]))->assertOk();
+    $copy = $product->fresh()->retailCopy;
+
+    $this->get(route('user.commerce.inventory.index', ['mode' => 'wholesale']))
+        ->assertOk()
+        ->assertSee(['20 full packs', '1 color short'])
+        ->assertViewHas('products', fn ($products): bool => $products->modelKeys() === [$product->id])
+        ->assertViewHas('packStock', fn (array $packs): bool => $packs === [$product->id => ['packs' => 20, 'broken' => 1]])
+        ->assertViewHas('summary', fn (array $summary): bool => $summary['total'] === 12 && $summary['units'] === 139);
+
+    $this->get(route('user.commerce.inventory.index', ['mode' => 'retail']))
+        ->assertOk()
+        ->assertSee('Moved from wholesale')
+        ->assertDontSee('data-pack-stock', false)
+        ->assertViewHas('products', fn ($products): bool => $products->modelKeys() === [$copy->id])
+        ->assertViewHas('summary', fn (array $summary): bool => $summary['total'] === 1 && $summary['units'] === 5);
+
+    $this->get(route('user.commerce.inventory.index'))
+        ->assertSee(['data-kind-badge="wholesale"', 'data-kind-badge="retail"'], false)
+        ->assertViewHas('summary', fn (array $summary): bool => $summary['units'] === 144);
+});
+
+it('counts packs from the size ratio, multiplier and unreserved stock', function (): void {
+    [$product, $variants] = wholesaleWithBrokenRed($this->workspace->id);
+    $ratios = $product->ws_size_ratios;
+    $ratios[$variants['Blue-S']->color_id]['S'] = 3;
+    $product->update(['ws_size_ratios' => $ratios, 'ws_ratio_multiplier' => 2]);
+
+    $packs = app(InventoryService::class)->packStock($product->fresh(), [$variants['Blue-S']->id => 3]);
+
+    expect($packs)->toBe(['packs' => 2, 'broken' => 1]);
+    $this->getJson(route('user.commerce.inventory.product', $product))
+        ->assertJsonPath('colors.1.pack.S', 6)
+        ->assertJsonPath('colors.1.pack.M', 2);
+});
+
+it('returns counts for the chosen product kind after a stock change', function (): void {
+    [, $variants] = wholesaleWithBrokenRed($this->workspace->id);
+    Product::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Tee', 'slug' => 'tee', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'retail'])
+        ->variants()->create(['workspace_id' => $this->workspace->id, 'sku' => 'TEE-M', 'meta_retailer_id' => 'TEE-M', 'size' => 'M', 'price' => 10, 'stock_quantity' => 50, 'status' => 'active']);
+    $payload = ['mode' => 'set', 'quantity' => 6, 'reason' => 'restock'];
+
+    $this->patchJson(route('user.commerce.inventory.adjust', ['variant' => $variants['Red-S'], 'mode' => 'wholesale']), $payload + ['idempotency_key' => (string) Str::uuid()])
+        ->assertOk()->assertJsonPath('stock_quantity', 6)->assertJsonPath('summary.units', 145);
 });

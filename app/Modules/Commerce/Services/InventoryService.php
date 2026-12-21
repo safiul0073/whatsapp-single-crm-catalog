@@ -95,14 +95,13 @@ class InventoryService
      * One product's live variants laid out as a color x size grid, like the product editor's inventory step.
      * A product without colors gets a single unnamed row; without sizes a single unnamed column.
      *
-     * @return array{colors: list<array{name: string, hex: ?string, color_id: ?int, pack_fulfillable: ?bool}>, sizes: list<string>, cells: array<int, array<int, array<string, mixed>|null>>, total: int}
+     * @return array{colors: list<array{name: string, hex: ?string, color_id: ?int, pack: ?array<int|string, int>, pack_fulfillable: ?bool}>, sizes: list<string>, cells: array<int, array<int, array<string, mixed>|null>>, total: int}
      */
     public function matrix(Product $product): array
     {
         $threshold = $this->threshold($product->workspace_id);
         $variants = $product->variants()->where('status', '!=', 'archived')->with('color:id,name,hex_code')->orderBy('id')->get();
-        $ratios = $product->isWholesaleEnabled() ? $product->getEffectiveSizeRatios() : [];
-        $multiplier = max(1, (int) $product->ws_ratio_multiplier);
+        $packSizes = $this->packSizes($product);
         $reserved = ProductVariant::reservedQuantities($variants->pluck('id'));
         $colors = [];
         $sizes = [];
@@ -112,7 +111,7 @@ class InventoryService
             $size = (string) ($variant->size ?? ($variant->attributes['size'] ?? ''));
             $ci = array_search($color, array_column($colors, 'name'), true);
             if ($ci === false) {
-                $colors[] = ['name' => $color, 'hex' => $variant->color?->hex_code, 'color_id' => $variant->color_id, 'pack_fulfillable' => null];
+                $colors[] = ['name' => $color, 'hex' => $variant->color?->hex_code, 'color_id' => $variant->color_id, 'pack' => $packSizes[$variant->color_id] ?? null, 'pack_fulfillable' => null];
                 $ci = count($colors) - 1;
             }
             $si = array_search($size, $sizes, true);
@@ -128,6 +127,7 @@ class InventoryService
                 'stock' => $stock,
                 'reserved' => $held,
                 'available' => $variant->availableQuantity($held),
+                'active' => $variant->status === 'active',
                 'status' => $this->status($stock, $threshold),
                 'adjust_url' => route('user.commerce.inventory.adjust', $variant),
                 'history_url' => route('user.commerce.inventory.history', $variant),
@@ -136,15 +136,14 @@ class InventoryService
             ];
         }
         foreach ($colors as $ci => $color) {
-            $ratio = array_filter($ratios[$color['color_id']] ?? [], fn ($quantity): bool => (int) $quantity > 0);
-            if ($ratio === []) {
+            if ($color['pack'] === null) {
                 continue;
             }
-            $colors[$ci]['pack_fulfillable'] = collect($ratio)->every(function ($quantity, $size) use ($cells, $ci, $sizes, $multiplier): bool {
-                $si = array_search((string) $size, $sizes, true);
-
-                return $si !== false && ($cells[$ci][$si]['available'] ?? 0) >= (int) $quantity * $multiplier;
-            });
+            $available = [];
+            foreach ($cells[$ci] as $si => $cell) {
+                $available[$sizes[$si]] = $cell['available'];
+            }
+            $colors[$ci]['pack_fulfillable'] = $this->packsFrom($color['pack'], $available) > 0;
         }
         foreach (array_keys($colors) as $ci) {
             foreach (array_keys($sizes) as $si) {
@@ -154,6 +153,60 @@ class InventoryService
         }
 
         return ['colors' => $colors, 'sizes' => $sizes, 'cells' => $cells, 'total' => (int) $variants->sum('stock_quantity')];
+    }
+
+    /**
+     * Pieces of each size in one wholesale pack, per color id. Empty when the product is not sold wholesale.
+     *
+     * @return array<int, array<int|string, int>>
+     */
+    public function packSizes(Product $product): array
+    {
+        if (! $product->isWholesaleEnabled()) {
+            return [];
+        }
+        $multiplier = max(1, (int) $product->ws_ratio_multiplier);
+
+        return collect($product->getEffectiveSizeRatios())
+            ->map(fn (array $ratio): array => array_map(
+                fn ($quantity): int => (int) $quantity * $multiplier,
+                array_filter($ratio, fn ($quantity): bool => (int) $quantity > 0),
+            ))
+            ->filter()
+            ->all();
+    }
+
+    /**
+     * Full packs the product's loaded variants can still fill, and how many colors cannot fill even one.
+     * Null when the product is not sold in packs.
+     *
+     * @param  array<int, int>  $reserved  units held per variant id
+     * @return array{packs: int, broken: int}|null
+     */
+    public function packStock(Product $product, array $reserved): ?array
+    {
+        $packSizes = $this->packSizes($product);
+        $packs = [];
+        foreach ($product->variants->groupBy('color_id') as $colorId => $variants) {
+            if (! isset($packSizes[$colorId])) {
+                continue;
+            }
+            $available = $variants->mapWithKeys(fn (ProductVariant $variant): array => [
+                (string) ($variant->size ?? ($variant->attributes['size'] ?? '')) => $variant->availableQuantity($reserved[$variant->id] ?? 0),
+            ])->all();
+            $packs[] = $this->packsFrom($packSizes[$colorId], $available);
+        }
+
+        return $packs === [] ? null : ['packs' => array_sum($packs), 'broken' => count(array_keys($packs, 0, true))];
+    }
+
+    /**
+     * @param  array<int|string, int>  $pack  pieces per size in one pack
+     * @param  array<int|string, int>  $available  sellable pieces per size
+     */
+    protected function packsFrom(array $pack, array $available): int
+    {
+        return (int) collect($pack)->map(fn (int $quantity, int|string $size): int => intdiv($available[$size] ?? 0, $quantity))->min();
     }
 
     /**
@@ -193,20 +246,21 @@ class InventoryService
     /**
      * @return Builder<ProductVariant>
      */
-    public function variants(int $workspaceId): Builder
+    public function variants(int $workspaceId, ?string $sellingMode = null): Builder
     {
-        return ProductVariant::query()->where('workspace_id', $workspaceId)->where('status', '!=', 'archived')->whereHas('product');
+        return ProductVariant::query()->where('workspace_id', $workspaceId)->where('status', '!=', 'archived')
+            ->whereHas('product', fn ($query) => $query->when($sellingMode, fn ($query) => $query->where('selling_mode', $sellingMode)));
     }
 
     /**
-     * Counts for the inventory page cards.
+     * Counts for the inventory page cards, for the whole store or only its wholesale or retail products.
      *
      * @return array{total: int, out: int, low: int, in: int, units: int, threshold: int}
      */
-    public function summary(int $workspaceId): array
+    public function summary(int $workspaceId, ?string $sellingMode = null): array
     {
         $threshold = $this->threshold($workspaceId);
-        $row = $this->variants($workspaceId)->toBase()->selectRaw(
+        $row = $this->variants($workspaceId, $sellingMode)->toBase()->selectRaw(
             'COUNT(*) as total, SUM(CASE WHEN stock_quantity <= 0 THEN 1 ELSE 0 END) as out_count, '
             .'SUM(CASE WHEN stock_quantity > 0 AND stock_quantity <= ? THEN 1 ELSE 0 END) as low_count, SUM(stock_quantity) as units',
             [$threshold],
@@ -223,11 +277,11 @@ class InventoryService
      *
      * @return array{stock_quantity: int, reserved: int, available: int, status: string, summary: array<string, int>}
      */
-    public function variantState(ProductVariant $variant): array
+    public function variantState(ProductVariant $variant, ?string $sellingMode = null): array
     {
         $stock = (int) $variant->stock_quantity;
         $reserved = ProductVariant::reservedQuantities([$variant->id])[$variant->id] ?? 0;
-        $summary = $this->summary($variant->workspace_id);
+        $summary = $this->summary($variant->workspace_id, $sellingMode);
 
         return [
             'stock_quantity' => $stock,
