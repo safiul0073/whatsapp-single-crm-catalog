@@ -3,7 +3,9 @@
 namespace App\Modules\Manufacturing\Http\Requests;
 
 use App\Modules\Manufacturing\Models\CostingLine;
+use App\Modules\Manufacturing\Models\FabricPlan;
 use App\Modules\Manufacturing\Models\InquiryFile;
+use App\Modules\Manufacturing\Services\FabricConsumptionService;
 use App\Modules\Manufacturing\Services\InquiryFileService;
 use App\Modules\Manufacturing\Services\InquiryService;
 use App\Modules\Manufacturing\Services\MediaService;
@@ -20,7 +22,7 @@ class InquiryActionRequest extends FormRequest
         $permission = match ($this->route()->getActionMethod()) {
             'assign' => 'manufacturing.inquiries.assign',
             'status', 'upload', 'deleteFile' => 'manufacturing.inquiries.manage',
-            'storeCosting' => 'manufacturing.costing.manage',
+            'saveFabric', 'storeCosting' => 'manufacturing.costing.manage',
             'storeQuotation', 'updateQuotation', 'sendQuotation' => 'manufacturing.quotations.manage',
             'requestSample', 'priceSample', 'dispatchSample', 'cancelSample' => 'manufacturing.samples.manage',
             'postMessage' => 'manufacturing.messages.reply',
@@ -42,6 +44,34 @@ class InquiryActionRequest extends FormRequest
                 'kind' => ['required', Rule::in(InquiryFile::KINDS)],
                 'files' => ['required', 'array', 'max:'.InquiryFileService::MAX_FILES],
                 'files.*' => ['file', 'max:'.InquiryFileService::MAX_KILOBYTES, 'extensions:'.implode(',', InquiryFileService::EXTENSIONS)],
+            ],
+            'saveFabric' => [
+                'garment' => ['required', Rule::in(FabricConsumptionService::garments())],
+                'unit' => ['required', Rule::in(FabricPlan::UNITS)],
+                'method' => ['required', Rule::in(FabricPlan::METHODS)],
+                'gsm' => ['nullable', 'integer', 'min:30', 'max:1500'],
+                'length_cm' => ['nullable', 'required_if:method,measure', 'numeric', 'min:1', 'max:400'],
+                'width_cm' => ['nullable', 'required_if:method,measure', 'numeric', 'min:1', 'max:300'],
+                'sleeve_cm' => ['nullable', 'numeric', 'min:0', 'max:150'],
+                'extra_percent' => ['nullable', 'numeric', 'min:0', 'max:200'],
+                'wastage_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+                'fabric_width_cm' => ['nullable', 'required_if:unit,m', 'required_if:method,marker', 'numeric', 'min:30', 'max:400'],
+                'price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+                'sleeve_width_cm' => ['nullable', 'numeric', 'min:0', 'max:100'],
+                'panels' => ['nullable', 'array', 'max:40'],
+                'panels.*.name' => ['nullable', 'string', 'max:60'],
+                'panels.*.length' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+                'panels.*.width' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+                'panels.*.count' => ['nullable', 'integer', 'min:0', 'max:100'],
+                'marker_length_cm' => ['nullable', 'required_if:method,marker', 'numeric', 'min:1', 'max:5000'],
+                'marker_pieces' => ['nullable', 'required_if:method,marker', 'integer', 'min:1', 'max:1000'],
+                'sample_weight_g' => ['nullable', 'required_if:method,sample', 'numeric', 'min:1', 'max:20000'],
+                'cut_loss_percent' => ['nullable', 'numeric', 'min:0', 'max:80'],
+                'grade_percent' => ['nullable', 'numeric', 'min:0', 'max:30'],
+                'overrides' => ['nullable', 'array', 'max:100'],
+                'overrides.*.size' => ['nullable', 'string', 'max:20'],
+                'overrides.*.value' => ['nullable', 'numeric', 'min:0', 'max:20000'],
+                'use_in_costing' => ['nullable', 'boolean'],
             ],
             'storeCosting' => [
                 'quantity' => ['required', 'integer', 'min:1', 'max:10000000'],

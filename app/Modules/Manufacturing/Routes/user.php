@@ -19,6 +19,7 @@ Route::prefix('manufacturing')->name('manufacturing.')->group(function (): void 
             Route::post('{inquiry}/files', 'upload')->name('files.store');
             Route::get('{inquiry}/files/{file}', 'download')->whereNumber('file')->name('files.show');
             Route::delete('{inquiry}/files/{file}', 'deleteFile')->whereNumber('file')->name('files.destroy');
+            Route::put('{inquiry}/fabric', 'saveFabric')->name('fabric.update');
             Route::post('{inquiry}/costings', 'storeCosting')->name('costings.store');
             Route::post('{inquiry}/quotations', 'storeQuotation')->name('quotations.store');
             Route::put('{inquiry}/quotations/{quotation}', 'updateQuotation')->name('quotations.update');
@@ -28,17 +29,21 @@ Route::prefix('manufacturing')->name('manufacturing.')->group(function (): void 
             Route::put('{inquiry}/samples/{sample}/price', 'priceSample')->name('samples.price');
             Route::post('{inquiry}/samples/{sample}/dispatch', 'dispatchSample')->name('samples.dispatch');
             Route::post('{inquiry}/samples/{sample}/cancel', 'cancelSample')->name('samples.cancel');
+            Route::get('{inquiry}/messages', 'messages')->name('messages.index');
             Route::post('{inquiry}/messages', 'postMessage')->name('messages.store');
             Route::get('{inquiry}/media/{media}', 'media')->whereNumber('media')->name('media.show');
         });
         Route::controller(OrderController::class)->group(function (): void {
             Route::post('inquiries/{inquiry}/payments', 'recordPayment')->name('payments.store');
+            Route::post('inquiries/{inquiry}/payment-requests', 'requestPayment')->name('payment-requests.store');
+            Route::delete('inquiries/{inquiry}/payment-requests/{paymentRequest}', 'cancelPaymentRequest')->name('payment-requests.destroy');
             Route::post('inquiries/{inquiry}/payments/{payment}/confirm', 'confirmPayment')->name('payments.confirm');
             Route::post('inquiries/{inquiry}/payments/{payment}/reject', 'rejectPayment')->name('payments.reject');
             Route::prefix('orders')->name('orders.')->group(function (): void {
                 Route::get('/', 'index')->name('index');
                 Route::get('{order}', 'show')->name('show');
                 Route::put('{order}/status', 'status')->name('status');
+                Route::put('{order}/fabric', 'recordFabric')->name('fabric.update');
                 Route::put('{order}/stages/{stage}', 'updateStage')->name('stages.update');
                 Route::post('{order}/shipments', 'ship')->name('shipments.store');
                 Route::get('{order}/proforma', 'proforma')->name('proforma');

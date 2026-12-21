@@ -10,6 +10,7 @@ use App\Modules\Manufacturing\Models\InquiryFile;
 use App\Modules\Manufacturing\Models\ManufacturingOrder;
 use App\Modules\Manufacturing\Models\Media;
 use App\Modules\Manufacturing\Models\Payment;
+use App\Modules\Manufacturing\Models\PaymentRequest;
 use App\Modules\Manufacturing\Models\ProductionStage;
 use App\Modules\Manufacturing\Models\Quotation;
 use App\Modules\Manufacturing\Models\Sample;
@@ -115,6 +116,7 @@ class InquiryPresenter
     {
         $visible = fn ($items) => collect($items)->where('customer_visible', true)->map(fn (Media $media): array => $this->media->present($media))->values()->all();
         $dues = $this->payments->dues($inquiry);
+        $requests = $this->payments->openRequests($inquiry, $dues);
         $order = $inquiry->order;
 
         return [
@@ -182,7 +184,15 @@ class InquiryPresenter
                 'submitted_at' => $payment->created_at?->toIso8601String(),
             ])->values()->all(),
             'dues' => collect($dues)->map(fn (array $due, string $purpose): array => ['purpose' => $purpose, 'amount' => $money($due['amount_minor'])])->values()->all(),
-            'payment_methods' => $dues === [] ? [] : collect(StoreOrderSetting::paymentMethods($inquiry->workspace_id, true))->map(fn (array $method): array => [
+            'payment_requests' => $requests->map(fn (PaymentRequest $request): array => [
+                'id' => $request->id,
+                'purpose' => $request->purpose,
+                'amount' => $money((int) $request->amount_minor),
+                'note' => $request->note,
+                'due_date' => $request->due_date?->toDateString(),
+                'method_ids' => $request->method_ids,
+            ])->all(),
+            'payment_methods' => $dues === [] && $requests->isEmpty() ? [] : collect(StoreOrderSetting::paymentMethods($inquiry->workspace_id, true))->map(fn (array $method): array => [
                 'id' => $method['id'] ?? null,
                 'name' => $method['name'] ?? null,
                 'recipient_details' => $method['recipient_details'] ?? null,

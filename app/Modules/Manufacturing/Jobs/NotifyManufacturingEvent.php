@@ -3,6 +3,7 @@
 namespace App\Modules\Manufacturing\Jobs;
 
 use App\Models\User;
+use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Manufacturing\Models\Inquiry;
 use App\Modules\Manufacturing\Models\InquiryEvent;
 use App\Modules\Manufacturing\Services\ManufacturingWhatsAppService;
@@ -44,7 +45,8 @@ class NotifyManufacturingEvent implements ShouldQueue
 
         $email = $inquiry->contact?->email;
         if ($event->visibility === 'customer' && ($event->actor_type !== 'customer' || $event->key === 'submitted') && filled($email)) {
-            rescue(fn () => Mail::raw($event->label."\n".__('Inquiry: :number', ['number' => $inquiry->number])."\n".__('Product: :product × :qty pcs', ['product' => $inquiry->product_name, 'qty' => $inquiry->total_qty]), function ($message) use ($email, $inquiry, $event): void {
+            $payLink = $event->key === 'payment_requested' ? "\n".__('Pay here: :url', ['url' => app(StorefrontUrl::class)->path($inquiry->workspace_id, 'account/manufacturing/'.rawurlencode($inquiry->number).'#payment')]) : '';
+            rescue(fn () => Mail::raw($event->label."\n".__('Inquiry: :number', ['number' => $inquiry->number])."\n".__('Product: :product × :qty pcs', ['product' => $inquiry->product_name, 'qty' => $inquiry->total_qty]).$payLink, function ($message) use ($email, $inquiry, $event): void {
                 $message->to($email)->subject($inquiry->number.' – '.$event->label);
             }), report: true);
         }

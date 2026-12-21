@@ -17,6 +17,9 @@ class Payment extends Model
 
     public const PURPOSES = ['advance', 'balance', 'sample'];
 
+    /** Only on request: money outside the order total, such as extra shipping. */
+    public const EXTRA = 'extra';
+
     protected $table = 'mfg_payments';
 
     protected $guarded = ['id'];
@@ -24,6 +27,17 @@ class Payment extends Model
     protected function casts(): array
     {
         return ['reviewed_at' => 'datetime'];
+    }
+
+    public static function purposeLabel(string $purpose): string
+    {
+        return match ($purpose) {
+            'advance' => __('Advance payment'),
+            'balance' => __('Balance payment'),
+            'sample' => __('Sample fee'),
+            self::EXTRA => __('Extra charge'),
+            default => ucfirst($purpose),
+        };
     }
 
     public function inquiry(): BelongsTo
