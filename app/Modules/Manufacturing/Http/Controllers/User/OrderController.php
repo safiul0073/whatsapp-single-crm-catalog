@@ -8,8 +8,10 @@ use App\Modules\Manufacturing\Models\Inquiry;
 use App\Modules\Manufacturing\Models\ManufacturingOrder;
 use App\Modules\Manufacturing\Models\Media;
 use App\Modules\Manufacturing\Models\Payment;
+use App\Modules\Manufacturing\Models\PaymentRequest;
 use App\Modules\Manufacturing\Models\ProductionStage;
 use App\Modules\Manufacturing\Services\CostingService;
+use App\Modules\Manufacturing\Services\FabricConsumptionService;
 use App\Modules\Manufacturing\Services\ManufacturingOrderService;
 use App\Modules\Manufacturing\Services\PaymentService;
 use App\Modules\Manufacturing\Services\ProductionService;
@@ -35,6 +37,7 @@ class OrderController extends Controller
         private ProductionService $production,
         private ShipmentService $shipments,
         private CostingService $costings,
+        private FabricConsumptionService $fabric,
     ) {}
 
     /**
@@ -63,7 +66,7 @@ class OrderController extends Controller
     public function show(Request $request, ManufacturingOrder $order): View
     {
         $this->authorizeOrder($request, $order);
-        $order->load(['inquiry.contact', 'inquiry.assignee:id,name,first_name,last_name', 'stages.media', 'payments' => fn ($query) => $query->with(['media', 'reviewer:id,name,first_name,last_name', 'sample:id,number'])->latest('id'), 'shipments.media']);
+        $order->load(['inquiry.contact', 'inquiry.fabricPlan', 'inquiry.assignee:id,name,first_name,last_name', 'stages.media', 'payments' => fn ($query) => $query->with(['media', 'reviewer:id,name,first_name,last_name', 'sample:id,number'])->latest('id'), 'shipments.media']);
         $inquiry = $order->inquiry;
         $inquiry->setRelation('order', $order);
 
@@ -71,10 +74,12 @@ class OrderController extends Controller
             'order' => $order,
             'inquiry' => $inquiry,
             'precision' => $this->costings->precision($inquiry),
-            'dues' => $this->payments->dues($inquiry),
+            ...$this->payments->panel($inquiry),
             'samplePayments' => Payment::query()->where('inquiry_id', $inquiry->id)->whereNull('order_id')->with(['media', 'sample:id,number', 'reviewer:id,name,first_name,last_name'])->latest('id')->get(),
             'customerPo' => Media::query()->where('inquiry_id', $inquiry->id)->where('owner_type', 'order')->where('owner_id', $order->id)->get(),
             'percent' => $this->production->percentComplete($order),
+            'fabricPlan' => $inquiry->fabricPlan,
+            'fabricResult' => $inquiry->fabricPlan ? $this->fabric->calculate($inquiry->fabricPlan, $inquiry) : null,
         ]);
     }
 
@@ -107,11 +112,38 @@ class OrderController extends Controller
      */
     public function recordPayment(OrderActionRequest $request, Inquiry $inquiry): RedirectResponse
     {
-        abort_unless(Inquiry::query()->visibleTo($request->user(), $this->workspace($request)->id)->whereKey($inquiry->id)->exists(), 404);
+        $this->authorizeInquiry($request, $inquiry);
         $payment = $this->payments->submit($inquiry, $request->safe()->except('proof'), $request->file('proof'), (string) Str::uuid(), 'staff', $request->user()->id);
         $this->payments->confirm($payment, $request->user());
 
-        return back()->with('success', __('Payment recorded.'));
+        return back()->withFragment('payments')->with('success', __('Payment recorded.'));
+    }
+
+    public function requestPayment(OrderActionRequest $request, Inquiry $inquiry): RedirectResponse
+    {
+        $this->authorizeInquiry($request, $inquiry);
+        $this->payments->request($inquiry, $request->validated(), $request->user());
+
+        return back()->withFragment('payments')->with('success', __('Payment request sent to the customer.'));
+    }
+
+    public function cancelPaymentRequest(OrderActionRequest $request, Inquiry $inquiry, PaymentRequest $paymentRequest): RedirectResponse
+    {
+        $this->authorizeInquiry($request, $inquiry);
+        abort_unless($paymentRequest->inquiry_id === $inquiry->id, 404);
+        $this->payments->cancelRequest($paymentRequest, $request->user());
+
+        return back()->withFragment('payments')->with('success', __('Payment request cancelled.'));
+    }
+
+    public function recordFabric(OrderActionRequest $request, ManufacturingOrder $order): RedirectResponse
+    {
+        $this->authorizeOrder($request, $order);
+        $plan = $order->inquiry->fabricPlan;
+        abort_unless($plan, 404);
+        $this->fabric->recordActuals($plan, $order->inquiry, $request->validated('rows'), $request->user());
+
+        return redirect()->route('user.manufacturing.orders.show', $order)->withFragment('fabric')->with('success', __('Fabric updated.'));
     }
 
     public function updateStage(OrderActionRequest $request, ManufacturingOrder $order, ProductionStage $stage): RedirectResponse
@@ -165,7 +197,13 @@ class OrderController extends Controller
 
     private function authorizePayment(Request $request, Inquiry $inquiry, Payment $payment): void
     {
-        abort_unless($payment->inquiry_id === $inquiry->id && Inquiry::query()->visibleTo($request->user(), $this->workspace($request)->id)->whereKey($inquiry->id)->exists(), 404);
+        abort_unless($payment->inquiry_id === $inquiry->id, 404);
+        $this->authorizeInquiry($request, $inquiry);
+    }
+
+    private function authorizeInquiry(Request $request, Inquiry $inquiry): void
+    {
+        abort_unless(Inquiry::query()->visibleTo($request->user(), $this->workspace($request)->id)->whereKey($inquiry->id)->exists(), 404);
     }
 
     private function workspace(Request $request): Workspace

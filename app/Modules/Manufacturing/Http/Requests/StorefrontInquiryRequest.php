@@ -70,8 +70,9 @@ class StorefrontInquiryRequest extends FormRequest
                 'feedback' => ['nullable', 'required_if:decision,changes', 'string', 'max:2000'],
             ],
             'submitPayment' => [
-                'purpose' => ['required', Rule::in(Payment::PURPOSES)],
-                'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+                'request_id' => ['nullable', 'integer'],
+                'purpose' => ['required_without:request_id', Rule::in(Payment::PURPOSES)],
+                'amount' => ['required_without:request_id', 'numeric', 'gt:0', 'max:999999999'],
                 'method' => ['required', 'string', 'max:80'],
                 'reference' => ['nullable', 'string', 'max:120'],
                 'note' => ['nullable', 'string', 'max:1000'],

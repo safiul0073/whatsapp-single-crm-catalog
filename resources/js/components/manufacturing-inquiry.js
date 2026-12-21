@@ -34,8 +34,8 @@ window.mfgCostingEditor = function mfgCostingEditor() {
                 .map((line) => ({ key: nextKey++, description: '', ...line }));
         },
 
-        add() {
-            this.lines.push({ key: nextKey++, category: 'other', description: '', basis: 'per_piece', qty: 1, unit_cost: '' });
+        add(category = 'other') {
+            this.lines.push({ key: nextKey++, category, description: '', basis: 'per_piece', qty: 1, unit_cost: '' });
         },
 
         remove(index) {
@@ -123,6 +123,92 @@ window.mfgQuotationEditor = function mfgQuotationEditor() {
 
         total() {
             return fromUnits(Math.max(0, this.subtotalUnits() - toUnits(this.discount)));
+        },
+    };
+};
+
+// One job at a time on the inquiry page. The address keeps the open tab (#fabric), so links
+// to a section, reloads and the back button all land in the right place.
+window.mfgInquiryTabs = function mfgInquiryTabs() {
+    'use strict';
+
+    return {
+        tab: '',
+
+        init() {
+            this.tab = this.$el.dataset.tab;
+            this.follow();
+        },
+
+        follow() {
+            const target = document.getElementById(window.location.hash.slice(1));
+            const panel = target?.closest('[data-panel]');
+            if (!panel) {
+                return;
+            }
+            this.tab = panel.dataset.panel;
+            this.$nextTick(() => {
+                const active = this.$refs.tabs.querySelector(`[href="#${this.tab}"]`);
+                this.$refs.tabs.scrollLeft = active.offsetLeft - (this.$refs.tabs.clientWidth - active.offsetWidth) / 2;
+                const top = this.$refs.tabs.getBoundingClientRect().top;
+                if (panel.firstElementChild !== target) {
+                    target.scrollIntoView();
+                } else if (top < 60 || top > window.innerHeight / 2) {
+                    this.$refs.tabs.scrollIntoView();
+                }
+            });
+        },
+    };
+};
+
+// Lists the names of the files picked in a styled file button.
+window.mfgFilePicker = function mfgFilePicker() {
+    'use strict';
+
+    return {
+        names: [],
+        internal: false,
+
+        init() {
+            this.internal = this.$el.dataset.internal === '1';
+        },
+
+        pick(event) {
+            this.names = Array.from(event.target.files || [], (file) => file.name);
+        },
+    };
+};
+
+// Payments card: one form open at a time, asking for money or recording money received.
+window.mfgPayments = function mfgPayments() {
+    'use strict';
+
+    return {
+        form: '',
+
+        init() {
+            this.form = this.$el.dataset.form || '';
+        },
+
+        toggle(name) {
+            this.form = this.form === name ? '' : name;
+        },
+    };
+};
+
+// Fills in the amount that belongs to the chosen purpose.
+window.mfgPaymentAmount = function mfgPaymentAmount() {
+    'use strict';
+
+    return {
+        purpose: '',
+
+        init() {
+            this.purpose = this.$el.dataset.purpose || '';
+        },
+
+        fill(event) {
+            this.$refs.amount.value = event.target.selectedOptions[0]?.dataset.amount || '';
         },
     };
 };

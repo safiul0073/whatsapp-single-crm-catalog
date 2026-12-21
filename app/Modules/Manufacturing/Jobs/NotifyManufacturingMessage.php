@@ -36,7 +36,7 @@ class NotifyManufacturingMessage implements ShouldQueue
         if ($message->sender_type === 'customer') {
             $recipient = $inquiry->assigned_to ? User::query()->find($inquiry->assigned_to) : Workspace::query()->find($inquiry->workspace_id)?->owner;
             if ($recipient) {
-                $notifications->send($recipient, ['title' => $title, 'body' => $preview, 'url' => route('user.manufacturing.inquiries.show', $inquiry).'#messages'], 'manufacturing');
+                $notifications->send($recipient, ['title' => $title, 'body' => $preview, 'url' => route('user.manufacturing.inquiries.messages.index', $inquiry)], 'manufacturing');
                 rescue(fn () => $recipient->notify(new MobileAlert($title, $preview, ['type' => 'owner_manufacturing', 'inquiry_id' => (string) $inquiry->id], $inquiry->workspace_id)), report: true);
             }
 

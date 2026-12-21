@@ -86,6 +86,11 @@ class Inquiry extends Model
         return $this->hasMany(Costing::class);
     }
 
+    public function fabricPlan(): HasOne
+    {
+        return $this->hasOne(FabricPlan::class);
+    }
+
     public function latestCosting(): HasOne
     {
         return $this->hasOne(Costing::class)->latestOfMany('version');
@@ -114,6 +119,11 @@ class Inquiry extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    public function paymentRequests(): HasMany
+    {
+        return $this->hasMany(PaymentRequest::class)->latest('id');
     }
 
     /**

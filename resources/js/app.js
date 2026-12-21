@@ -34,6 +34,7 @@ import './components/commerce-order-invoice.js';
 import './components/commerce-courier-proof.js';
 import './components/commerce-custom-invoice.js';
 import './components/manufacturing-inquiry.js';
+import './components/manufacturing-fabric.js';
 import './components/commerce-product-gallery.js';
 import './components/commerce-visitors.js';
 import './components/commerce-carts.js';

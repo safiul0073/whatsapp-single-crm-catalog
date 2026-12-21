@@ -17,8 +17,8 @@ class OrderActionRequest extends FormRequest
     public function authorize(): bool
     {
         $permission = match ($this->route()->getActionMethod()) {
-            'confirmPayment', 'rejectPayment', 'recordPayment' => 'manufacturing.payments.manage',
-            'updateStage', 'ship', 'status' => 'manufacturing.production.manage',
+            'confirmPayment', 'rejectPayment', 'recordPayment', 'requestPayment', 'cancelPaymentRequest' => 'manufacturing.payments.manage',
+            'updateStage', 'ship', 'status', 'recordFabric' => 'manufacturing.production.manage',
             default => 'manufacturing.inquiries.view',
         };
 
@@ -29,11 +29,26 @@ class OrderActionRequest extends FormRequest
     {
         return match ($this->route()->getActionMethod()) {
             'status' => ['status' => ['required', Rule::in(ManufacturingOrder::STATUSES)]],
+            'recordFabric' => [
+                'rows' => ['required', 'array', 'max:100'],
+                'rows.*.color' => ['nullable', 'string', 'max:120'],
+                'rows.*.received' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+                'rows.*.used' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            ],
             'confirmPayment' => ['note' => ['nullable', 'string', 'max:1000']],
             'rejectPayment' => ['reason' => ['required', 'string', 'max:1000']],
-            'recordPayment' => [
-                'purpose' => ['required', Rule::in(Payment::PURPOSES)],
+            'requestPayment' => [
+                'purpose' => ['required', Rule::in([...Payment::PURPOSES, Payment::EXTRA])],
                 'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+                'note' => ['nullable', 'required_if:purpose,'.Payment::EXTRA, 'string', 'max:300'],
+                'due_date' => ['nullable', 'date', 'after_or_equal:today'],
+                'method_ids' => ['required', 'array', 'max:50'],
+                'method_ids.*' => ['string', 'max:120'],
+            ],
+            'recordPayment' => [
+                'request_id' => ['nullable', 'integer'],
+                'purpose' => ['required_without:request_id', Rule::in(Payment::PURPOSES)],
+                'amount' => ['required_without:request_id', 'numeric', 'gt:0', 'max:999999999'],
                 'method' => ['nullable', 'string', 'max:80'],
                 'reference' => ['nullable', 'string', 'max:120'],
                 'note' => ['nullable', 'string', 'max:1000'],
@@ -61,5 +76,25 @@ class OrderActionRequest extends FormRequest
             ],
             default => [],
         };
+    }
+
+    public function messages(): array
+    {
+        return [
+            'method_ids.required' => __('Choose at least one payment service.'),
+            'note.required_if' => __('Tell the customer what the extra charge is for.'),
+        ];
+    }
+
+    /**
+     * The record form lists open requests next to what is due, as "request:12".
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->route()->getActionMethod() === 'recordPayment' && preg_match('/^request:(\d+)$/', (string) $this->input('purpose'), $match)) {
+            $this->merge(['request_id' => (int) $match[1], 'purpose' => null]);
+            $this->request->remove('purpose');
+            $this->request->remove('amount');
+        }
     }
 }

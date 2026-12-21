@@ -137,6 +137,49 @@ it('takes advance proof, starts production on confirmation, tracks stages and sh
     expect($shipment->order->stages()->where('key', 'shipment')->value('status'))->toBe('done');
 });
 
+it('lets the customer pay an exact amount staff asked for, once, with the chosen services', function (): void {
+    $this->store->update(['settings' => ['commerce' => ['currency' => 'USD', 'payment_methods' => [
+        ['id' => 'bkash', 'name' => 'bKash', 'active' => '1', 'sort_order' => 0], ['id' => 'bank', 'name' => 'Bank', 'active' => '1', 'sort_order' => 1], ['id' => 'old', 'name' => 'Old', 'active' => '0', 'sort_order' => 2],
+    ]]]]);
+    $order = ($this->accept)();
+    $payments = app(PaymentService::class);
+    $ask = fn (array $data) => $payments->request($this->inquiry->refresh(), [...['purpose' => 'advance', 'amount' => '150', 'method_ids' => ['bkash']], ...$data], $this->staff);
+    $payRequest = fn (int $id, array $extra = []) => $this->post("{$this->base}/payments", ['request_id' => $id, 'method' => 'bKash', 'proof' => UploadedFile::fake()->image('p.jpg'), ...$extra], [...$this->auth, 'Idempotency-Key' => (string) Str::uuid()]);
+
+    expect(fn () => $ask(['method_ids' => ['old']]))->toThrow(ValidationException::class);
+    $request = $ask(['note' => 'Books the fabric', 'due_date' => now()->addWeek()->toDateString()]);
+    expect(fn () => $ask(['amount' => '300']))->toThrow(ValidationException::class);
+    expect($this->inquiry->events()->where('key', 'payment_requested')->sole()->label)->toContain('150.00 USD')->toContain('Books the fabric');
+    $this->getJson($this->base, $this->auth)->assertOk()->assertJsonPath('data.payment_requests.0.amount', '150.00')
+        ->assertJsonPath('data.payment_requests.0.method_ids', ['bkash'])->assertJsonCount(2, 'data.payment_methods');
+
+    // The amount comes from the request, whatever the form says, and it can be paid only once.
+    $payRequest($request->id, ['amount' => '1', 'purpose' => 'balance'])->assertCreated()->assertJsonPath('data.payments.0.amount', '150.00')
+        ->assertJsonPath('data.payments.0.purpose', 'advance')->assertJsonCount(0, 'data.payment_requests');
+    $payRequest($request->id)->assertUnprocessable()->assertJsonValidationErrors('request_id');
+    expect(fn () => $payments->cancelRequest($request, $this->staff))->toThrow(ValidationException::class);
+
+    // A rejected payment opens the request again.
+    $payments->reject(Payment::query()->sole(), $this->staff, 'Not found');
+    $payRequest($request->id)->assertCreated();
+    $payments->confirm(Payment::query()->latest('id')->first(), $this->staff);
+    expect($order->refresh()->paid_minor)->toBe(15000);
+
+    // An extra charge never counts towards the order.
+    $extra = $ask(['purpose' => 'extra', 'amount' => '35', 'note' => 'Express courier']);
+    $payRequest($extra->id)->assertCreated();
+    $payments->confirm(Payment::query()->where('purpose', 'extra')->sole(), $this->staff);
+    expect($order->refresh()->paid_minor)->toBe(15000);
+
+    // Cancelled requests, and ones overtaken by another payment, can no longer be paid.
+    $cancelled = $ask(['purpose' => 'extra', 'amount' => '5', 'note' => 'Mistake']);
+    $payments->cancelRequest($cancelled, $this->staff);
+    $payRequest($cancelled->id)->assertUnprocessable();
+    $overtaken = $ask(['amount' => '250']);
+    ($this->pay)('advance', '250')->assertCreated()->assertJsonCount(0, 'data.payment_requests');
+    $payRequest($overtaken->id)->assertUnprocessable();
+});
+
 it('runs a paid sample from request to approval', function (): void {
     $this->postJson("{$this->base}/samples", ['notes' => 'Navy, size M'], $this->auth)->assertCreated()
         ->assertJsonPath('data.samples.0.number', 'SMP-00001')
