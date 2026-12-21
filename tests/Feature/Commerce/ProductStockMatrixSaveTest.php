@@ -176,3 +176,31 @@ it('hides and shows a color through the matrix toggle', function (): void {
 
     expect(array_unique(array_values($statuses())))->toBe(['active']);
 });
+
+it('saves stock for a new wholesale product that has no single piece price', function (): void {
+    $product = stockMatrixProduct(['Black', 'Navy'], ['S', 'M']);
+    $product->update(['single_piece_price' => null, 'wholesale_price' => 10]);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1, 'next_step' => 6, 'tier_prices' => '',
+        'stock_matrix_colors' => ['Black', 'Navy'],
+        'stock_matrix_sizes' => ['S', 'M'],
+        'stock_matrix' => [[0, 0], [4, 0]],
+    ])->assertSessionHasNoErrors()->assertRedirect(route('user.commerce.products.edit', ['product' => $product, 'step' => 6]));
+
+    expect($product->variants()->count())->toBe(4)
+        ->and($product->variants()->pluck('price')->unique()->map(fn ($price): float => (float) $price)->all())->toBe([10.0])
+        ->and(stockByColorAndSize($product)['Navy|S'])->toBe(4);
+});
+
+it('asks for a price instead of failing when a product has none', function (): void {
+    $product = stockMatrixProduct(['Black'], ['S']);
+    $product->update(['single_piece_price' => null, 'wholesale_price' => null]);
+
+    $this->put(route('user.commerce.products.details.update', $product), [
+        'name' => 'Kids Set', 'moq' => 1, 'next_step' => 6,
+        'stock_matrix_colors' => ['Black'], 'stock_matrix_sizes' => ['S'], 'stock_matrix' => [[3]],
+    ])->assertSessionHasErrors('price');
+
+    expect($product->variants()->count())->toBe(0);
+});

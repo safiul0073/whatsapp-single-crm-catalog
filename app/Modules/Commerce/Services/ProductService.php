@@ -397,7 +397,8 @@ class ProductService
                 'sku' => $existing?->sku ?? Str::limit($generated, 120, ''),
                 'meta_retailer_id' => $existing?->meta_retailer_id ?? Str::limit($generated, 120, ''),
                 'media_id' => $revived ? ($colorMediaId ?? $existing->media_id) : ($existing?->media_id ?? $colorMediaId),
-                'price' => $existing?->price ?? $product->single_piece_price,
+                // Wholesale products have no single piece price; retail sales of them are blocked by selling mode.
+                'price' => $existing?->price ?? $product->single_piece_price ?? $product->wholesale_price,
                 'compare_at_price' => $existing?->compare_at_price,
                 'stock_quantity' => $existing?->stock_quantity ?? 0,
                 'weight_kg' => $existing?->weight_kg ?? $sizeWeightKg ?? $product->default_unit_weight_kg,
@@ -544,6 +545,9 @@ class ProductService
         foreach ($variants as $variantData) {
             if (blank($variantData['sku'] ?? null)) {
                 continue;
+            }
+            if (blank($variantData['price'] ?? null)) {
+                throw ValidationException::withMessages(['price' => __('Add a price in Basic Info before saving stock.')]);
             }
 
             $variant = filled($variantData['id'] ?? null)
