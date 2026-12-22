@@ -293,3 +293,94 @@ it('keeps each workspace\'s ads private', function (): void {
     $this->withoutMiddleware()->actingAs($user)->post(route('user.meta-ads.ads.start', $ad))->assertNotFound();
     Http::assertNothingSent();
 });
+
+it('renders the redesigned Create ad studio with product showcase, live preview, and duplicate prefill', function (): void {
+    [$user, $workspace] = adBuilderContext();
+    $product = adProduct($workspace);
+
+    $existing = MetaAd::query()->create([
+        'workspace_id' => $workspace->id,
+        'ad_account_id' => 'act_1',
+        'page_id' => 'page-1',
+        'instagram_account_id' => 'ig-1',
+        'kind' => MetaAd::KIND_PRODUCT,
+        'name' => 'Ramadan Drop',
+        'objective' => 'OUTCOME_TRAFFIC',
+        'destination' => 'messenger',
+        'daily_budget_minor' => 2500,
+        'currency' => 'BDT',
+        'targeting' => ['countries' => ['BD', 'US'], 'age_min' => 22, 'age_max' => 45, 'gender' => 'women'],
+        'source' => ['product_id' => $product->id, 'message' => 'Message us for wholesale prices!'],
+        'status' => MetaAd::STATUS_PAUSED,
+        'meta_campaign_id' => 'camp-77',
+    ]);
+
+    $this->withoutMiddleware()->actingAs($user)
+        ->get(route('user.meta-ads.ads.create', ['duplicate' => $existing->id]))
+        ->assertOk()
+        ->assertSee('data-meta-ad-form', false)
+        ->assertSee('Campaign Type &amp; Connected Accounts', false)
+        ->assertSee('Live ad preview')
+        ->assertSee('Campaign summary')
+        ->assertSee('Ramadan Drop (copy)')
+        ->assertSee('Message us for wholesale prices!')
+        ->assertSee('BD, US')
+        ->assertSee('panjabi-01');
+
+    [, $otherWorkspace] = adBuilderContext();
+    $otherAd = MetaAd::query()->create([
+        'workspace_id' => $otherWorkspace->id,
+        'ad_account_id' => 'act_1',
+        'page_id' => 'page-1',
+        'kind' => MetaAd::KIND_PRODUCT,
+        'name' => 'Secret Other Ad',
+        'objective' => 'OUTCOME_TRAFFIC',
+        'daily_budget_minor' => 9900,
+        'currency' => 'BDT',
+        'status' => MetaAd::STATUS_PAUSED,
+    ]);
+
+    $this->withoutMiddleware()->actingAs($user)
+        ->get(route('user.meta-ads.ads.create', ['duplicate' => $otherAd->id]))
+        ->assertOk()
+        ->assertDontSee('Secret Other Ad');
+});
+
+it('renders the My ads management hub with KPIs, targeting chips, CTR, and duplicate action', function (): void {
+    [$user, $workspace] = adBuilderContext();
+    $ad = MetaAd::query()->create([
+        'workspace_id' => $workspace->id,
+        'ad_account_id' => 'act_1',
+        'page_id' => 'page-1',
+        'kind' => MetaAd::KIND_PRODUCT,
+        'name' => 'Spring Tracksuit',
+        'objective' => 'OUTCOME_ENGAGEMENT',
+        'destination' => 'whatsapp',
+        'daily_budget_minor' => 1500,
+        'currency' => 'BDT',
+        'targeting' => ['countries' => ['US', 'CA'], 'age_min' => 20, 'age_max' => 50, 'gender' => 'all'],
+        'status' => MetaAd::STATUS_ACTIVE,
+        'meta_campaign_id' => 'camp-88',
+        'meta_ad_id' => 'ad-88',
+    ]);
+
+    Http::fake([
+        'graph.facebook.com/*/ad-88/insights*' => Http::response(['data' => [[
+            'spend' => '120.50',
+            'impressions' => '5000',
+            'clicks' => '150',
+            'reach' => '4200',
+        ]]]),
+    ]);
+
+    $this->withoutMiddleware()->actingAs($user)
+        ->get(route('user.meta-ads.ads.index'))
+        ->assertOk()
+        ->assertSee('data-meta-ad="'.$ad->id.'"', false)
+        ->assertSee('Spring Tracksuit')
+        ->assertSee('US, CA · 20–50')
+        ->assertSee('ID: camp-88')
+        ->assertSee('5,000')
+        ->assertSee('3.00% CTR')
+        ->assertSee('duplicate='.$ad->id, false);
+});
