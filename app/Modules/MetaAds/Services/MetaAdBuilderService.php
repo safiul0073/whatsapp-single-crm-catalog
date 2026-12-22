@@ -52,6 +52,8 @@ class MetaAdBuilderService
         $connection = $this->business->connection($user);
         $scopes = (array) ($connection?->scopes ?? []);
 
+        $presenter = app(ChatbotProductPresenter::class, ['workspaceId' => (int) $workspace->id]);
+
         return [
             'connected' => $connection !== null && filled($connection->accessToken()),
             'can_manage' => in_array(self::MANAGE_SCOPE, $scopes, true),
@@ -59,7 +61,23 @@ class MetaAdBuilderService
             'ad_accounts' => $connection ? $this->adAccounts($connection) : [],
             'pages' => $connection ? $connection->assetsOfType('messenger') : [],
             'instagram_accounts' => $connection ? $connection->assetsOfType('instagram') : [],
-            'products' => Product::query()->where('workspace_id', $workspace->id)->latest('id')->limit(200)->get(['id', 'name'])->map(fn (Product $product): array => ['id' => $product->id, 'name' => $product->name])->all(),
+            'products' => Product::query()
+                ->where('workspace_id', $workspace->id)
+                ->with([
+                    'primaryMedia',
+                    'variants' => fn ($query) => $query->where('status', 'active')->select('id', 'product_id', 'status', 'price'),
+                ])
+                ->latest('id')
+                ->limit(200)
+                ->get()
+                ->map(fn (Product $product): array => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => (string) ($product->sku ?? ''),
+                    'price' => $presenter->priceLines($product)[0] ?? null,
+                    'image_url' => $product->primaryMedia?->url,
+                ])
+                ->all(),
             'ads' => MetaAd::query()->where('workspace_id', $workspace->id)->where('status', '!=', MetaAd::STATUS_DELETED)->latest()->limit(50)->get(),
         ];
     }

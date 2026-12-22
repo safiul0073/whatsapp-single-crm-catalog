@@ -34,9 +34,19 @@ class MetaAdManagerController extends Controller
 
     public function create(Request $request): View
     {
+        $duplicate = null;
+
+        if ($duplicateId = $request->integer('duplicate')) {
+            $duplicate = MetaAd::query()
+                ->where('workspace_id', $this->workspaces->current($request->user())->id)
+                ->where('status', '!=', MetaAd::STATUS_DELETED)
+                ->find($duplicateId);
+        }
+
         return view('meta-ads::user.create-ad', [
             'context' => $this->builder->context($request->user()),
             'selectedProductId' => $request->integer('product_id') ?: null,
+            'duplicate' => $duplicate,
         ]);
     }
 
