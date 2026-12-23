@@ -27,7 +27,7 @@ class OrderIntakeService
             }
 
             $nativeGroups = [];
-            $normalizationIssue = null;
+            $normalizationIssues = [];
             $storeSettings = StoreOrderSetting::forWorkspace($account->workspace_id);
             $canNormalize = true;
             foreach (data_get($message, 'order.product_items', []) as $entry) {
@@ -50,7 +50,7 @@ class OrderIntakeService
 
                     return $order;
                 } catch (ValidationException $exception) {
-                    $normalizationIssue = $exception->getMessage();
+                    $normalizationIssues = collect($exception->errors())->flatten()->all();
                 }
             }
 
@@ -58,9 +58,7 @@ class OrderIntakeService
             $catalog = Catalog::query()->where('workspace_id', $account->workspace_id)->where('channel_account_id', $account->id)->first();
             $currency = StoreOrderSetting::forWorkspace($account->workspace_id)->currency;
             $issues = ['Confirm catalog selections and delivery details.'];
-            if ($normalizationIssue) {
-                $issues[] = $normalizationIssue;
-            }
+            array_push($issues, ...$normalizationIssues);
             $subtotal = 0.0;
             $items = [];
 

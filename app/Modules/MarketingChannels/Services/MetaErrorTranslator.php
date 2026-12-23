@@ -13,7 +13,7 @@ class MetaErrorTranslator
 {
     /**
      * @param  array<string, mixed>|null  $payload  A Graph response body ({"error": {...}}) or the error object itself.
-     * @return array{title: string, message: string, action: string|null, link: string|null, reconnect: bool, retryable: bool, window: bool, meta_code: string|null, meta_message: string|null, trace_id: string|null}
+     * @return array{title: string, message: string, action: string|null, link: string|null, reconnect: bool, retryable: bool, window: bool, meta_code: string|null, meta_message: string|null, meta_detail: string|null, trace_id: string|null}
      */
     public function translate(?array $payload, ?string $fallback = null): array
     {
@@ -31,16 +31,20 @@ class MetaErrorTranslator
             ];
         }
 
+        $message = __($entry['message'] ?? ($metaMessage ?: 'Meta did not complete the request.'));
+        $metaCode = $code !== null ? $code.($subcode ? ':'.$subcode : '') : null;
+
         return [
             'title' => __($entry['title'] ?? 'Meta returned an error'),
-            'message' => __($entry['message'] ?? ($metaMessage ?: 'Meta did not complete the request.')),
+            'message' => $message,
             'action' => isset($entry['action']) ? __($entry['action']) : ($code !== null ? __('Try again. If it keeps failing, share the support code with us.') : null),
             'link' => $entry['link'] ?? null,
             'reconnect' => (bool) ($entry['reconnect'] ?? false),
             'retryable' => (bool) ($entry['retryable'] ?? false),
             'window' => (bool) ($entry['window'] ?? false),
-            'meta_code' => $code !== null ? trim($code.($subcode ? ':'.$subcode : '')) : null,
+            'meta_code' => $metaCode,
             'meta_message' => $metaMessage ? Str::limit($metaMessage, 500) : null,
+            'meta_detail' => $this->metaDetail($error, $metaCode, $message),
             'trace_id' => filled($error['fbtrace_id'] ?? null) ? (string) $error['fbtrace_id'] : null,
         ];
     }
@@ -72,6 +76,33 @@ class MetaErrorTranslator
             'meta_message' => $translated['meta_message'],
             'fbtrace_id' => $translated['trace_id'],
         ]));
+    }
+
+    /**
+     * Meta's exact text and code, e.g. "Meta's reply: (#100) No matching user found (code 100:2018001)".
+     * The text is left out when the explanation already contains it.
+     *
+     * @param  array<string, mixed>  $error
+     */
+    protected function metaDetail(array $error, ?string $metaCode, string $explanation): ?string
+    {
+        if ($metaCode === null) {
+            return null;
+        }
+
+        $raw = is_string($error['message'] ?? null) ? trim($error['message']) : '';
+        $raw = $raw !== '' ? $raw : (string) $this->metaMessage($error);
+        $details = data_get($error, 'error_data.details');
+
+        if (is_string($details) && trim($details) !== '' && ! str_contains($raw, trim($details))) {
+            $raw .= ' - '.trim($details);
+        }
+
+        if ($raw === '' || str_contains($explanation, $raw)) {
+            return __('Meta error code: :code', ['code' => $metaCode]);
+        }
+
+        return __('Meta\'s reply: :message (code :code)', ['message' => Str::limit($raw, 500), 'code' => $metaCode]);
     }
 
     /**

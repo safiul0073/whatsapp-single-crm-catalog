@@ -248,3 +248,53 @@ it('warns in the picker about Pages the user cannot message from', function (): 
         ->assertSee('You do not have Messages access on this Page')
         ->assertSee('Display name is waiting for Meta review');
 });
+
+it('renders the Meta Business control center with system dock, permissions matrix, and inline channel actions', function (): void {
+    Gate::before(fn (): bool => true);
+    $user = metaBusinessUser();
+    connectMetaBusiness($user);
+
+    $this->withoutMiddleware()->actingAs($user)
+        ->post(route('user.meta-social.business.activate'), [
+            'messenger' => ['page-1'],
+            'ad_accounts' => ['act_1'],
+            'catalogs' => ['cat-1'],
+        ])
+        ->assertRedirect(route('user.meta-social.business.result'));
+
+    $channel = ChannelAccount::query()->where('provider', 'messenger')->sole();
+
+    $this->withoutMiddleware()
+        ->actingAs($user)
+        ->get(route('user.meta-social.business.show'))
+        ->assertOk()
+        ->assertSee('data-meta-assets-hub', false)
+        ->assertSee('data-meta-system-dock', false)
+        ->assertSee('data-meta-permissions-matrix', false)
+        ->assertSee('business_management')
+        ->assertSee('catalog_management')
+        ->assertSee('Reconnect &amp; update access', false)
+        ->assertSee('meta-sync-'.$channel->id, false)
+        ->assertSee('meta-disconnect-'.$channel->id, false)
+        ->assertDontSee('EAAbusiness-token')
+        ->assertDontSee('page-1-token');
+});
+
+it('stays on Meta Business Asset Manager when saving only ad accounts and catalogs', function (): void {
+    Gate::before(fn (): bool => true);
+    $user = metaBusinessUser();
+    connectMetaBusiness($user);
+
+    $this->withoutMiddleware()->actingAs($user)
+        ->post(route('user.meta-social.business.activate'), [
+            'ad_accounts' => ['act_1'],
+            'catalogs' => ['cat-1'],
+        ])
+        ->assertRedirect(route('user.meta-social.business.show'))
+        ->assertSessionHas('status');
+
+    expect(MetaBusinessConnection::query()->sole()->selected)->toMatchArray([
+        'ad_accounts' => ['act_1'],
+        'catalogs' => ['cat-1'],
+    ]);
+});

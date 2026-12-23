@@ -748,3 +748,102 @@ it('compares shipping per kg for a full box of each size', function () {
     expect($sizes[5]['price'])->toBe('40.00')->and($sizes[5]['per_kg'])->toBe('8.00')
         ->and($sizes[10]['price'])->toBe('60.00')->and($sizes[10]['per_kg'])->toBe('6.00');
 });
+
+function wholeLotProduct(int $workspaceId): array
+{
+    $p = Product::query()->create(['workspace_id' => $workspaceId, 'name' => 'Lot jacket', 'slug' => 'lot-jacket', 'sku' => 'lot-jacket', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'wholesale', 'ws_enabled' => true, 'single_piece_price' => 20, 'wholesale_price' => 10, 'ws_main_moq' => 500, 'ws_color_moq' => 500]);
+    $variants = [];
+    foreach (['Red' => [3, 2], 'Blue' => [4, 0]] as $name => $stock) {
+        $color = ProductColor::query()->create(['workspace_id' => $workspaceId, 'product_id' => $p->id, 'name' => $name, 'slug' => strtolower($name)]);
+        foreach (['M', 'L'] as $i => $size) {
+            $variants[] = ProductVariant::query()->create(['workspace_id' => $workspaceId, 'product_id' => $p->id, 'color_id' => $color->id, 'sku' => $name.$size, 'meta_retailer_id' => $name.$size, 'size' => $size, 'price' => 20, 'stock_quantity' => $stock[$i], 'status' => 'active']);
+        }
+    }
+
+    return [$p, $variants];
+}
+
+it('prices the whole available stock as one lot', function () {
+    [$p] = wholeLotProduct($this->store->id);
+
+    $this->getJson('/api/storefront/v1/catalog/products/lot-jacket/lot', $this->headers)->assertOk()
+        ->assertJsonPath('data.mode', 'wholesale')
+        ->assertJsonPath('data.total_pieces', 9)
+        ->assertJsonPath('data.total', '90.00')
+        ->assertJsonPath('data.available', true)
+        ->assertJsonCount(4, 'data.cells');
+    $this->getJson('/api/storefront/v1/catalog/products/lot-jacket/lot', [...$this->headers, 'X-Store-Host' => 'two.localhost'])->assertNotFound();
+});
+
+it('adds the whole lot to the cart and checks it out without pack minimums', function () {
+    [$p, $variants] = wholeLotProduct($this->store->id);
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->auth)->json('data.cart_token');
+    $h = [...$this->auth, 'X-Cart-Token' => $token];
+    $items = collect($variants)->filter(fn ($v) => $v->stock_quantity > 0)->map(fn ($v) => ['variant_id' => $v->id, 'quantity' => $v->stock_quantity])->values()->all();
+
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => ['type' => 'whole_lot', 'product_id' => $p->id, 'items' => $items]], [...$h, 'Idempotency-Key' => (string) Str::uuid()])
+        ->assertOk()
+        ->assertJsonPath('data.subtotal', '90.00')
+        ->assertJsonPath('data.checkout_allowed', true)
+        ->assertJsonPath('data.groups.0.type', 'whole_lot')
+        ->assertJsonPath('data.groups.0.total_pieces', 9);
+
+    $this->store->update(['settings' => ['commerce' => ['currency' => 'USD', 'payment_methods' => [['id' => 'bank', 'name' => 'Bank transfer', 'active' => '1', 'recipient_details' => 'Test', 'instructions' => 'Pay', 'sort_order' => 0, 'fields' => []]]]]]);
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Bangladesh', 'code' => 'BD', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'BD']);
+    $method = ShippingMethod::query()->create(['workspace_id' => $this->store->id, 'name' => 'Delivery', 'code' => 'standard', 'type' => 'standard', 'is_active' => true]);
+    ShippingRate::query()->create(['workspace_id' => $this->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $method->id, 'min_weight_kg' => 0, 'max_weight_kg' => 100, 'price' => 5, 'price_per_kg' => 0, 'currency' => 'USD', 'is_active' => true]);
+    $addr = CustomerAddress::query()->create(['workspace_id' => $this->store->id, 'customer_id' => $this->customer->id, 'label' => 'Home', 'address' => ['name' => 'Jane Doe', 'line1' => '123 Market St', 'city' => 'Dhaka', 'country' => 'BD', 'phone' => '+8801700000000']]);
+
+    $orderId = $this->postJson('/api/storefront/v1/checkout/orders', ['address_id' => $addr->id, 'shipping_method_id' => $method->id, 'payment_method_id' => 'bank'], [...$h, 'Idempotency-Key' => (string) Str::uuid()])
+        ->assertCreated()->json('data.id');
+    $order = Order::query()->with(['groups', 'items', 'boxes'])->findOrFail($orderId);
+
+    expect((float) $order->subtotal)->toBe(90.0)
+        ->and($order->items->sum('quantity'))->toBe(9)
+        ->and($order->groups->every(fn ($g) => $g->mode === 'wholesale' && $g->pack_snapshot['type'] === 'whole_lot'))->toBeTrue()
+        ->and($order->boxes)->toHaveCount(1);
+});
+
+it('refuses a lot snapshot that exceeds current stock and leaves the cart empty', function () {
+    [$p, $variants] = wholeLotProduct($this->store->id);
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $h = [...$this->headers, 'X-Cart-Token' => $token];
+
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => ['type' => 'whole_lot', 'product_id' => $p->id, 'items' => [['variant_id' => $variants[0]->id, 'quantity' => 99]]]], [...$h, 'Idempotency-Key' => (string) Str::uuid()])
+        ->assertUnprocessable();
+    $this->getJson('/api/storefront/v1/cart', $h)->assertOk()->assertJsonPath('data.items', []);
+
+    [$foreign] = [ProductVariant::query()->create(['workspace_id' => $this->other->id, 'product_id' => Product::query()->create(['workspace_id' => $this->other->id, 'name' => 'X', 'slug' => 'x', 'sku' => 'x', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 1])->id, 'sku' => 'x1', 'meta_retailer_id' => 'x1', 'size' => 'M', 'price' => 1, 'stock_quantity' => 5, 'status' => 'active'])];
+    $this->postJson('/api/storefront/v1/cart/groups', ['selection' => ['type' => 'whole_lot', 'product_id' => $p->id, 'items' => [['variant_id' => $foreign->id, 'quantity' => 1]]]], [...$h, 'Idempotency-Key' => (string) Str::uuid()])
+        ->assertUnprocessable();
+});
+
+it('replaces a whole lot already in the cart instead of exceeding stock', function () {
+    [$p, $variants] = wholeLotProduct($this->store->id);
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->auth)->json('data.cart_token');
+    $h = [...$this->auth, 'X-Cart-Token' => $token];
+    $items = collect($variants)->filter(fn ($v) => $v->stock_quantity > 0)->map(fn ($v) => ['variant_id' => $v->id, 'quantity' => $v->stock_quantity])->values()->all();
+
+    foreach ([1, 2] as $attempt) {
+        $this->postJson('/api/storefront/v1/cart/groups', ['selection' => ['type' => 'whole_lot', 'product_id' => $p->id, 'items' => $items]], [...$h, 'Idempotency-Key' => (string) Str::uuid()])
+            ->assertOk()
+            ->assertJsonCount(1, 'data.groups')
+            ->assertJsonPath('data.subtotal', '90.00')
+            ->assertJsonPath('data.groups.0.total_pieces', 9);
+    }
+});
+
+it('shows current stock and pieces on hold, and leaves held pieces out of the lot', function () {
+    [$p, $variants] = wholeLotProduct($this->store->id);
+    $contact = Contact::query()->create(['workspace_id' => $this->store->id, 'name' => 'Holder', 'phone' => '+15550001111']);
+    $order = Order::query()->create(['workspace_id' => $this->store->id, 'contact_id' => $contact->id, 'source' => 'storefront', 'submission_reference' => (string) Str::uuid(), 'payload_hash' => 'x', 'number' => 'ORD-LOT1', 'tracking_code' => 'TRK-LOT1', 'status' => 'pending', 'currency' => 'USD', 'subtotal' => 20, 'total' => 20, 'customer_snapshot' => [], 'shipping_address' => []]);
+    OrderReservation::query()->create(['order_id' => $order->id, 'variant_id' => $variants[0]->id, 'quantity' => 2, 'state' => 'reserved', 'generation' => 1, 'expires_at' => now()->addHour(), 'operation_key' => 'test:lot-hold']);
+
+    $cells = collect($this->getJson('/api/storefront/v1/catalog/products/lot-jacket/lot', $this->headers)->assertOk()
+        ->assertJsonPath('data.total_pieces', 7)
+        ->assertJsonPath('data.total', '70.00')
+        ->json('data.cells'))->keyBy('variant_id');
+
+    expect($cells[$variants[0]->id])->toMatchArray(['stock' => 3, 'on_hold' => 2, 'available' => 1]);
+});

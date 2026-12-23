@@ -64,7 +64,11 @@ class PackController extends Controller
     {
         $type = $r->input('selection.type');
         $workspaceId = $r->attributes->get('store_workspace')?->id;
-        abort_unless($type === 'custom_pack' ? StoreFeatures::retailEnabled($workspaceId) : StoreFeatures::wholesaleEnabled($workspaceId), 422, $type === 'custom_pack' ? 'Custom orders are not available in this store.' : 'Wholesale is not available in this store.');
+        abort_unless(match ($type) {
+            'custom_pack' => StoreFeatures::retailEnabled($workspaceId),
+            'whole_lot' => StoreFeatures::retailEnabled($workspaceId) || StoreFeatures::wholesaleEnabled($workspaceId),
+            default => StoreFeatures::wholesaleEnabled($workspaceId),
+        }, 422, $type === 'custom_pack' ? 'Custom orders are not available in this store.' : 'Wholesale is not available in this store.');
         $connection = DB::connection();
         $connection->beginTransaction();
         try {
@@ -91,6 +95,9 @@ class PackController extends Controller
                 abort_if(CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->count() >= 50, 422, 'Cart is full.');
                 // One custom box per order: change the box already in the cart instead of adding a second one.
                 abort_if($type === 'custom_pack' && ! $preview && CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get(['selection'])->contains(fn (CartGroup $g): bool => ($g->selection['type'] ?? null) === 'custom_pack'), 422, 'Your cart already has a box. Edit it or remove it to start a new one.');
+                if ($type === 'whole_lot' && ! $preview) {
+                    $this->carts->clearProduct($cart, (int) $selection['product_id']);
+                }
                 $group = new CartGroup(['workspace_id' => $cart->workspace_id, 'cart_id' => $cart->id]);
             }
             $group->selection = $expanded['selection'];

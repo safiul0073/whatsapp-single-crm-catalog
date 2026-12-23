@@ -1064,6 +1064,7 @@ Alpine.data("liveInbox", (config) => ({
         detail.title ? `${detail.title}:` : "",
         detail.message,
         detail.action || "",
+        detail.meta_detail || "",
         detail.trace_id ? `(Support code: ${detail.trace_id})` : "",
       ].filter(Boolean).join(" ");
     }

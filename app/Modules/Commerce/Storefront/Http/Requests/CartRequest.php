@@ -15,6 +15,11 @@ class CartRequest extends FormRequest
     {
         return match ($this->route()->getActionMethod()) {
             'add' => ['variant_id' => ['required', 'integer', 'min:1'], 'quantity' => ['required', 'integer', 'min:1', 'max:10000']],
+            'addBulk' => [
+                'items' => ['required', 'array', 'min:1', 'max:50'],
+                'items.*.variant_id' => ['required', 'integer', 'min:1', 'distinct'],
+                'items.*.quantity' => ['required', 'integer', 'min:1', 'max:10000'],
+            ],
             'update' => ['quantity' => ['required', 'integer', 'min:1', 'max:10000']],
             'coupon' => ['code' => ['required', 'string', 'max:100']],default => []
         };

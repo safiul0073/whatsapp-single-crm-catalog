@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Storefront\Services;
 
+use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderMoney;
@@ -109,6 +110,18 @@ class CartService
         $group = CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->findOrFail($groupId);
         CartItem::query()->where('cart_id', $cart->id)->where('group_id', $groupId)->delete();
         $group->update(['removed_at' => now()]);
+    }
+
+    /** A whole lot buys all of a product's stock, so it replaces every line of that product already in the cart. */
+    public function clearProduct(Cart $cart, int $productId): void
+    {
+        $items = CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->get(['id', 'group_id']);
+        foreach ($items->pluck('group_id')->filter()->unique() as $groupId) {
+            if (CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->whereKey($groupId)->exists()) {
+                $this->removeGroup($cart, (int) $groupId);
+            }
+        }
+        CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->whereNull('group_id')->delete();
     }
 
     public function clear(Cart $cart): void
@@ -219,7 +232,11 @@ class CartService
         $wholesaleQuantities = [];
         $standardGroupIds = [];
         foreach (CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get() as $group) {
-            $mode = in_array($group->selection['type'], ['retail', 'custom_pack'], true) ? 'retail' : 'wholesale';
+            $mode = match ($group->selection['type']) {
+                'retail', 'custom_pack' => 'retail',
+                'whole_lot' => $this->lotMode($cart->workspace_id, (int) ($group->selection['product_id'] ?? 0)),
+                default => 'wholesale',
+            };
             $modes[$group->id] = $mode;
             $errors = [];
             $expanded = null;
@@ -349,6 +366,13 @@ class CartService
         unset($group);
 
         return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $cart->coupon_code, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $discount, $precision), 'warnings' => $warnings];
+    }
+
+    private function lotMode(int $workspace, int $productId): string
+    {
+        $product = Product::query()->where('workspace_id', $workspace)->find($productId);
+
+        return ($product ? app(PackSelectionService::class)->lotMode($product) : null) ?? 'retail';
     }
 
     public function checkoutGroups(Cart $cart): array

@@ -113,6 +113,9 @@ class CartController extends Controller
             'variants' => $product->variants->map(fn (ProductVariant $variant): array => [
                 'id' => $variant->id,
                 'label' => collect([$variant->color?->display_name ?? $variant->color?->name, $variant->size ?: ($variant->attributes['size'] ?? null), $variant->sku])->filter()->implode(' · '),
+                'color' => $variant->color?->display_name ?? $variant->color?->name,
+                'size' => $variant->size ?: ($variant->attributes['size'] ?? null),
+                'image_url' => $variant->media->first(fn ($media): bool => $media->isImage())?->url,
                 'price' => $product->single_piece_price ?? $variant->price,
                 'available' => $variant->availableQuantity($reserved[$variant->id] ?? 0),
             ])->values(),

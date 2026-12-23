@@ -8,6 +8,7 @@
   const baseUrl = {{ Illuminate\Support\Js::from($baseUrl) }};
   const embeddedLauncher = document.currentScript?.dataset.externalLauncher === "true";
   const position = document.currentScript?.dataset.position;
+  const hostVisitorUid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(document.currentScript?.dataset.visitorUid || "") ? document.currentScript.dataset.visitorUid : null;
   const storageKey = `wapro_widget_${token}`;
   let config = null;
   let session = null;
@@ -337,7 +338,7 @@
 
   async function ensureSession() {
     if (session?.session_token) return session;
-    const payload = {visitor_uid: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), page_url: location.href, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone};
+    const payload = {visitor_uid: hostVisitorUid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), page_url: location.href, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone};
     fields.querySelectorAll("input").forEach((input) => payload[input.name] = input.value);
     session = await postJson(`${baseUrl}/widgets/chatbot/${token}/sessions`, payload);
     try { localStorage.setItem(storageKey, JSON.stringify(session)); } catch {}

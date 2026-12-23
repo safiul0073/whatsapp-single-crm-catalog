@@ -47,6 +47,7 @@ import './components/social-widget-library.js';
 import './components/image-color-picker.js';
 import './components/meta-connect.js';
 import './components/meta-ad-builder.js';
+import './components/meta-assets-hub.js';
 import './components/tiktok-post-form.js';
 import './components/meta-post-composer.js';
 

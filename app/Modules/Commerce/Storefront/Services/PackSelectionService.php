@@ -4,6 +4,8 @@ namespace App\Modules\Commerce\Storefront\Services;
 
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -37,17 +39,17 @@ class PackSelectionService
     public function validate(int $workspace, array $selection): array
     {
         $selection = Validator::make($selection, [
-            'type' => ['required', 'in:retail,standard_wholesale,custom_pack'],
+            'type' => ['required', 'in:retail,standard_wholesale,custom_pack,whole_lot'],
             'variant_id' => ['required_if:type,retail', 'integer', 'min:1'],
             'quantity' => ['required_if:type,retail', 'integer', 'min:1', 'max:10000'],
-            'product_id' => ['required_if:type,standard_wholesale', 'integer'],
+            'product_id' => ['required_if:type,standard_wholesale,whole_lot', 'integer'],
             'colors' => ['required_if:type,standard_wholesale', 'array', 'min:1', 'max:50'],
             'colors.*' => ['array:color_id,box_count'],
             'colors.*.color_id' => ['required', 'integer', 'distinct'],
             'colors.*.box_count' => ['required', 'integer', 'min:1', 'max:500'],
             'template_id' => ['required_if:type,custom_pack', 'integer'],
             'pack_count' => ['required_if:type,custom_pack', 'integer', 'min:1', 'max:500'],
-            'items' => ['required_if:type,custom_pack', 'array', 'min:1', 'max:200'],
+            'items' => ['required_if:type,custom_pack,whole_lot', 'array', 'min:1', 'max:500'],
             'items.*' => ['array:variant_id,quantity'],
             'items.*.variant_id' => ['required', 'integer', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:10000'],
@@ -85,7 +87,33 @@ class PackSelectionService
             } else {
                 $this->check(array_sum(array_column($rows, 'quantity')) >= max(1, (int) $p->ws_main_moq), "{$p->name} requires at least {$p->ws_main_moq} pieces.");
             }
+        } elseif ($selection['type'] === 'whole_lot') {
+            $p = Product::query()->where('workspace_id', $workspace)->with('variants')->find($selection['product_id']);
+            $this->check($p && $p->status === 'active' && $p->visibility === 'published', 'This product is unavailable.');
+            $mode = $this->lotMode($p);
+            $this->check($mode !== null, 'This product is unavailable.');
+            $title = $p->name.' — whole lot';
+            $reserved = ProductVariant::reservedQuantities(array_column($selection['items'], 'variant_id'));
+            $bySize = [];
+            $retail = [];
+            foreach ($selection['items'] as $item) {
+                $v = $p->variants->firstWhere('id', (int) $item['variant_id']);
+                $this->check((bool) $v && $v->status === 'active', 'A selected variant is unavailable.');
+                $this->check($item['quantity'] <= $v->availableQuantity((int) ($reserved[$v->id] ?? 0)), 'Stock changed. Reload to see the current lot.');
+                $this->check($mode === 'retail' || $v->color_id !== null, 'This lot has sizes without a color.');
+                $rows[] = ['variant_id' => $v->id, 'product_id' => $p->id, 'quantity' => (int) $item['quantity'], 'mode' => $mode];
+                $bySize[(int) $v->color_id][(string) $v->size] = (int) $item['quantity'];
+                $retail[(int) $v->color_id][$v->id] = (int) $item['quantity'];
+            }
+            // One order group per color; they share a single lot instance so the order keeps them together.
+            $snapshot = ['type' => 'whole_lot', 'name' => $title, 'requirements' => [], 'selection' => $selection];
+            foreach ($mode === 'wholesale' ? $bySize : $retail as $colorId => $quantities) {
+                $orders[] = $mode === 'wholesale'
+                    ? ['product_id' => $p->id, 'mode' => 'wholesale', 'color_id' => $colorId, 'box_count' => 1, 'size_quantities' => $quantities, 'pack_snapshot' => $snapshot]
+                    : ['product_id' => $p->id, 'mode' => 'retail', 'color_id' => $colorId ?: null, 'box_count' => 1, 'variant_quantities' => $quantities, 'pack_snapshot' => $snapshot];
+            }
         } else {
+            $this->check(count($selection['items']) <= 200, 'A custom order box may contain at most 200 items.');
             $template = PackTemplate::query()->where('workspace_id', $workspace)->where('published', true)->find($selection['template_id']);
             $this->check($template && $template->max_weight_kg !== null, 'This custom order box is unavailable.');
             $max = (float) $template->max_weight_kg;
@@ -135,6 +163,74 @@ class PackSelectionService
             ->pluck('id')->all();
 
         return array_values(array_diff($ids, $available));
+    }
+
+    /** How a whole lot of this product is sold: wholesale when the product sells wholesale, else retail. */
+    public function lotMode(Product $product): ?string
+    {
+        return $product->isWholesaleEnabled() ? 'wholesale' : ($product->isRetailEnabled() ? 'retail' : null);
+    }
+
+    /**
+     * The product's whole available stock as a color × size table, priced the way the cart prices it.
+     *
+     * @return array<string, mixed>
+     */
+    public function wholeLot(Product $product): array
+    {
+        $precision = StoreOrderSetting::forWorkspace($product->workspace_id)->precision();
+        $mode = $this->lotMode($product);
+        $variants = $product->variants->where('status', 'active')->values();
+        $reserved = ProductVariant::reservedQuantities($variants->pluck('id'));
+        $cells = $variants->map(fn (ProductVariant $v): array => [
+            'variant_id' => $v->id,
+            'color_id' => $v->color_id,
+            'size' => (string) $v->size,
+            'sku' => $v->sku,
+            'available' => $mode ? $v->availableQuantity((int) ($reserved[$v->id] ?? 0)) : 0,
+            'stock' => $v->status === 'active' ? max(0, (int) $v->stock_quantity) : 0,
+            'on_hold' => $v->status === 'active' ? min(max(0, (int) $v->stock_quantity), (int) ($reserved[$v->id] ?? 0)) : 0,
+        ])->all();
+        $pieces = array_sum(array_column($cells, 'available'));
+        $total = 0;
+        $unit = null;
+        if ($mode === 'wholesale') {
+            $tier = $product->tierPrices->sortByDesc('min_quantity')->first(fn ($t) => $pieces >= $t->min_quantity && ($t->max_quantity === null || $pieces <= $t->max_quantity));
+            $unit = OrderMoney::minor($tier?->unit_price ?? $product->wholesale_price ?? 0, $precision);
+            $total = $unit * $pieces;
+        } elseif ($mode === 'retail') {
+            foreach ($variants as $v) {
+                $available = collect($cells)->firstWhere('variant_id', $v->id)['available'];
+                $total += OrderMoney::minor($product->single_piece_price ?? $v->price, $precision) * $available;
+            }
+            $unit = $product->single_piece_price !== null ? OrderMoney::minor($product->single_piece_price, $precision) : null;
+        }
+        $ratios = $mode === 'wholesale' ? $product->getEffectiveSizeRatios() : [];
+        $packs = [];
+        foreach ($product->colors as $color) {
+            $ratio = array_filter($ratios[$color->id] ?? [], fn ($q) => (int) $q > 0);
+            if ($ratio === []) {
+                continue;
+            }
+            $multiplier = max(1, (int) $product->ws_ratio_multiplier);
+            $fits = PHP_INT_MAX;
+            foreach ($ratio as $size => $qty) {
+                $cell = collect($cells)->first(fn ($c) => $c['color_id'] === $color->id && $c['size'] === (string) $size);
+                $fits = min($fits, intdiv($cell['available'] ?? 0, (int) $qty * $multiplier));
+            }
+            $packs[$color->id] = $fits === PHP_INT_MAX ? 0 : $fits;
+        }
+
+        return [
+            'mode' => $mode,
+            'cells' => $cells,
+            'packs' => (object) $packs,
+            'total_pieces' => $pieces,
+            'unit_price' => $unit !== null ? OrderMoney::decimal($unit, $precision) : null,
+            'total' => OrderMoney::decimal($total, $precision),
+            'currency' => StoreOrderSetting::catalogCurrency($product->workspace_id),
+            'available' => $mode !== null && $pieces > 0 && $total > 0,
+        ];
     }
 
     public function unitWeight(ProductVariant $variant): float

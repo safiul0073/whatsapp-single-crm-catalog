@@ -49,6 +49,41 @@ class CartController extends Controller
         });
     }
 
+    /**
+     * Adds many retail variants of one product (e.g. a color x size grid) in a single
+     * transaction: any stock or availability error rolls back the whole batch.
+     */
+    public function addBulk(CartRequest $r): JsonResponse
+    {
+        $items = collect($r->validated('items'))->map(fn (array $i): array => ['variant_id' => (int) $i['variant_id'], 'quantity' => (int) $i['quantity']]);
+        $productIds = ProductVariant::query()
+            ->where('workspace_id', $r->attributes->get('store_workspace')->id)
+            ->whereIn('id', $items->pluck('variant_id'))
+            ->distinct()
+            ->pluck('product_id');
+        abort_unless($productIds->count() === 1, 422, 'All items must belong to one product.');
+
+        return DB::transaction(function () use ($r, $items): JsonResponse {
+            $cart = $this->carts->resolve($r, true);
+            foreach ($items as $i) {
+                $this->carts->addRetail($cart, $i['variant_id'], $i['quantity']);
+            }
+            $summary = $this->carts->summary($cart);
+            $quantities = $items->pluck('quantity', 'variant_id');
+            $lines = collect($summary['items'])
+                ->filter(fn (array $l): bool => $quantities->has((int) $l['variant_id']) && ($l['mode'] ?? null) !== 'wholesale')
+                ->unique('variant_id')
+                ->map(fn (array $l): array => array_merge($l, ['quantity' => $quantities[(int) $l['variant_id']]]))
+                ->values()
+                ->all();
+            if ($lines !== []) {
+                $this->conversions->queueAddToCart($r, $summary, $lines);
+            }
+
+            return response()->json(['data' => $summary]);
+        });
+    }
+
     public function update(CartRequest $r, int $id): JsonResponse
     {
         return DB::transaction(function () use ($r, $id): JsonResponse {

@@ -55,3 +55,9 @@ it('does not call Meta when the WhatsApp recipient has no number', function (): 
         ->and($result['error_code'])->toBe('missing_recipient')
         ->and($result['error'])->toContain('no WhatsApp number');
 });
+
+it('adds only the code when the explanation already contains Meta\'s text', function (): void {
+    $translated = app(MetaErrorTranslator::class)->translate(['error' => ['code' => 2022, 'message' => 'You are restricted']]);
+
+    expect($translated['meta_detail'])->toBe('Meta error code: 2022');
+});

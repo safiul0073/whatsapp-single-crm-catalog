@@ -34,6 +34,8 @@ class Module extends BasePanelModule
             'commerce.pos.use' => 'Use POS',
             'commerce.customers.view' => 'View store customers',
             'commerce.customers.manage' => 'Manage store customers',
+            'commerce.live-sales.view' => 'View live visitors, their carts and the live sales dashboard',
+            'commerce.live-sales.manage' => 'Chat with, call and send cart offers or order summaries to live visitors',
             'commerce.storefront.settings' => 'Manage storefront settings',
             'commerce.storefront.pages' => 'Manage storefront pages and content',
             'commerce.storefront.marketing' => 'Manage sliders, menus and coupons',
@@ -55,7 +57,7 @@ class Module extends BasePanelModule
 
     public function userNavigation(NavigationBuilder $navigation): void
     {
-        $navigation->group('Sales')->item('Commerce', 'user.commerce.*', 'shopping-bag', 'commerce.orders.view|commerce.products.view|commerce.customers.view|commerce.pos.use|commerce.storefront.settings', 38, [
+        $navigation->group('Sales')->item('Commerce', 'user.commerce.*', 'shopping-bag', 'commerce.orders.view|commerce.products.view|commerce.customers.view|commerce.live-sales.view|commerce.pos.use|commerce.storefront.settings', 38, [
             ['label' => 'Products', 'route' => 'user.commerce.products.index'],
             ['label' => 'Inventory', 'route' => 'user.commerce.inventory.index'],
             ['label' => 'POS', 'route' => 'user.commerce.pos.index'],
@@ -64,6 +66,7 @@ class Module extends BasePanelModule
             ['label' => 'Invoices', 'route' => 'user.commerce.custom-invoices.index'],
             ['label' => 'Customers', 'route' => 'user.commerce.customers.index'],
             ['label' => 'Carts', 'route' => 'user.commerce.carts.index'],
+            ['label' => 'Live Sales', 'route' => 'user.commerce.visitors.live-page', 'permission' => 'commerce.live-sales.view'],
             ['label' => 'Storefront', 'route' => 'user.commerce.storefront.index'],
             ['label' => 'Referrals', 'route' => 'user.commerce.referrals.index'],
             ['label' => 'Meta Catalog', 'route' => 'user.commerce.catalog'],

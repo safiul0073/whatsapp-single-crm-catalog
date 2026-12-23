@@ -11,6 +11,7 @@ use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderWhatsAppTemplateFallbackService;
 use App\Modules\Commerce\Storefront\Models\StorefrontPageView;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
+use App\Modules\Commerce\Storefront\Services\LiveSalesAlertService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\MarketingChannels\Services\ChannelReadiness\ChannelReadinessService;
 use App\Modules\MetaSocial\Services\MetaPagePostService;
@@ -51,6 +52,8 @@ Schedule::call(function (): void {
     WhatsAppCustomerRegistration::query()->where('welcome_status', 'processing')->where('updated_at', '<', now()->subMinutes(10))->update(['welcome_status' => 'uncertain']);
     WhatsAppCustomerRegistration::query()->whereIn('welcome_status', ['pending', 'failed'])->where('welcome_attempts', '<', 3)->each(fn ($registration) => SendCustomerWhatsAppWelcome::dispatch($registration->id));
 })->name('commerce-recover-customer-welcome')->everyFiveMinutes()->withoutOverlapping();
+
+Schedule::call(fn () => app(LiveSalesAlertService::class)->sweep())->name('commerce-live-sales-alerts')->everyFiveMinutes()->withoutOverlapping();
 
 Schedule::call(fn () => app(ReferralService::class)->awardTargetSlabs())->name('commerce-referral-target-bonuses')->dailyAt('00:30')->withoutOverlapping();
 
