@@ -3,11 +3,27 @@
 namespace App\Modules\Commerce\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Commerce\Http\Requests\LiveSalesCallRequest;
+use App\Modules\Commerce\Http\Requests\LiveSalesHelpRequest;
+use App\Modules\Commerce\Http\Requests\LiveSalesMessageRequest;
+use App\Modules\Commerce\Http\Requests\LiveSalesProposalRequest;
 use App\Modules\Commerce\Http\Requests\VisitorAnalyticsRequest;
+use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\StorefrontUrl;
+use App\Modules\Commerce\Storefront\Models\LiveSalesCall;
+use App\Modules\Commerce\Storefront\Models\LiveSalesMessage;
+use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
+use App\Modules\Commerce\Storefront\Models\LiveSalesVisitorState;
 use App\Modules\Commerce\Storefront\Models\StorefrontPageView;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
+use App\Modules\Commerce\Storefront\Services\LiveSalesCallService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesDashboardService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesProposalService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesService;
+use App\Modules\Commerce\Storefront\Services\LiveStreamService;
 use App\Modules\Commerce\Storefront\Services\UserAgentParser;
 use App\Modules\Commerce\Storefront\Services\VisitorAnalyticsService;
+use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +33,7 @@ class VisitorController extends Controller
 {
     public const LIVE_MINUTES = VisitorAnalyticsService::LIVE_MINUTES;
 
-    public function __construct(protected WorkspaceResolver $workspaces, protected VisitorAnalyticsService $analytics) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected VisitorAnalyticsService $analytics, protected LiveSalesService $sales, protected LiveSalesProposalService $proposals, protected LiveSalesCallService $calls) {}
 
     /** Overview: totals, daily trend and where visitors come from, with cities as the headline figures. */
     public function index(VisitorAnalyticsRequest $request): View
@@ -42,11 +58,27 @@ class VisitorController extends Controller
         ]);
     }
 
+    /** Live sales results: who the team reached, calls, offers and assisted orders, in USD. */
+    public function sales(VisitorAnalyticsRequest $request, LiveSalesDashboardService $dashboard): View
+    {
+        [$from, $to] = $request->period();
+
+        return view('commerce::user.visitors.sales', [
+            'tab' => 'sales',
+            'range' => $request->rangeKey(),
+            'from' => $from,
+            'to' => $to,
+            'report' => $dashboard->report($this->workspaceId($request), $from, $to),
+        ]);
+    }
+
     public function livePage(Request $request): View
     {
         return view('commerce::user.visitors.live', [
             'tab' => 'live',
             'liveCount' => $this->analytics->live($this->workspaceId($request))->count(),
+            'reverb' => app(LiveStreamService::class)->reverbConfig(),
+            'countries' => collect(app(ContactService::class)->countryOptions())->map(fn (array $option): string => $option['name']),
         ]);
     }
 
@@ -91,6 +123,13 @@ class VisitorController extends Controller
             ->latest('last_seen_at')
             ->limit(50)
             ->get();
+        $states = LiveSalesVisitorState::query()->whereIn('visitor_id', $visitors->pluck('id'))->get()->keyBy('visitor_id');
+        $pieces = $this->sales->cartPieces($states->pluck('cart_id')->filter()->values());
+        $unread = $this->sales->unreadForAgents($visitors->pluck('id'));
+        $bots = $this->sales->botStates($this->workspaceId($request), $visitors->pluck('visitor_key'));
+        $this->calls->markAgentsOnline($this->workspaceId($request));
+        $ringing = LiveSalesCall::query()->whereIn('visitor_id', $visitors->pluck('id'))->where('status', LiveSalesCall::RINGING)->where('direction', LiveSalesCall::INBOUND)
+            ->where('created_at', '>=', now()->subSeconds((int) config('commerce.live_sales.ring_seconds', 45)))->get()->keyBy('visitor_id');
 
         return response()->json([
             'count' => $visitors->count(),
@@ -107,6 +146,14 @@ class VisitorController extends Controller
                 'customer' => $v->customer?->contact?->name,
                 'path' => $v->latestPageView?->path,
                 'last_seen' => $v->last_seen_at?->diffForHumans(),
+                'current_path' => $states->get($v->id)?->current_path ?? $v->latestPageView?->path,
+                'on_site_seconds' => ($started = $states->get($v->id)?->session_started_at) ? (int) $started->diffInSeconds(now()) : null,
+                'cart_pieces' => (int) ($pieces->get((int) $states->get($v->id)?->cart_id) ?? 0),
+                'checkout_status' => $states->get($v->id)?->checkout_status ?? 'browsing',
+                'unread' => (int) ($unread->get($v->id) ?? 0),
+                'visitor_key' => $v->visitor_key,
+                'bot' => $bots->get((string) $v->visitor_key),
+                'incoming_call' => ($call = $ringing->get($v->id)) ? $this->calls->present($call) : null,
             ])->values(),
         ]);
     }
@@ -123,6 +170,109 @@ class VisitorController extends Controller
                 'at' => $v->viewed_at->format('M j, H:i:s'),
             ]),
         ]);
+    }
+
+    /** The live sales panel for one visitor: their cart and the chat thread. */
+    public function chat(Request $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+
+        $proposals = LiveSalesProposal::query()->with('order')->where('visitor_id', $visitor->id)->latest('id')->limit(10)->get();
+
+        return response()->json([
+            'cart' => $this->sales->cartSnapshot($visitor),
+            'thread' => $this->sales->thread($visitor, LiveSalesMessage::AGENT, true),
+            'bot' => $this->sales->botTranscript($visitor),
+            'proposals' => $proposals->map(fn (LiveSalesProposal $p): array => $this->proposals->present($p, true))->values(),
+            'call' => ($call = $this->calls->current($visitor)) ? $this->calls->present($call) : null,
+            'payment_methods' => collect(StoreOrderSetting::paymentMethods($visitor->workspace_id, true))
+                ->map(fn (array $m): array => ['id' => (string) $m['id'], 'name' => (string) ($m['name'] ?? $m['id']), 'has_help' => ! empty($m['video_url']) || ! empty($m['help_url'])])
+                ->values(),
+        ]);
+    }
+
+    public function startCall(LiveSalesCallRequest $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $call = $this->calls->call($visitor, $request->user(), (string) ($request->validated('media') ?? 'audio'));
+
+        return response()->json(['data' => $this->calls->present($call) + ['ice_servers' => $this->calls->iceServers($visitor->workspace_id, $visitor->id)]], 201);
+    }
+
+    /** Accept, decline or end a call, or relay one WebRTC signal to the visitor. */
+    public function updateCall(LiveSalesCallRequest $request, StorefrontVisitor $visitor, LiveSalesCall $call, string $action): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request) && $call->visitor_id === $visitor->id, 404);
+        if ($action === 'signal') {
+            abort_unless(in_array($request->validated('type'), ['offer', 'candidate'], true), 422, __('Agents send offers and candidates only.'));
+            $this->calls->signal($call, 'agent', (string) $request->validated('type'), (array) $request->validated('payload', []));
+
+            return response()->json(['data' => ['ok' => true]]);
+        }
+        $call = match ($action) {
+            'accept' => $this->calls->accept($call, $request->user()),
+            'decline' => $this->calls->decline($call),
+            default => $this->calls->end($call),
+        };
+
+        return response()->json(['data' => $this->calls->present($call) + ($action === 'accept' ? ['ice_servers' => $this->calls->iceServers($visitor->workspace_id, $visitor->id)] : [])]);
+    }
+
+    /** Prices a draft offer with the real cart engine before the agent sends it. */
+    public function previewProposal(LiveSalesProposalRequest $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $summary = $this->proposals->price($visitor->workspace_id, $request->validated('items'), $request->validated('coupon_code'), $visitor->customer_id);
+
+        return response()->json(['data' => [
+            'currency' => $summary['currency'],
+            'subtotal' => $summary['subtotal'],
+            'discount' => $summary['discount'],
+            'total' => $summary['total'],
+            'warnings' => $summary['warnings'],
+        ]]);
+    }
+
+    public function sendProposal(LiveSalesProposalRequest $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $proposal = $this->proposals->send($visitor, $request->user(), $request->validated());
+
+        return response()->json(['data' => $this->proposals->present($proposal, true)], 201);
+    }
+
+    /** Sends the how-to-order guide or a payment method's tutorial as a chat card. */
+    public function sendHelp(LiveSalesHelpRequest $request, StorefrontVisitor $visitor, StorefrontUrl $urls): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        if ($request->validated('type') === 'how_to_order') {
+            $meta = ['title' => __('How to order'), 'url' => $urls->path($visitor->workspace_id, 'how-to-order')];
+            $body = __('Here is a short guide on how to place your order.');
+        } else {
+            $method = collect(StoreOrderSetting::paymentMethods($visitor->workspace_id, true))->firstWhere('id', $request->validated('method_id'));
+            abort_unless($method, 422, __('Choose an available payment method.'));
+            $meta = ['title' => __('How to pay with :method', ['method' => $method['name'] ?? '']), 'url' => ($method['help_url'] ?? '') ?: null, 'video_url' => ($method['video_url'] ?? '') ?: null];
+            $body = __('Here is how to pay with :method. You pay on our secure checkout page — never share your card number, PIN or OTP in chat.', ['method' => $method['name'] ?? '']);
+        }
+        $message = $this->sales->agentSendHelp($visitor, $request->user(), $body, $meta);
+
+        return response()->json(['message' => $this->sales->present($message, true)], 201);
+    }
+
+    public function sendChat(LiveSalesMessageRequest $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $message = $this->sales->agentSend($visitor, $request->user(), (string) $request->validated('body'));
+
+        return response()->json(['message' => $this->sales->present($message)], 201);
+    }
+
+    public function chatTyping(Request $request, StorefrontVisitor $visitor): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $this->sales->typing($visitor, LiveSalesMessage::AGENT);
+
+        return response()->json(['ok' => true]);
     }
 
     private function workspaceId(Request $request): int

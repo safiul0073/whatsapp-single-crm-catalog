@@ -10,6 +10,9 @@ use App\Modules\Commerce\Storefront\Http\Controllers\DomainController;
 use App\Modules\Commerce\Storefront\Http\Controllers\EngagementController;
 use App\Modules\Commerce\Storefront\Http\Controllers\GeoController;
 use App\Modules\Commerce\Storefront\Http\Controllers\LiveController;
+use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesCallController;
+use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesController;
+use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesProposalController;
 use App\Modules\Commerce\Storefront\Http\Controllers\OrderController;
 use App\Modules\Commerce\Storefront\Http\Controllers\OrderEditController;
 use App\Modules\Commerce\Storefront\Http\Controllers\PackController;
@@ -41,6 +44,7 @@ $storefrontRoutes = function (): void {
     Route::get('catalog/products', [CatalogController::class, 'index']);
     Route::get('catalog/products/filters', [CatalogController::class, 'filters']);
     Route::get('catalog/products/{slug}', [CatalogController::class, 'show']);
+    Route::get('catalog/products/{slug}/lot', [CatalogController::class, 'lot']);
     Route::get('catalog/search/suggest', [CatalogController::class, 'suggest']);
     Route::get('search', [SearchController::class, 'index']);
     Route::get('search/popular', [SearchController::class, 'popular']);
@@ -61,6 +65,19 @@ $storefrontRoutes = function (): void {
     Route::get('referral/program', [ReferralController::class, 'program']);
     Route::post('track/page-view', [TrackingController::class, 'pageView']);
     Route::post('track/view-content', [TrackingController::class, 'viewContent']);
+    Route::middleware('throttle:120,1')->group(function (): void {
+        Route::post('track/heartbeat', [LiveSalesController::class, 'heartbeat']);
+        Route::get('live-sales/chat', [LiveSalesController::class, 'show']);
+        Route::post('live-sales/messages', [LiveSalesController::class, 'send']);
+        Route::post('live-sales/typing', [LiveSalesController::class, 'typing']);
+    });
+    Route::middleware('throttle:240,1')->group(function (): void {
+        Route::post('live-sales/calls', [LiveSalesCallController::class, 'store']);
+        Route::post('live-sales/calls/{id}/accept', [LiveSalesCallController::class, 'accept'])->whereNumber('id');
+        Route::post('live-sales/calls/{id}/decline', [LiveSalesCallController::class, 'decline'])->whereNumber('id');
+        Route::post('live-sales/calls/{id}/end', [LiveSalesCallController::class, 'end'])->whereNumber('id');
+        Route::post('live-sales/calls/{id}/signal', [LiveSalesCallController::class, 'signal'])->whereNumber('id');
+    });
     Route::middleware('throttle:storefront-auth')->group(function (): void {
         Route::post('auth/whatsapp/challenges', [AuthController::class, 'challenge']);
         Route::post('auth/whatsapp/challenges/{id}/resend', [AuthController::class, 'resend']);
@@ -80,6 +97,11 @@ $storefrontRoutes = function (): void {
         Route::post('newsletter', [EngagementController::class, 'newsletter']);
     });
     Route::middleware(OptionalCustomer::class)->group(function (): void {
+        Route::middleware('throttle:60,1')->where(['token' => '[A-Za-z0-9]{48}'])->group(function (): void {
+            Route::get('live-sales/proposals/{token}', [LiveSalesProposalController::class, 'show']);
+            Route::post('live-sales/proposals/{token}/accept', [LiveSalesProposalController::class, 'accept']);
+            Route::post('live-sales/proposals/{token}/decline', [LiveSalesProposalController::class, 'decline']);
+        });
         Route::post('cart', [CartController::class, 'create']);
         Route::get('cart', [CartController::class, 'show']);
         Route::post('track/initiate-checkout', [TrackingController::class, 'initiateCheckout']);
@@ -88,6 +110,7 @@ $storefrontRoutes = function (): void {
         Route::put('cart/groups/{id}', [PackController::class, 'update']);
         Route::delete('cart/groups/{id}', [PackController::class, 'destroy']);
         Route::post('cart/items', [CartController::class, 'add']);
+        Route::post('cart/items/bulk', [CartController::class, 'addBulk']);
         Route::patch('cart/items/{id}', [CartController::class, 'update']);
         Route::post('cart/items/{id}/confirm-retail', [CartController::class, 'confirmRetail']);
         Route::delete('cart/items/{id}', [CartController::class, 'delete']);

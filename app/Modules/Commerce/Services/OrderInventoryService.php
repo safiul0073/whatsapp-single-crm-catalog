@@ -4,6 +4,7 @@ namespace App\Modules\Commerce\Services;
 
 use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Models\OrderItem;
 use App\Modules\Commerce\Models\OrderReservation;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
@@ -17,17 +18,28 @@ class OrderInventoryService
     public function reserve(Order $order): void
     {
         $changed = false;
-        foreach ($order->items->groupBy('variant_id')->sortKeys() as $variantId => $items) {
-            $variant = ProductVariant::query()->where('workspace_id', $order->workspace_id)->lockForUpdate()->find($variantId);
+        $groups = $order->items->groupBy('variant_id')->sortKeys();
+        $shortages = [];
+        foreach ($groups as $variantId => $items) {
+            $variant = ProductVariant::query()->with('color')->where('workspace_id', $order->workspace_id)->lockForUpdate()->find($variantId);
+            $quantity = (int) $items->sum('quantity');
             if (! $variant || $variant->status !== 'active') {
-                throw ValidationException::withMessages(['stock' => 'An order variant is no longer available.']);
+                $shortages[] = self::shortageMessage($items->first(), $variant, $quantity, null);
+
+                continue;
             }
-            $quantity = $items->sum('quantity');
             $held = OrderReservation::query()->where('variant_id', $variantId)->where('order_id', '!=', $order->id)
                 ->where('state', 'reserved')->where('expires_at', '>', now())->lockForUpdate()->get()->sum('quantity');
-            if ($variant->stock_quantity - $held < $quantity) {
-                throw ValidationException::withMessages(['stock' => "Insufficient available stock for {$variant->sku}."]);
+            $available = max(0, (int) ($variant->stock_quantity - $held));
+            if ($available < $quantity) {
+                $shortages[] = self::shortageMessage($items->first(), $variant, $quantity, $available);
             }
+        }
+        if ($shortages !== []) {
+            throw ValidationException::withMessages(['stock' => $shortages]);
+        }
+        foreach ($groups as $variantId => $items) {
+            $quantity = $items->sum('quantity');
             $existing = OrderReservation::query()->where('order_id', $order->id)->where('variant_id', $variantId)->first();
             $retained = $existing && $existing->state === 'reserved' && $existing->expires_at->isFuture();
             $generation = $existing ? $existing->generation + ($retained ? 0 : 1) : 1;
@@ -42,6 +54,21 @@ class OrderInventoryService
         if ($changed) {
             $this->refreshStorefront($order);
         }
+    }
+
+    /**
+     * One owner-facing line naming the order item's variant and how short it is.
+     */
+    public static function shortageMessage(?OrderItem $item, ?ProductVariant $variant, int $required, ?int $available): string
+    {
+        $name = $item?->product_name ?: ($variant?->product?->name ?? __('Product'));
+        $options = collect([$variant?->size, $variant?->color?->name])->filter()->implode(' / ');
+        $sku = $variant?->sku ?? $item?->sku;
+        $label = trim($name.($options !== '' ? " – {$options}" : '').($sku ? " ({$sku})" : ''));
+
+        return $available === null
+            ? __(':label: no longer available (need :required).', ['label' => $label, 'required' => $required])
+            : __(':label: need :required, only :available available.', ['label' => $label, 'required' => $required, 'available' => $available]);
     }
 
     public function pay(Order $order): void

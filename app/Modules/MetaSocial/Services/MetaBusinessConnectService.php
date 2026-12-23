@@ -3,10 +3,14 @@
 namespace App\Modules\MetaSocial\Services;
 
 use App\Models\User;
+use App\Modules\Commerce\Models\Product;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\MetaErrorTranslator;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\MetaAds\Models\MetaAd;
+use App\Modules\MetaSocial\Models\MessengerMarketingOptin;
 use App\Modules\MetaSocial\Models\MetaBusinessConnection;
+use App\Modules\MetaSocial\Models\MetaPagePost;
 use App\Modules\WhatsAppCloud\Services\ChannelSetupService;
 use Illuminate\Http\Client\Response;
 use Illuminate\Validation\ValidationException;
@@ -186,6 +190,138 @@ class MetaBusinessConnectService
         ];
     }
 
+    /**
+     * Live operational overview for the Meta Business Asset Manager: connected channel health,
+     * webhook status, granted Meta permissions matrix, and workspace module counts.
+     *
+     * @return array<string, mixed>
+     */
+    public function workspaceOverview(?User $user, MetaBusinessConnection $connection): array
+    {
+        $workspaceId = $this->workspaces->current($user)->id;
+        $accounts = ChannelAccount::query()
+            ->where('workspace_id', $workspaceId)
+            ->whereIn('provider', ['whatsapp', 'messenger', 'instagram'])
+            ->get();
+
+        $channelsByAsset = ['whatsapp' => [], 'messenger' => [], 'instagram' => []];
+
+        foreach ($accounts as $account) {
+            $assetKey = $account->provider === 'whatsapp'
+                ? $account->provider_account_id.'|'.$account->provider_phone_id
+                : (string) $account->provider_account_id;
+
+            $readiness = (array) data_get($account->settings, 'readiness', []);
+            $readinessStatus = (string) ($readiness['status'] ?? ($account->status?->value === 'connected' ? 'ready' : 'action_needed'));
+            $readinessItems = collect((array) ($readiness['items'] ?? []));
+            $blockingItem = $readinessItems->first(fn ($item): bool => is_array($item) && in_array($item['state'] ?? null, ['action_needed', 'blocked', 'error'], true));
+
+            $webhookFields = array_values(array_filter(array_map('strval', (array) data_get($account->settings, 'webhook_subscribed_fields', []))));
+            $webhookSubscribed = filled(data_get($account->settings, 'webhook_subscribed_at'))
+                || $webhookFields !== []
+                || $readinessItems->contains(fn ($item): bool => is_array($item) && ($item['key'] ?? null) === 'webhooks' && ($item['state'] ?? null) === 'done');
+
+            $channelsByAsset[$account->provider][$assetKey] = [
+                'id' => $account->id,
+                'provider' => $account->provider,
+                'name' => $account->name,
+                'status' => $account->status?->value ?? (string) $account->status,
+                'readiness_status' => $readinessStatus,
+                'readiness_summary' => is_array($blockingItem) ? (string) ($blockingItem['label'] ?? $blockingItem['detail'] ?? '') : '',
+                'webhook_subscribed' => $webhookSubscribed,
+                'webhook_fields' => $webhookFields,
+                'last_error' => (string) data_get($account->settings, 'last_error', ''),
+                'last_synced_at' => $account->last_synced_at,
+            ];
+        }
+
+        $grantedScopes = array_values(array_unique(array_map('strval', (array) ($connection->scopes ?? []))));
+        $permissionGroups = [
+            'messaging' => [
+                'label' => __('Messaging & Inbox'),
+                'icon' => 'ph-chats-circle',
+                'scopes' => [
+                    'whatsapp_business_management',
+                    'whatsapp_business_messaging',
+                    'pages_show_list',
+                    'pages_messaging',
+                    'pages_manage_metadata',
+                    'instagram_basic',
+                    'instagram_manage_messages',
+                ],
+            ],
+            'publishing' => [
+                'label' => __('Publishing & Engagement'),
+                'icon' => 'ph-note-pencil',
+                'scopes' => [
+                    'pages_read_engagement',
+                    'pages_manage_posts',
+                    'instagram_content_publish',
+                    'instagram_manage_comments',
+                    'publish_video',
+                ],
+            ],
+            'ads' => [
+                'label' => __('Ads & Partnerships'),
+                'icon' => 'ph-megaphone',
+                'scopes' => [
+                    'ads_read',
+                    'ads_management',
+                    'pages_manage_ads',
+                    'facebook_branded_content_ads_brand',
+                    'instagram_branded_content_ads_brand',
+                ],
+            ],
+            'commerce' => [
+                'label' => __('Business, Offers & Catalog'),
+                'icon' => 'ph-storefront',
+                'scopes' => [
+                    'business_management',
+                    'catalog_management',
+                    'marketing_messages_messenger',
+                ],
+            ],
+        ];
+
+        $totalTracked = 0;
+        $totalGranted = 0;
+
+        foreach ($permissionGroups as $key => $group) {
+            $items = [];
+            foreach ($group['scopes'] as $scope) {
+                $has = in_array($scope, $grantedScopes, true);
+                $items[] = ['name' => $scope, 'granted' => $has];
+                $totalTracked++;
+                if ($has) {
+                    $totalGranted++;
+                }
+            }
+            $permissionGroups[$key]['items'] = $items;
+            $permissionGroups[$key]['granted_count'] = collect($items)->where('granted', true)->count();
+            $permissionGroups[$key]['total_count'] = count($items);
+        }
+
+        return [
+            'channels' => $channelsByAsset,
+            'permissions' => [
+                'groups' => $permissionGroups,
+                'granted_count' => $totalGranted,
+                'tracked_count' => $totalTracked,
+                'all_granted' => $grantedScopes,
+            ],
+            'counts' => [
+                'channels_connected' => $accounts->where('status.value', 'connected')->count() ?: $accounts->filter(fn (ChannelAccount $a): bool => ($a->status?->value ?? (string) $a->status) === 'connected')->count(),
+                'ads_total' => MetaAd::query()->where('workspace_id', $workspaceId)->where('status', '!=', MetaAd::STATUS_DELETED)->count(),
+                'ads_active' => MetaAd::query()->where('workspace_id', $workspaceId)->where('status', MetaAd::STATUS_ACTIVE)->count(),
+                'posts_total' => MetaPagePost::query()->where('workspace_id', $workspaceId)->count(),
+                'posts_published' => MetaPagePost::query()->where('workspace_id', $workspaceId)->where('status', MetaPagePost::STATUS_PUBLISHED)->count(),
+                'posts_scheduled' => MetaPagePost::query()->where('workspace_id', $workspaceId)->where('status', MetaPagePost::STATUS_SCHEDULED)->count(),
+                'offer_subscribers' => MessengerMarketingOptin::query()->where('workspace_id', $workspaceId)->where('status', 'active')->count(),
+                'catalog_products' => Product::query()->where('workspace_id', $workspaceId)->count(),
+            ],
+        ];
+    }
+
     protected function store(?User $user, string $token): MetaBusinessConnection
     {
         $workspace = $this->workspaces->current($user);
@@ -246,11 +382,12 @@ class MetaBusinessConnectService
                     ->values()->all(),
                 'ad_accounts' => array_intersect(['ads_read', 'ads_management'], $scopes) === [] ? [] : collect($this->json(fn (): Response => $this->client->adAccounts($token), 'data') ?? [])
                     ->filter(fn (array $account): bool => filled($account['id'] ?? null))
-                    ->map(fn (array $account): array => [
+                    ->map(fn (array $account): array => array_filter([
                         'id' => (string) $account['id'],
                         'name' => (string) ($account['name'] ?? $account['id']),
                         'currency' => (string) ($account['currency'] ?? ''),
-                    ])
+                        'account_status' => isset($account['account_status']) ? (int) $account['account_status'] : null,
+                    ], fn ($value): bool => $value !== null))
                     ->values()->all(),
                 'catalogs' => $this->catalogs($token, $targets('catalog_management'), $businesses, in_array('catalog_management', $scopes, true)),
             ],

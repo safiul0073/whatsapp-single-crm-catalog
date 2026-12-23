@@ -14,6 +14,7 @@ use App\Modules\Commerce\Storefront\Http\Requests\CatalogRequest;
 use App\Modules\Commerce\Storefront\Http\Resources\ProductResource;
 use App\Modules\Commerce\Storefront\Models\StorefrontContent;
 use App\Modules\Commerce\Storefront\Services\CatalogService;
+use App\Modules\Commerce\Storefront\Services\PackSelectionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\Cache;
 
 class CatalogController extends Controller
 {
-    public function __construct(private CatalogService $catalog, private ProductTypeService $productTypes) {}
+    public function __construct(private CatalogService $catalog, private ProductTypeService $productTypes, private PackSelectionService $packs) {}
 
     public function index(CatalogRequest $r): AnonymousResourceCollection
     {
@@ -40,6 +41,15 @@ class CatalogController extends Controller
     public function show(Request $r, string $slug): ProductResource
     {
         return new ProductResource($this->catalog->query($r->attributes->get('store_workspace')->id, ['selling_mode' => 'all'])->with('gallery.media')->where('slug', $slug)->firstOrFail());
+    }
+
+    /** The product's whole available stock as one lot, for bulk-sale share links. */
+    public function lot(Request $r, string $slug): JsonResponse
+    {
+        $product = $this->catalog->query($r->attributes->get('store_workspace')->id, ['selling_mode' => 'all'])
+            ->with(['variants', 'colors', 'tierPrices'])->where('slug', $slug)->firstOrFail();
+
+        return response()->json(['data' => ['product_id' => $product->id, ...$this->packs->wholeLot($product)]]);
     }
 
     /** Recent orders for the storefront "social proof" popup and ticker; the popup uses the masked name, the ticker the first name and total items. */

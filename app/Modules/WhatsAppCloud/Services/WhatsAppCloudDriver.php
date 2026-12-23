@@ -880,6 +880,7 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
             'title' => $translated['title'],
             'message' => $translated['message'],
             'action' => $translated['action'],
+            'meta_detail' => $translated['meta_detail'],
             'link' => data_get($error, 'href') ?: $translated['link'],
         ];
     }

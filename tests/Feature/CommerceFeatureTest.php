@@ -645,7 +645,27 @@ it('requests details when a native catalog order cannot reserve stock', function
     $message = ['id' => 'wamid-order-3', 'type' => 'order', 'order' => ['product_items' => [['product_retailer_id' => $variant->meta_retailer_id, 'quantity' => 10, 'item_price' => '49.95', 'currency' => 'USD']]]];
     $order = app(OrderIntakeService::class)->intake($context['channel'], $context['contact'], $context['conversation'], $message);
     expect($order->status)->toBe('needs_details')->and($order->reservations()->count())->toBe(0);
-    expect($order->issues)->toContain('Insufficient available stock for JKT-BLK-M.');
+    expect(collect($order->issues)->contains(fn (string $issue): bool => str_contains($issue, '(JKT-BLK-M): need 10, only 5 available.')))->toBeTrue();
+});
+
+it('lists every short variant when an order cannot reserve stock', function (): void {
+    $context = commerceContext();
+    $product = commerceProduct($context['workspace']->id);
+    $first = $product->variants->first();
+    $second = $first->replicate()->fill(['sku' => 'JKT-BLK-L', 'meta_retailer_id' => 'jkt-blk-l', 'size' => 'L', 'stock_quantity' => 1]);
+    $second->save();
+    $message = ['id' => 'wamid-order-short-2', 'type' => 'order', 'order' => ['product_items' => [
+        ['product_retailer_id' => $first->meta_retailer_id, 'quantity' => 9, 'item_price' => '49.95', 'currency' => 'USD'],
+        ['product_retailer_id' => $second->meta_retailer_id, 'quantity' => 3, 'item_price' => '49.95', 'currency' => 'USD'],
+    ]]];
+    $order = app(OrderIntakeService::class)->intake($context['channel'], $context['contact'], $context['conversation'], $message);
+
+    $issues = implode("\n", $order->issues);
+    expect($order->status)->toBe('needs_details')
+        ->and($issues)->toContain('(JKT-BLK-M): need 9, only 5 available.')
+        ->and($issues)->toContain('(JKT-BLK-L): need 3, only 1 available.')
+        ->and($issues)->toContain(' – L');
+    expect($order->reservations()->count())->toBe(0);
 });
 
 it('calculates garment single-piece vs wholesale bulk shipping and costs accurately', function (): void {

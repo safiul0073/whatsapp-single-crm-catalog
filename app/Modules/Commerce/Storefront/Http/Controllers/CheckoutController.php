@@ -16,6 +16,7 @@ use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\CouponUsage;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Services\CartService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesProposalService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\Commerce\Storefront\Services\RewardWalletService;
 use App\Modules\Contacts\Models\Contact;
@@ -164,6 +165,7 @@ class CheckoutController extends Controller
             }
             $this->referrals->orderPlaced($order, $c);
             $cart->update(['completed_at' => now()]);
+            app(LiveSalesProposalService::class)->orderPlaced($cart, $order);
             $client = $this->conversions->clientContext($r);
             DB::afterCommit(fn () => rescue(fn () => MetaConversionsService::rememberClient($order, $client), report: true));
 
@@ -219,6 +221,7 @@ class CheckoutController extends Controller
                 CouponUsage::query()->create(['workspace_id' => $w->id, 'coupon_id' => $coupon->id, 'customer_id' => null, 'order_id' => $order->id]);
             }
             $cart->update(['completed_at' => now()]);
+            app(LiveSalesProposalService::class)->orderPlaced($cart, $order);
             $client = $this->conversions->clientContext($r);
             DB::afterCommit(fn () => rescue(fn () => MetaConversionsService::rememberClient($order, $client), report: true));
 

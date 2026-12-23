@@ -779,14 +779,18 @@ class InboxService
         $error = data_get($message->payload, 'delivery_error');
 
         if (is_array($error)) {
-            return trim(($error['message'] ?? '').' '.($error['action'] ?? '')) ?: null;
+            return implode(' ', array_filter([$error['message'] ?? null, $error['action'] ?? null, $error['meta_detail'] ?? null])) ?: null;
         }
 
         $response = data_get($message->payload, 'response');
 
-        return is_array($response) && is_array($response['error'] ?? null)
-            ? app(MetaErrorTranslator::class)->summary($response)
-            : null;
+        if (! is_array($response) || ! is_array($response['error'] ?? null)) {
+            return null;
+        }
+
+        $translated = app(MetaErrorTranslator::class)->translate($response);
+
+        return implode(' ', array_filter([$translated['message'], $translated['action'], $translated['meta_detail']]));
     }
 
     protected function messageBody(Message $message): string

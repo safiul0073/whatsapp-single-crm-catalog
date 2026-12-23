@@ -1972,3 +1972,38 @@ it('normalizes the fallback storefront url when the store has no domain', functi
     'real domain' => ['http://fashionfiest.com:3000', 'https://fashionfiest.com/products/shirt'],
     'localhost' => ['http://localhost:3000', 'http://localhost:3000/products/shirt'],
 ]);
+
+it('adds a whole color and size grid of one product to the cart at once', function (): void {
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $h = [...$this->headers, 'X-Cart-Token' => $token];
+    $large = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $this->product->id, 'sku' => 'grid-l', 'meta_retailer_id' => 'grid-l', 'size' => 'L', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
+
+    $this->postJson('/api/storefront/v1/cart/items/bulk', ['items' => [
+        ['variant_id' => $this->variant->id, 'quantity' => 2],
+        ['variant_id' => $large->id, 'quantity' => 3],
+    ]], $h)->assertOk()->assertJsonCount(2, 'data.items');
+});
+
+it('rolls back the whole grid when one cell exceeds stock', function (): void {
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $h = [...$this->headers, 'X-Cart-Token' => $token];
+    $large = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $this->product->id, 'sku' => 'grid-l', 'meta_retailer_id' => 'grid-l', 'size' => 'L', 'price' => 20, 'stock_quantity' => 1, 'status' => 'active']);
+
+    $this->postJson('/api/storefront/v1/cart/items/bulk', ['items' => [
+        ['variant_id' => $this->variant->id, 'quantity' => 1],
+        ['variant_id' => $large->id, 'quantity' => 4],
+    ]], $h)->assertStatus(422);
+    $this->getJson('/api/storefront/v1/cart', $h)->assertOk()->assertJsonPath('data.items', []);
+});
+
+it('rejects grid items from another store or several products', function (): void {
+    $token = $this->postJson('/api/storefront/v1/cart', [], $this->headers)->json('data.cart_token');
+    $h = [...$this->headers, 'X-Cart-Token' => $token];
+    $otherProduct = Product::query()->create(['workspace_id' => $this->other->id, 'name' => 'X', 'slug' => 'x', 'sku' => 'x', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 20]);
+    $foreign = ProductVariant::query()->create(['workspace_id' => $this->other->id, 'product_id' => $otherProduct->id, 'sku' => 'x-m', 'meta_retailer_id' => 'x-m', 'size' => 'M', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
+
+    $this->postJson('/api/storefront/v1/cart/items/bulk', ['items' => [['variant_id' => $foreign->id, 'quantity' => 1]]], $h)->assertStatus(422);
+    $second = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Y', 'slug' => 'y', 'sku' => 'y', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 20]);
+    $y = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $second->id, 'sku' => 'y-m', 'meta_retailer_id' => 'y-m', 'size' => 'M', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
+    $this->postJson('/api/storefront/v1/cart/items/bulk', ['items' => [['variant_id' => $this->variant->id, 'quantity' => 1], ['variant_id' => $y->id, 'quantity' => 1]]], $h)->assertStatus(422);
+});

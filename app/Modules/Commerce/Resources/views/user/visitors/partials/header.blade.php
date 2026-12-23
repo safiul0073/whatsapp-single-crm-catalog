@@ -2,8 +2,14 @@
     $tabs = [
         'overview' => ['route' => 'user.commerce.visitors.index', 'icon' => 'ph-chart-line-up', 'label' => __('Overview')],
         'live' => ['route' => 'user.commerce.visitors.live-page', 'icon' => 'ph-broadcast', 'label' => __('Live')],
+        'sales' => ['route' => 'user.commerce.visitors.sales', 'icon' => 'ph-handshake', 'label' => __('Live sales')],
         'list' => ['route' => 'user.commerce.visitors.list', 'icon' => 'ph-users-three', 'label' => __('All visitors')],
     ];
+    $tabs = array_filter($tabs, fn (string $key): bool => match ($key) {
+        'live' => auth()->user()?->can('commerce.customers.view') || auth()->user()?->can('commerce.live-sales.view'),
+        'sales' => (bool) auth()->user()?->can('commerce.live-sales.view'),
+        default => (bool) auth()->user()?->can('commerce.customers.view'),
+    }, ARRAY_FILTER_USE_KEY);
     $ranges = ['today' => __('Today'), '7d' => __('7 days'), '30d' => __('30 days'), '90d' => __('90 days')];
     $showRange = $tab !== 'live';
 @endphp

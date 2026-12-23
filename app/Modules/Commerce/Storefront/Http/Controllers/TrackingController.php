@@ -9,6 +9,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Storefront\Services\CartService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesService;
 use App\Modules\Commerce\Storefront\Services\VisitorTrackingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -17,10 +18,11 @@ class TrackingController extends Controller
 {
     public function __construct(private MetaConversionsService $conversions) {}
 
-    public function pageView(TrackPageViewRequest $request, VisitorTrackingService $tracking): Response
+    public function pageView(TrackPageViewRequest $request, VisitorTrackingService $tracking, LiveSalesService $sales): Response
     {
         $workspace = $request->attributes->get('store_workspace')->id;
-        $tracking->record($request, $workspace, $request->validated());
+        $visitor = $tracking->record($request, $workspace, $request->validated());
+        $sales->touch($visitor, $request, $request->validated('path'));
         $this->conversions->queue($workspace, 'PageView', $this->conversions->clientContext($request));
 
         return response()->noContent();

@@ -60,7 +60,8 @@ it('saves Meta\'s failure reason on the message and shows it in the inbox', func
         ->and(data_get($message->payload, 'delivery_error.message'))->toContain('unpaid bill');
 
     $format = new ReflectionMethod(InboxService::class, 'formatMessage');
-    expect($format->invoke(app(InboxService::class), $message)['error'])->toContain('unpaid bill');
+    expect($format->invoke(app(InboxService::class), $message)['error'])->toContain('unpaid bill')
+        ->toContain('has unsettled payments. (code 131042)');
 });
 
 it('flags the unpaid Meta bill on the channel until a paid message is delivered', function () {

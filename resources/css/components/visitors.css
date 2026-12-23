@@ -98,3 +98,251 @@
 .visitor-filter-toggle {
   @apply inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border-default bg-bg-elevated px-3 text-sm font-medium text-title transition hover:border-primary/40 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:checked]:text-primary;
 }
+
+/* Live sales: status pills, alerts and the agent chat drawer. */
+.live-sales-status {
+    @apply inline-flex rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700;
+}
+.live-sales-status[data-status='cart'] {
+    @apply bg-warning/15 text-warning;
+}
+.live-sales-status[data-status='checkout'] {
+    @apply bg-primary/15 text-primary;
+}
+.live-sales-status[data-status='completed'] {
+    @apply bg-success/15 text-success;
+}
+.live-sales-status[data-status='payment_pending'],
+.live-sales-status[data-status='abandoned'] {
+    @apply bg-error/10 text-error;
+}
+.live-sales-cart {
+    @apply overflow-hidden rounded-xl border border-border-soft bg-bg-elevated shadow-sm;
+}
+.live-sales-cart-head {
+    @apply flex items-center justify-between gap-2 border-b border-border-soft bg-section px-3 py-2 text-sm;
+}
+.live-sales-cart-count {
+    @apply inline-flex min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-semibold text-primary;
+}
+.live-sales-cart-items {
+    @apply max-h-80 divide-y divide-border-soft overflow-y-auto;
+}
+.live-sales-cart-item {
+    @apply flex items-center gap-3 px-3 py-2.5;
+}
+.live-sales-cart-thumb {
+    @apply flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-soft bg-section;
+}
+.live-sales-cart-chip {
+    @apply inline-flex rounded-md bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-neutral-700;
+}
+.live-sales-cart-totals {
+    @apply space-y-1 border-t border-border-soft bg-section px-3 py-2.5;
+}
+.live-sales-cart-empty {
+    @apply px-3 py-4 text-center text-xs text-body;
+}
+.live-sales-segment {
+    @apply grid grid-cols-2 gap-1 rounded-lg bg-section p-1;
+}
+.live-sales-segment-option {
+    @apply flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-body transition hover:text-title has-[:checked]:bg-bg-elevated has-[:checked]:text-primary has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40;
+}
+.live-sales-segment-option > i {
+    @apply text-lg;
+}
+.live-sales-segment-option > span {
+    @apply flex min-w-0 flex-col leading-tight;
+}
+.live-sales-segment-title {
+    @apply truncate text-sm font-semibold;
+}
+.live-sales-segment-hint {
+    @apply truncate text-[11px] font-normal text-body;
+}
+.live-sales-info {
+    @apply -mt-1 flex gap-1.5 text-xs leading-5 text-body;
+}
+.live-sales-info > i {
+    @apply mt-0.5 shrink-0 text-sm text-info;
+}
+.live-sales-section {
+    @apply space-y-3 rounded-lg border border-border-soft bg-bg-elevated p-3;
+}
+.live-sales-section-head {
+    @apply flex items-center justify-between gap-2;
+}
+.live-sales-section-head h4 {
+    @apply flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-title;
+}
+.live-sales-section-head h4 > i {
+    @apply text-sm text-primary;
+}
+.live-sales-link {
+    @apply inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline;
+}
+.live-sales-lines {
+    @apply divide-y divide-border-soft overflow-hidden rounded-md border border-border-soft;
+}
+.live-sales-line {
+    @apply flex items-center gap-2 px-2.5 py-2;
+}
+.live-sales-qty {
+    @apply !w-16 shrink-0 !px-2 !py-1.5 text-center text-sm tabular-nums;
+}
+.live-sales-icon-btn {
+    @apply grid size-8 shrink-0 place-items-center rounded-md text-neutral-400 transition hover:bg-error/10 hover:text-error;
+}
+.live-sales-search {
+    @apply relative;
+}
+.live-sales-search > i {
+    @apply pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-neutral-400;
+}
+.live-sales-search > input {
+    @apply w-full !pl-9 text-sm;
+}
+.live-sales-results {
+    @apply -mt-1 max-h-44 overflow-y-auto rounded-md border border-border-soft p-1 shadow-sm;
+}
+.live-sales-result {
+    @apply flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-title hover:bg-primary/5;
+}
+.live-sales-pick {
+    @apply space-y-2 rounded-md bg-primary/5 p-2.5;
+}
+.live-sales-field {
+    @apply flex flex-col gap-1;
+}
+.live-sales-field > span {
+    @apply text-xs font-medium text-title;
+}
+.live-sales-field > span em {
+    @apply ml-1 font-normal not-italic text-neutral-400;
+}
+.live-sales-field > .form-input {
+    @apply w-full text-sm;
+}
+.live-sales-offer-foot {
+    @apply space-y-3 border-t border-border-soft bg-bg-elevated px-4 py-3;
+}
+.live-sales-offer-foot .live-sales-cart-totals > p {
+    @apply flex justify-between;
+}
+.live-sales-error {
+    @apply flex items-start gap-1.5 rounded-md bg-error/10 px-2.5 py-2 text-xs text-error;
+}
+.live-sales-product {
+    @apply space-y-2 px-3 py-3;
+}
+.live-sales-product-head {
+    @apply flex items-center gap-2.5;
+}
+.live-sales-colors {
+    @apply divide-y divide-border-soft overflow-hidden rounded-lg border border-border-soft;
+}
+.live-sales-color {
+    @apply flex items-stretch gap-3 px-3 py-2.5;
+}
+.live-sales-color > .live-sales-cart-thumb {
+    @apply h-auto min-h-14 w-14 self-stretch;
+}
+.live-sales-size {
+    @apply inline-flex items-center gap-1 rounded-md bg-section px-2 py-0.5 text-xs text-body;
+}
+.live-sales-size > b {
+    @apply font-semibold tabular-nums text-title;
+}
+.live-sales-bot {
+    @apply ml-1 inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info;
+}
+.live-sales-bot[data-state='human'] {
+    @apply bg-warning/10 text-warning;
+}
+.live-sales-bot-log {
+    @apply space-y-1.5 rounded-md border border-neutral-200 bg-section p-2;
+}
+.live-sales-bot-log summary {
+    @apply flex cursor-pointer items-center gap-1 text-xs font-medium text-title;
+}
+.live-sales-badge {
+    @apply absolute -right-1.5 -top-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-error px-1 text-[10px] font-bold text-white;
+}
+.live-sales-alerts {
+    @apply fixed bottom-4 right-4 z-40 flex w-72 flex-col gap-2;
+}
+.live-sales-alert {
+    @apply flex items-center gap-2 rounded-lg border border-border-soft bg-neutral-0 px-3 py-2 text-left text-sm text-title shadow-lg;
+}
+.live-sales-drawer-backdrop {
+    @apply fixed inset-0 z-50 flex justify-end bg-neutral-900/40;
+}
+.live-sales-drawer {
+    @apply flex h-full w-full max-w-md flex-col bg-neutral-0 shadow-xl;
+}
+.live-sales-bubble {
+    @apply max-w-[80%] rounded-2xl bg-neutral-100 px-3 py-2 text-sm text-title;
+}
+.live-sales-bubble[data-sender='agent'] {
+    @apply bg-primary text-white;
+}
+.live-sales-drawer {
+    @apply max-w-lg;
+}
+.live-sales-tabs {
+    @apply flex gap-1 border-b border-border-soft px-3;
+}
+.live-sales-tabs button {
+    @apply -mb-px border-b-2 border-transparent px-3 py-2 text-xs font-semibold text-body;
+}
+.live-sales-tabs button[aria-selected='true'] {
+    @apply border-primary text-primary;
+}
+.live-sales-choice {
+    @apply flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-border-soft px-3 py-2 text-sm font-medium text-title;
+}
+.live-sales-status[data-status='pending'],
+.live-sales-status[data-status='accepted'] {
+    @apply bg-primary/15 text-primary;
+}
+.live-sales-status[data-status='ordered'] {
+    @apply bg-success/15 text-success;
+}
+.live-sales-status[data-status='declined'],
+.live-sales-status[data-status='expired'] {
+    @apply bg-error/10 text-error;
+}
+
+/* Live sales calls */
+.live-sales-call-btn {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-soft text-title hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.live-sales-call-btn[aria-pressed='true'] {
+    @apply bg-warning/20;
+}
+
+.live-sales-call-hangup {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-full bg-error text-white hover:opacity-90;
+}
+
+.live-sales-call-ring {
+    @apply flex items-center justify-between gap-2 border-b border-border-soft bg-success/10 px-4 py-2 text-sm text-title;
+}
+
+.live-sales-call {
+    @apply relative border-b border-border-soft bg-neutral-900 text-white;
+}
+
+.live-sales-call-remote {
+    @apply aspect-video w-full bg-black object-cover;
+}
+
+.live-sales-call-local {
+    @apply absolute right-2 top-2 h-24 w-20 rounded-md border border-white/40 bg-black object-cover;
+}
+
+.live-sales-call-bar {
+    @apply flex items-center justify-between gap-2 px-4 py-2;
+}

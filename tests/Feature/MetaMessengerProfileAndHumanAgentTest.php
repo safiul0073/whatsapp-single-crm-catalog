@@ -160,3 +160,17 @@ it('sends a normal reply without a tag inside the 24 hour window', function (): 
         && data_get($request->data(), 'tag') === null
         && data_get($request->data(), 'messaging_type') === null);
 });
+
+it('shows Meta\'s exact error text and code on a failed reply', function (): void {
+    [$user, $conversation] = humanAgentConversation('messenger', now()->subHours(3));
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['error' => [
+        'message' => '(#100) No matching user found', 'code' => 100, 'error_subcode' => 2018001, 'fbtrace_id' => 'TRACE1',
+    ]], 400)]);
+
+    $result = app(InboxService::class)->sendMessage($user, $conversation->id, 'Hi');
+    $detail = 'Meta\'s reply: (#100) No matching user found (code 100:2018001)';
+
+    expect($result['ok'])->toBeFalse()
+        ->and($result['message']['error'])->toContain('An ID sent to Meta is wrong')->toContain($detail)
+        ->and($result['error_detail']['meta_detail'])->toBe($detail);
+});

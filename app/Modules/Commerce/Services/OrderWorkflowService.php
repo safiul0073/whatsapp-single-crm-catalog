@@ -247,14 +247,23 @@ class OrderWorkflowService
         if ($order->inventory_adjusted_at) {
             return;
         }
+        $variants = [];
+        $shortages = [];
         foreach ($order->items as $item) {
             if (! $item->variant_id) {
                 throw ValidationException::withMessages(['inventory' => "Order item {$item->retailer_id} is not linked to inventory."]);
             }
-            $variant = ProductVariant::query()->whereKey($item->variant_id)->lockForUpdate()->firstOrFail();
+            $variant = ProductVariant::query()->with('color')->whereKey($item->variant_id)->lockForUpdate()->firstOrFail();
             if ($variant->stock_quantity < $item->quantity) {
-                throw ValidationException::withMessages(['inventory' => "Insufficient stock for {$variant->sku}."]);
+                $shortages[] = OrderInventoryService::shortageMessage($item, $variant, (int) $item->quantity, max(0, (int) $variant->stock_quantity));
             }
+            $variants[$item->id] = $variant;
+        }
+        if ($shortages !== []) {
+            throw ValidationException::withMessages(['inventory' => $shortages]);
+        }
+        foreach ($order->items as $item) {
+            $variant = $variants[$item->id];
             $variant->decrement('stock_quantity', $item->quantity);
             InventoryMovement::query()->firstOrCreate(
                 ['idempotency_key' => "order:{$order->id}:paid:{$variant->id}"],

@@ -33,6 +33,7 @@ class MetaBusinessController extends Controller
         return view('meta-social::user.business', [
             'connection' => $connection,
             'activeIds' => $this->service->activeIds(auth()->user()),
+            'overview' => $this->service->workspaceOverview(auth()->user(), $connection),
             'canManageWhatsApp' => Gate::allows('channels.manage'),
             'signup' => $this->service->signupConfig(),
         ]);
@@ -58,7 +59,7 @@ class MetaBusinessController extends Controller
         $result = $this->service->activate(auth()->user(), $request->validated(), Gate::allows('channels.manage'));
 
         if ($result['channels'] === [] && $result['errors'] === []) {
-            return redirect()->route('user.channels.index')->with('status', __('Meta Business selection saved.'));
+            return redirect()->route('user.meta-social.business.show')->with('status', __('Meta Business asset selection saved.'));
         }
 
         foreach ($result['channels'] as $channel) {
