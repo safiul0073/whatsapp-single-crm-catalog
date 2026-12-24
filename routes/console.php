@@ -13,6 +13,7 @@ use App\Modules\Commerce\Storefront\Models\StorefrontPageView;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
 use App\Modules\Commerce\Storefront\Services\LiveSalesAlertService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
+use App\Modules\Currencies\Services\CurrenciesService;
 use App\Modules\MarketingChannels\Services\ChannelReadiness\ChannelReadinessService;
 use App\Modules\MetaSocial\Services\MetaPagePostService;
 use App\Modules\SchedulerQueue\Jobs\RunManagedSchedulerJob;
@@ -70,6 +71,9 @@ Schedule::call(function (): void {
 
 // Courier tracking for booked shipments; only reads tracking, never books or pays.
 Schedule::call(fn () => app(TrackingService::class)->due()->each(fn ($shipment) => SyncShipmentTracking::dispatch($shipment->id)))->name('shipping-sync-tracking')->everyThirtyMinutes()->withoutOverlapping();
+
+// Storefront prices are shown in the visitor's currency, so exchange rates must stay fresh.
+Schedule::call(fn () => app(CurrenciesService::class)->syncExchangeRates())->name('currencies-sync-exchange-rates')->dailyAt('01:15')->withoutOverlapping();
 
 Schedule::command('shipping:sync-live-rates')->name('shipping-sync-live-rates')->dailyAt('03:00')->withoutOverlapping()->runInBackground();
 

@@ -29,6 +29,7 @@ use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticatePlatform;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateReceiver;
 use App\Modules\Commerce\Storefront\Http\Middleware\OptionalCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\ResolveStore;
+use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontCountry;
 use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontLocale;
 use Illuminate\Support\Facades\Route;
 
@@ -36,6 +37,7 @@ $storefrontRoutes = function (): void {
     Route::get('pack-templates', [PackController::class, 'templates']);
     Route::post('pack-boxes/estimate', [PackController::class, 'estimate'])->middleware('throttle:120,1');
     Route::get('pack-boxes/fill-options', [PackController::class, 'fillOptions'])->middleware('throttle:120,1');
+    Route::get('geo/region', [GeoController::class, 'region']);
     Route::get('geo/postal-lookup', [GeoController::class, 'postalLookup']);
     Route::get('catalog/menu', [CatalogController::class, 'menu']);
     Route::get('catalog/categories', [CatalogController::class, 'categories']);
@@ -188,10 +190,10 @@ $storefrontRoutes = function (): void {
 Route::middleware([AuthenticatePlatform::class, 'throttle:storefront'])->group(function () use ($storefrontRoutes): void {
     Route::get('internal/stores/resolve', [DomainController::class, 'resolve']);
     Route::get('internal/domains/allowed', [DomainController::class, 'allowed']);
-    Route::prefix('api/storefront/v1')->name('storefront.')->middleware([ResolveStore::class, SetStorefrontLocale::class])->group($storefrontRoutes);
+    Route::prefix('api/storefront/v1')->name('storefront.')->middleware([ResolveStore::class, SetStorefrontLocale::class, SetStorefrontCountry::class])->group($storefrontRoutes);
 });
 
 Route::prefix('api/v1/mobile/storefront')
     ->name('mobile.storefront.')
-    ->middleware(['throttle:storefront', ResolveStore::class, SetStorefrontLocale::class])
+    ->middleware(['throttle:storefront', ResolveStore::class, SetStorefrontLocale::class, SetStorefrontCountry::class])
     ->group($storefrontRoutes);

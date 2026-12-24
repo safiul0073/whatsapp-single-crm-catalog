@@ -5,10 +5,12 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\OrderItem;
 use App\Modules\Commerce\Models\Product;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -96,7 +98,8 @@ class CatalogService
                     ->whereNull('commerce_orders.deleted_at'),
                 'sold_count',
             )
-            ->with(['primaryMedia', 'category', 'brandRecord', 'colors.swatchMedia', 'variants', 'options.values', 'tierPrices']);
+            ->with(['primaryMedia', 'category', 'brandRecord', 'colors.swatchMedia', 'variants', 'options.values', 'tierPrices'])
+            ->afterQuery(fn (Collection $rows) => app(CountryPricingService::class)->preload($workspace, $rows->whereInstanceOf(Product::class)->pluck('id')));
         $search = $filters['q'] ?? $filters['search'] ?? null;
         if (! empty($search)) {
             $q->where(function ($sub) use ($search) {
@@ -139,7 +142,8 @@ class CatalogService
         }
         foreach (['price_min' => '>=', 'price_max' => '<='] as $key => $operator) {
             if (isset($filters[$key])) {
-                $q->whereRaw('COALESCE(single_piece_price, (SELECT MIN(price) FROM commerce_product_variants WHERE product_id = commerce_products.id AND status = ?)) '.$operator.' ?', ['active', $filters[$key]]);
+                [$price, $bindings] = app(CountryPricingService::class)->retailPriceSql($workspace);
+                $q->whereRaw($price.' '.$operator.' ? + 0', [...$bindings, $filters[$key]]);
             }
         }
 

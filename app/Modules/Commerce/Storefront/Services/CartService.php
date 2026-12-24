@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
@@ -59,7 +60,8 @@ class CartService
         if ($item->quantity > $available) {
             $this->outOfStock($available);
         }
-        $item->price_snapshot = $v->product->single_piece_price ?? $v->price;
+        $priced = app(CountryPricingService::class)->variant($v);
+        $item->price_snapshot = $priced->product->single_piece_price ?? $priced->price;
         $item->save();
         $group->update(['selection' => ['type' => 'retail', 'variant_id' => $v->id, 'quantity' => $item->quantity]]);
 
@@ -224,6 +226,9 @@ class CartService
             ])
             ->get()
             ->keyBy('id');
+        $pricing = app(CountryPricingService::class);
+        $pricing->preload($cart->workspace_id, $variants->pluck('product_id'));
+        $variants = $variants->map(fn (ProductVariant $variant): ProductVariant => $pricing->variant($variant));
 
         $groups = [];
         $orderGroups = [];

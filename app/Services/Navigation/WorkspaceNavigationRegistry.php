@@ -918,6 +918,14 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'variants sizes colors options presets',
                             ],
                             [
+                                'label' => __('Country Prices'),
+                                'route' => 'user.commerce.country-prices.index',
+                                'active' => 'user.commerce.country-prices.*',
+                                'icon' => 'ph-globe',
+                                'permission' => 'commerce.products.view',
+                                'keywords' => 'country region prices international shipping usa currency',
+                            ],
+                            [
                                 'label' => __('Audiences'),
                                 'route' => 'user.commerce.audiences.index',
                                 'active' => 'user.commerce.audiences.*',

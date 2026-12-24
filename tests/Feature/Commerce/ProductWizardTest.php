@@ -102,6 +102,7 @@ it('round trips all nine wizard steps without resetting previously saved fields'
     ])->assertSessionHasNoErrors();
     expect($product->fresh()->ws_moq_unit)->toBe('packs')
         ->and($product->fresh()->packPrices())->toBe([['packs' => 2, 'price' => '500'], ['packs' => 3, 'price' => '600']]);
+    $this->get(route('user.commerce.products.edit', ['product' => $product, 'step' => 6]))->assertSuccessful()->assertSee('Add country price');
     $this->put(route('user.commerce.products.details.update', $product), ['name' => 'Wizard Tee', 'ws_moq_unit' => 'pcs', 'ws_pack_prices' => ''])->assertSessionHasNoErrors();
     expect($product->fresh()->ws_pack_prices)->toBeNull();
     // The wholesale rules modal is removed from the DOM when closed, so the values must be posted via always-rendered hidden inputs.

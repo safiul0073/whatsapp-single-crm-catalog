@@ -29,9 +29,12 @@ class UnifiedOrderService
     {
         $settings = StoreOrderSetting::forWorkspace($workspace->id);
         $precision = $settings->precision();
+        // Storefront orders pay the prices of the country they ship to; staff-made orders use the base prices staff see.
+        $pricing = app(CountryPricingService::class);
+        $priceCountry = ($data['source'] ?? null) === 'storefront_checkout' ? ($data['shipping_address']['country'] ?? null) : null;
         $groups = [];
         foreach ($data['groups'] as $selection) {
-            $product = Product::query()->where('workspace_id', $workspace->id)->with(['variants', 'tierPrices', 'colors'])->findOrFail($selection['product_id']);
+            $product = $pricing->productFor(Product::query()->where('workspace_id', $workspace->id)->with(['variants', 'tierPrices', 'colors'])->findOrFail($selection['product_id']), $priceCountry);
             if ($product->status !== 'active' || $product->visibility !== 'published') {
                 $this->invalid('groups', 'This product is unavailable.');
             }
@@ -121,7 +124,7 @@ class UnifiedOrderService
             $groups[] = $group;
         }
         foreach (collect($groups)->where('mode', 'wholesale')->groupBy('product_id') as $productId => $productGroups) {
-            $product = Product::query()->with('tierPrices')->findOrFail($productId);
+            $product = $pricing->productFor(Product::query()->with('tierPrices')->findOrFail($productId), $priceCountry);
             $quantity = $productGroups->sum('quantity');
             $standardGroups = $productGroups->filter(fn ($g) => empty($g['pack_snapshot']));
             // Pack prices apply to whole store-ratio packs only, not to hand-entered POS size quantities.

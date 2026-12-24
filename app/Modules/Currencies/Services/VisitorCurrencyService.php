@@ -42,9 +42,14 @@ class VisitorCurrencyService
             return $cookie;
         }
 
-        $code = self::COUNTRY_CURRENCIES[$this->country($request) ?? ''] ?? null;
+        $code = $this->currencyForCountry($this->country($request));
 
         return $code && in_array($code, $active, true) ? $code : $default;
+    }
+
+    public function currencyForCountry(?string $country): ?string
+    {
+        return self::COUNTRY_CURRENCIES[$country ?? ''] ?? null;
     }
 
     /** @return list<string> */
@@ -64,21 +69,28 @@ class VisitorCurrencyService
             return $header;
         }
 
-        $ip = (string) $request->ip();
+        return $this->countryForIp((string) $request->ip());
+    }
+
+    public function countryForIp(string $ip): ?string
+    {
         $url = (string) config('commerce.geoip.url');
         if ($url === '' || ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
             return null;
         }
 
-        $country = Cache::remember('currencies:geoip:'.$ip, now()->addDays(7), function () use ($url, $ip): string {
+        $key = 'currencies:geoip:'.$ip;
+        $country = Cache::get($key);
+        if (! is_string($country)) {
             try {
                 $json = (array) Http::timeout(3)->get(str_replace('{ip}', $ip, $url))->json();
             } catch (Throwable) {
                 $json = [];
             }
-
-            return strtoupper((string) ($json['countryCode'] ?? $json['country_code'] ?? ''));
-        });
+            $country = strtoupper((string) ($json['countryCode'] ?? $json['country_code'] ?? ''));
+            // A failed lookup is retried soon, so an outage does not hide the visitor's country for a week.
+            Cache::put($key, $country, $country !== '' ? now()->addDays(7) : now()->addMinutes(10));
+        }
 
         return preg_match('/^[A-Z]{2}$/', $country) ? $country : null;
     }

@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Services\UnifiedOrderService;
@@ -28,7 +29,7 @@ use Illuminate\Support\Str;
 
 class CheckoutController extends Controller
 {
-    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions) {}
+    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions, private CountryPricingService $pricing) {}
 
     public function methods(Request $r): JsonResponse
     {
@@ -40,8 +41,10 @@ class CheckoutController extends Controller
         $c = $r->attributes->get('store_customer');
         $cart = $this->carts->resolve($r, true);
         abort_unless($cart->customer_id === $c->id, 422, 'Merge your cart before checkout.');
-        $s = $this->cartSummary($cart);
         $a = CustomerAddress::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->findOrFail($r->integer('address_id'));
+        // The delivery country sets the prices, not the country the customer browsed from.
+        $this->pricing->useCountry($a->address['country'] ?? null);
+        $s = $this->cartSummary($cart);
         $data = ['source' => 'storefront_checkout', 'draft' => false, 'contact_id' => $c->contact_id, 'customer_reference' => 'storefront:'.$c->id, 'shipping_address' => $a->address, 'shipping_method_id' => $r->input('shipping_method_id'), 'groups' => $this->carts->checkoutGroups($cart)];
         $data['adjustments'] = $this->couponAdjustments($cart, $s);
         $payable = OrderMoney::minor($s['total'], $s['precision']);
@@ -73,8 +76,9 @@ class CheckoutController extends Controller
         $workspace = $r->attributes->get('store_workspace')->id;
         $cart = $this->carts->resolve($r, true);
         abort_unless($cart->customer_id === null, 422, 'Sign in to check out this cart.');
-        $s = $this->cartSummary($cart);
         $address = $r->validated('shipping_address');
+        $this->pricing->useCountry($address['country']);
+        $s = $this->cartSummary($cart);
         $blocked = Contact::query()->where('workspace_id', $workspace)->where('phone', $address['phone'])->whereNotNull('blocked_at')->exists();
         abort_if($blocked, 403, 'This phone number cannot place orders.');
         if ($cart->coupon_code) {

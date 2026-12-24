@@ -9,6 +9,7 @@ use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductOption;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\ProductTypeService;
 use App\Modules\Commerce\Storefront\Http\Requests\CatalogRequest;
 use App\Modules\Commerce\Storefront\Http\Resources\ProductResource;
@@ -30,7 +31,8 @@ class CatalogController extends Controller
         $q = $this->catalog->query($r->attributes->get('store_workspace')->id, $r->validated());
         $sort = $r->input('sort');
         if (in_array($sort, ['price_asc', 'price_desc'])) {
-            $q->orderByRaw('COALESCE(single_piece_price, (SELECT MIN(price) FROM commerce_product_variants WHERE product_id = commerce_products.id)) '.($sort === 'price_asc' ? 'ASC' : 'DESC'));
+            [$price, $bindings] = app(CountryPricingService::class)->retailPriceSql($r->attributes->get('store_workspace')->id);
+            $q->orderByRaw($price.' '.($sort === 'price_asc' ? 'ASC' : 'DESC'), $bindings);
         } elseif ($sort === 'name_asc') {
             $q->orderBy('name');
         }
