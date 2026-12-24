@@ -1,0 +1,151 @@
+/* ── Store owner home dashboard ── */
+.store-dashboard {
+  @apply space-y-7;
+}
+
+.dash-action {
+  @apply inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-0 px-2.5 text-xs font-semibold text-title transition-colors hover:border-primary/40 hover:text-primary;
+}
+
+.dash-heading {
+  @apply mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5;
+}
+
+.dash-heading__title {
+  @apply font-title text-base font-bold text-title;
+}
+
+.dash-heading__note {
+  @apply text-xs text-body;
+}
+
+/* Period switch */
+.dash-range {
+  @apply ms-auto inline-flex rounded-md border border-neutral-200 bg-neutral-0 p-0.5;
+}
+
+.dash-range__option {
+  @apply rounded-sm px-2.5 py-1 text-xs font-semibold text-body transition-colors hover:text-title;
+}
+
+.dash-range__option.is-active {
+  @apply bg-primary text-neutral-0;
+}
+
+/* Tinted icon tile; the tint is always backed by a text label */
+.dash-icon {
+  @apply inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-xl text-body;
+}
+
+.dash-icon--ok,
+.dash-icon--info {
+  @apply bg-primary/10 text-primary;
+}
+
+.dash-icon--warning {
+  @apply bg-warning/10 text-warning;
+}
+
+.dash-icon--error {
+  @apply bg-error/10 text-error;
+}
+
+/* Work waiting for the owner; cards stretch so the row never leaves a gap */
+.dash-alerts {
+  @apply flex flex-wrap gap-4;
+}
+
+.dash-alert {
+  @apply flex min-w-36 flex-1 items-start gap-3 rounded-md border border-neutral-200 bg-neutral-0 p-3 sm:min-w-44 sm:p-4 transition-all duration-200;
+}
+
+.dash-alert__count {
+  @apply block font-title text-xl leading-6 font-bold text-title;
+}
+
+.dash-alert__label {
+  @apply block text-[13px] text-title;
+}
+
+.dash-alert__detail {
+  @apply block truncate text-xs text-body;
+}
+
+/* Key figures */
+.dash-stats {
+  @apply grid grid-cols-2 gap-4 lg:grid-cols-4;
+}
+
+.dash-stats--six {
+  @apply sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6;
+}
+
+.dash-stat {
+  @apply block min-w-0 rounded-md border border-neutral-200 bg-neutral-0 p-4 transition-all duration-200;
+}
+
+.dash-stat__top {
+  @apply flex items-center justify-between gap-2;
+}
+
+.dash-stat__value {
+  @apply mt-3 truncate font-title text-xl font-bold text-title;
+}
+
+.dash-stat__label {
+  @apply truncate text-[13px] text-body;
+}
+
+a.dash-alert,
+a.dash-stat {
+  @apply hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md;
+}
+
+.store-trend {
+  @apply text-xs font-semibold;
+}
+
+.store-trend--up {
+  @apply text-success;
+}
+
+.store-trend--down {
+  @apply text-error;
+}
+
+.store-trend--neutral {
+  @apply font-normal text-body;
+}
+
+/* Cards */
+.dash-card {
+  @apply min-w-0 rounded-md border border-neutral-200 bg-neutral-0 p-5;
+}
+
+.dash-card__title {
+  @apply mb-3 flex items-center gap-2 text-sm font-bold text-title;
+}
+
+.dash-card__note {
+  @apply text-xs font-normal text-body;
+}
+
+.dash-card__link {
+  @apply ms-auto text-xs font-semibold text-primary hover:underline;
+}
+
+.dash-rows {
+  @apply divide-y divide-border-soft;
+}
+
+.dash-empty {
+  @apply py-3 text-center text-xs text-body;
+}
+
+.store-row {
+  @apply flex items-center gap-3 py-1.5 text-[13px] transition-colors hover:text-primary;
+}
+
+.store-chart {
+  @apply min-h-48;
+}

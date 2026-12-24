@@ -57,6 +57,12 @@
                         </x-ui.button>
                     </div>
 
+                    @if($zone->is_active && $zone->rates->contains('is_sample', true) && ! $zone->rates->contains(fn ($rate) => $rate->is_active && ! $rate->is_sample))
+                        <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                            {{ __('Customers cannot check out to these countries: all rates here are samples. Open Edit Zone to use them at checkout.') }}
+                        </div>
+                    @endif
+
                     <div class="mt-4">
                         <table class="w-full text-left text-sm text-neutral-600">
                             <thead class="bg-neutral-50 border-y border-neutral-200">
@@ -69,7 +75,7 @@
                             <tbody>
                                 @forelse($zone->rates as $rate)
                                     <tr class="border-b border-neutral-100 last:border-b-0">
-                                        <td class="py-2 px-4">{{ $rate->method->name ?? 'Standard' }}@if($rate->method?->live_carrier_account_id) <span class="ml-1 text-xs font-medium text-emerald-700">{{ __('Live') }}</span>@endif</td>
+                                        <td class="py-2 px-4">{{ $rate->method->name ?? 'Standard' }}@if($rate->method?->live_carrier_account_id) <span class="ml-1 text-xs font-medium text-emerald-700">{{ __('Live') }}</span>@endif @if($rate->is_sample) <span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">{{ __('Sample') }}</span>@endif</td>
                                         <td class="py-2 px-4">
                                             {{ (float) $rate->min_weight_kg }} kg - {{ $rate->max_weight_kg ? (float) $rate->max_weight_kg . ' kg' : 'and up' }}
                                         </td>

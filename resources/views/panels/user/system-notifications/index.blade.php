@@ -8,6 +8,8 @@
                 <h2 class="font-display font-bold text-text-strong text-[15px]">{{ __('Notifications') }}</h2>
                 <p class="font-body text-[12px] text-text-muted mt-0.5">{{ __('Recent updates and alerts') }}</p>
             </div>
+            <div class="flex items-center gap-4">
+            <a href="{{ route('user.system-notifications.settings') }}" class="inline-flex items-center gap-1 font-body text-body-sm font-semibold text-brand-blue hover:underline"><i class="ph ph-gear"></i> {{ __('Alert settings') }}</a>
             @if($notifications->total() > 0)
                 <form method="POST" action="{{ route('user.system-notifications.mark-all-read') }}">
                     @csrf
@@ -16,6 +18,7 @@
                     </button>
                 </form>
             @endif
+            </div>
         </div>
 
         {{-- Filter Tabs --}}

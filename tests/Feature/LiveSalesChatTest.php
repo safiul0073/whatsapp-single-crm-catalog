@@ -121,3 +121,41 @@ it('still sends chat messages when the socket server is down', function (): void
 
     expect(LiveSalesMessage::query()->count())->toBe(2);
 });
+
+it('counts live chat requests for each shopper, not for the whole store', function (): void {
+    $beat = fn (string $key, string $ip) => $this->postJson('/api/storefront/v1/track/heartbeat', ['visitor_key' => $key], [...$this->headers, 'X-Storefront-Client-IP' => $ip]);
+    $headers = $beat($this->key, '203.0.113.1')->assertNoContent()->headers;
+    expect($headers->get('X-RateLimit-Limit'))->toBe('120')->and($headers->get('X-RateLimit-Remaining'))->toBe('119');
+
+    foreach (range(2, 120) as $n) {
+        $beat($this->key, '203.0.113.1')->assertNoContent();
+    }
+    $beat($this->key, '203.0.113.1')->assertTooManyRequests();
+    // Someone else, also on the same mobile network, is not held back.
+    $beat((string) Str::uuid(), '203.0.113.1')->assertNoContent();
+    $beat((string) Str::uuid(), '203.0.113.2')->assertNoContent();
+});
+
+it('limits sign-in and page loads per shopper, once the storefront server is recognised', function (): void {
+    $login = fn (string $ip) => $this->postJson('/api/storefront/v1/newsletter', [], [...$this->headers, 'X-Storefront-Client-IP' => $ip]);
+    foreach (range(1, 20) as $n) {
+        $login('203.0.113.1')->assertUnprocessable();
+    }
+    $login('203.0.113.1')->assertTooManyRequests();
+    $login('203.0.113.2')->assertUnprocessable();
+    // A caller without the secret cannot pick a bucket; it is turned away first.
+    $this->postJson('/api/storefront/v1/newsletter', [], ['X-Store-Host' => 'one.localhost', 'X-Storefront-Client-IP' => '203.0.113.3'])->assertUnauthorized();
+});
+
+it('lets a guest write first, but only a few messages before the store replies', function (): void {
+    $this->postJson('/api/storefront/v1/track/page-view', ['visitor_key' => $this->key, 'path' => '/en'], $this->headers)->assertNoContent();
+    $write = fn () => $this->postJson('/api/storefront/v1/live-sales/messages', ['visitor_key' => $this->key, 'body' => 'Hello'], $this->headers);
+    foreach (range(1, LiveSalesService::GUEST_FIRST_MESSAGES) as $n) {
+        $write()->assertCreated();
+    }
+    $write()->assertUnprocessable();
+    expect(LiveSalesMessage::query()->count())->toBe(LiveSalesService::GUEST_FIRST_MESSAGES);
+
+    $this->actingAs(liveSalesAgent($this->store))->postJson('/dashboard/commerce/visitors/'.StorefrontVisitor::query()->sole()->id.'/chat', ['body' => 'Hi!'])->assertCreated();
+    $write()->assertCreated();
+});

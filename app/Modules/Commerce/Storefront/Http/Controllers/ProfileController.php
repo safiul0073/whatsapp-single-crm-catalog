@@ -3,10 +3,13 @@
 namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Commerce\Http\Requests\CustomerPreferencesRequest;
 use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Storefront\Http\Requests\ProfileRequest;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
+use App\Modules\Contacts\Services\ContactConsentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,11 +22,28 @@ class ProfileController extends Controller
         return response()->json(['data' => $s->profile($r->attributes->get('store_customer'))]);
     }
 
+    /**
+     * The customer's badge, progress toward the next badge, and every badge level in the store.
+     */
+    public function badge(Request $r, CustomerBadgeService $badges): JsonResponse
+    {
+        return response()->json(['data' => $badges->progress($r->attributes->get('store_customer'))]);
+    }
+
     public function update(ProfileRequest $r, CustomerService $s): JsonResponse
     {
         $c = $r->attributes->get('store_customer');
 
         return response()->json(['data' => $s->profile($s->updateProfile($c, $r->validated()))]);
+    }
+
+    /** Which offers and follow-ups the customer wants, per channel. */
+    public function preferences(CustomerPreferencesRequest $r, CustomerService $s, ContactConsentService $consent): JsonResponse
+    {
+        $c = $r->attributes->get('store_customer');
+        $consent->choose($c->contact, $r->channels(), ContactConsentService::BY_CUSTOMER);
+
+        return response()->json(['data' => $s->profile($c)]);
     }
 
     /**

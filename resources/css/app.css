@@ -793,6 +793,8 @@ p {
 @import "./components/order-document.css";
 @import "./components/order-detail.css";
 @import "./components/visitors.css";
+@import "./components/live-chat.css";
+@import "./components/store-dashboard.css";
 @import "./components/shipping.css";
 @import "./components/meta-post-composer.css";
 @import "./components/meta-ads.css";

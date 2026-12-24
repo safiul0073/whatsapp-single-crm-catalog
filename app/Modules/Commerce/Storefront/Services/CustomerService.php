@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Contacts\Models\Contact;
+use App\Modules\Contacts\Services\ContactConsentService;
 use Illuminate\Support\Facades\DB;
 
 class CustomerService
@@ -62,6 +63,8 @@ class CustomerService
             'email' => $customer->contact->email,
             'verified' => (bool) $customer->verified_at,
             'address' => $address,
+            'preferences' => app(ContactConsentService::class)->marketing($customer->contact),
+            'badge' => app(CustomerBadgeService::class)->summary(app(CustomerBadgeService::class)->current($customer)),
         ];
     }
 

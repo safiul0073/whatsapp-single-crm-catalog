@@ -13,6 +13,7 @@ use App\Modules\Campaigns\Models\Campaign;
 use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\CommerceTemplatePayloadService;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactGroup;
 use App\Modules\Contacts\Models\ContactTag;
@@ -95,6 +96,11 @@ class CampaignService
                 ->get(),
             'tags' => ContactTag::query()->withCount('contacts')->where('workspace_id', $workspace->id)->latest()->get(),
             'groups' => ContactGroup::query()->where('workspace_id', $workspace->id)->latest()->get(),
+            'customerBadges' => Schema::hasTable('commerce_customer_badges')
+                ? CustomerBadge::query()->where('workspace_id', $workspace->id)->where('active', true)
+                    ->withCount(['awards as holders_count' => fn ($query) => $query->where('current', true)])
+                    ->orderBy('rank')->get()
+                : collect(),
             'canUseCampaignDoctor' => $this->limits->featureEnabled($workspace->id, CampaignDoctorService::FEATURE),
         ];
     }

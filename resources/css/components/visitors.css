@@ -332,17 +332,315 @@
 }
 
 .live-sales-call {
-    @apply relative border-b border-border-soft bg-neutral-900 text-white;
+    @apply fixed bottom-4 right-2 z-[95] flex w-76 flex-col overflow-hidden rounded-xl bg-zinc-900 text-white shadow-xl;
+}
+
+/* A phone shows an open video call on the whole screen, and other calls as a tile above the message box. */
+.live-sales-call {
+    @apply max-sm:bottom-auto max-sm:top-48;
+}
+
+.live-sales-call[data-size='open'][data-media='video'] {
+    @apply max-sm:inset-0 max-sm:w-full max-sm:rounded-none;
+}
+
+.live-sales-call[data-size='mini'] {
+    @apply w-48;
+}
+
+.live-sales-call-head {
+    @apply flex shrink-0 cursor-move touch-none items-center gap-1.5 px-3 py-2;
+}
+
+.live-sales-call-stage {
+    @apply relative min-h-0 flex-1 touch-none bg-black;
+}
+
+.live-sales-call[data-media='audio'] .live-sales-call-stage {
+    @apply max-h-0 flex-none overflow-hidden;
 }
 
 .live-sales-call-remote {
-    @apply aspect-video w-full bg-black object-cover;
+    @apply aspect-[4/3] h-full w-full bg-black object-cover;
+}
+
+.live-sales-call[data-size='open'] .live-sales-call-remote {
+    @apply max-sm:aspect-auto;
 }
 
 .live-sales-call-local {
     @apply absolute right-2 top-2 h-24 w-20 rounded-md border border-white/40 bg-black object-cover;
 }
 
+.live-sales-call[data-size='mini'] .live-sales-call-local {
+    @apply hidden;
+}
+
 .live-sales-call-bar {
-    @apply flex items-center justify-between gap-2 px-4 py-2;
+    @apply flex shrink-0 items-center justify-center gap-2 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))];
+}
+
+.live-sales-call .live-sales-call-btn {
+    @apply h-10 w-10 shrink-0 border-white/20 bg-white/10 text-white hover:bg-white/20;
+}
+
+.live-sales-call .live-sales-call-btn[aria-pressed='true'] {
+    @apply bg-white text-black;
+}
+
+.live-sales-call .live-sales-call-hangup {
+    @apply h-10 w-10;
+}
+
+.live-sales-call-note {
+    @apply fixed inset-x-4 bottom-4 z-[96] mx-auto flex max-w-sm items-center gap-3 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm text-white shadow-lg;
+}
+
+/* Customer calls on every owner page */
+.call-ring {
+    @apply pointer-events-none fixed inset-x-3 top-3 z-[104] mx-auto flex max-w-md flex-col gap-2;
+}
+
+.call-ring-card {
+    @apply pointer-events-auto flex items-center gap-2.5 rounded-xl border border-success/40 bg-bg-elevated px-3 py-2.5 shadow-xl;
+}
+
+/* Product performance */
+.product-funnel {
+    @apply grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:items-center;
+}
+
+.product-funnel-steps {
+    @apply grid grid-cols-4 gap-x-2 gap-y-3 sm:grid-cols-7;
+}
+
+.product-funnel-steps dt {
+    @apply text-xs text-body;
+}
+
+.product-funnel-steps dd {
+    @apply text-base font-semibold tabular-nums text-title;
+}
+
+.color-demand {
+    @apply h-2.5 min-w-0 flex-1 appearance-none overflow-hidden rounded-full border-0 bg-neutral-100;
+}
+
+.color-demand::-webkit-progress-bar {
+    @apply bg-neutral-100;
+}
+
+.color-demand::-webkit-progress-value {
+    @apply rounded-full bg-primary;
+}
+
+.color-demand::-moz-progress-bar {
+    @apply rounded-full bg-primary;
+}
+
+/* Store alert pop-ups, under a ringing call */
+.owner-alerts {
+    @apply pointer-events-none fixed inset-x-3 top-20 z-[103] mx-auto flex max-w-md flex-col gap-2 sm:left-auto sm:right-4 sm:mx-0 sm:w-96;
+}
+
+.owner-alert {
+    @apply pointer-events-auto flex items-stretch rounded-xl border border-border-soft bg-bg-elevated shadow-xl;
+}
+
+.owner-alert-link {
+    @apply flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5;
+}
+
+.owner-alert-close {
+    @apply grid w-11 shrink-0 place-items-center text-body;
+}
+
+.alert-setting {
+    @apply flex flex-col gap-3 p-4 sm:flex-row sm:items-center;
+}
+
+.alert-setting-options {
+    @apply grid grid-cols-4 gap-1 sm:w-72 sm:shrink-0;
+}
+
+.alert-setting-option {
+    @apply flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 text-center text-xs text-body;
+}
+
+.alert-setting-check {
+    @apply h-5 w-5 accent-primary;
+}
+
+/* Ordering together */
+.live-order {
+    @apply mb-4 rounded-lg border border-border-soft p-3;
+}
+
+.live-order-dot {
+    @apply inline-block size-2 animate-pulse rounded-full bg-success;
+}
+
+.live-order-choice {
+    @apply mt-3 rounded-md bg-primary/5 p-2.5 text-sm;
+}
+
+.live-order-line {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-bg-elevated px-2.5 py-1 text-xs text-title;
+}
+
+.live-order-events {
+    @apply mt-3 max-h-56 space-y-2 overflow-y-auto text-sm text-title;
+}
+
+.live-order-events li {
+    @apply flex items-start gap-2;
+}
+
+.live-order-events .ph {
+    @apply mt-0.5 text-primary;
+}
+
+.live-chat-oncall {
+    @apply border-b border-border-soft bg-success/10 px-4 py-1.5 text-xs text-title;
+}
+
+/* Files and products inside a chat bubble */
+.live-sales-media {
+    @apply mb-1 block max-h-72 max-w-full overflow-hidden rounded-lg;
+}
+.live-sales-media img {
+    @apply max-h-72 min-h-24 w-auto min-w-24 max-w-full rounded-lg object-contain;
+}
+.live-sales-voice {
+    @apply flex items-center gap-2 text-xs tabular-nums;
+}
+.live-sales-voice audio {
+    @apply h-10 w-56 max-w-full;
+}
+.live-sales-file {
+    @apply flex items-center gap-2.5 py-1;
+}
+.live-sales-file > i {
+    @apply shrink-0 text-xl;
+}
+.live-sales-product-card {
+    @apply flex items-center gap-2.5;
+}
+.live-sales-product-card img {
+    @apply size-16 shrink-0 rounded-lg object-cover;
+}
+
+.retention-list {
+    @apply block transition-colors hover:border-primary;
+}
+
+.retention-list-active {
+    @apply border-primary bg-primary/5;
+}
+
+.retention-row {
+    @apply grid gap-3 p-4 lg:grid-cols-[14rem_minmax(0,1fr)_auto] lg:items-start;
+}
+
+.retention-facts {
+    @apply grid min-w-0 grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3;
+}
+
+.retention-facts dt {
+    @apply text-xs text-body;
+}
+
+.retention-facts dd {
+    @apply line-clamp-2 text-sm font-medium text-title;
+}
+
+.retention-task > summary {
+    @apply cursor-pointer list-none;
+}
+
+.retention-task > summary::-webkit-details-marker {
+    display: none;
+}
+
+.trend-row {
+    @apply grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-3 p-4 transition-colors hover:bg-section sm:grid-cols-[3.5rem_minmax(0,1fr)_auto];
+}
+
+.trend-thumb {
+    @apply size-14 rounded-md object-cover;
+}
+
+.trend-thumb-empty {
+    @apply flex items-center justify-center bg-section text-xl text-body;
+}
+
+.trend-numbers {
+    @apply col-start-2 flex gap-4 text-xs text-body sm:col-start-3 sm:text-right;
+}
+
+.trend-numbers strong {
+    @apply text-sm tabular-nums text-title;
+}
+
+.trend-stage {
+    @apply mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-title;
+}
+
+.trend-stage::before {
+    @apply size-2.5 rounded-full bg-body content-[''];
+}
+
+.trend-stage-collecting::before {
+    @apply bg-yellow-400;
+}
+
+.trend-stage-review::before {
+    @apply bg-blue-500;
+}
+
+.trend-stage-sample::before {
+    @apply bg-purple-500;
+}
+
+.trend-stage-preorder::before {
+    @apply bg-orange-500;
+}
+
+.trend-stage-production::before,
+.trend-stage-ready::before {
+    @apply bg-green-500;
+}
+
+.trend-photos {
+    @apply grid grid-cols-2 gap-2 sm:grid-cols-4;
+}
+
+.trend-photos img {
+    @apply aspect-square w-full rounded-md object-cover;
+}
+
+.trend-keep {
+    @apply space-y-1 text-xs text-title;
+}
+
+.trend-keep img {
+    @apply size-20 rounded-md object-cover;
+}
+
+.trend-table {
+    @apply w-full text-left text-sm;
+}
+
+.trend-table th,
+.trend-table td {
+    @apply whitespace-nowrap px-4 py-2.5 tabular-nums;
+}
+
+.trend-table thead th {
+    @apply text-xs font-semibold text-body;
+}
+
+.trend-table tbody tr,
+.trend-table tfoot tr {
+    @apply border-t border-border-soft;
 }

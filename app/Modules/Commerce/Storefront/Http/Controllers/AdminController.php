@@ -23,6 +23,7 @@ use App\Modules\Commerce\Storefront\Jobs\VerifyStoreDomainJob;
 use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\CouponUsage;
 use App\Modules\Commerce\Storefront\Models\Customer;
+use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\LiveStream;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
@@ -100,7 +101,8 @@ class AdminController extends Controller
             ],
             'categories' => Category::query()->where('workspace_id', $w)->orderBy('name')->get(),
             'brands' => Brand::query()->where('workspace_id', $w)->orderBy('name')->get(),
-            'coupons' => Coupon::query()->where('workspace_id', $w)->get(),
+            // Coupons behind Live Chat discounts are in the discount log instead.
+            'coupons' => Coupon::query()->where('workspace_id', $w)->whereNotIn('id', LiveSalesProposal::query()->where('workspace_id', $w)->whereNotNull('coupon_id')->select('coupon_id'))->get(),
             'reviews' => ProductReview::query()->where('workspace_id', $w)->where('status', 'pending')->get(),
             'contents' => StorefrontContent::query()->where('workspace_id', $w)->latest()->get(),
             'inquiries' => StorefrontContent::query()->where('workspace_id', $w)->where('type', 'contact')->latest()->get(),
@@ -265,6 +267,12 @@ class AdminController extends Controller
         }
         if (isset($existing['live'])) {
             $newConfig['live'] = $existing['live'];
+        }
+        // These have their own pages; saving this form must not erase them.
+        foreach (['push', 'trend_lab'] as $key) {
+            if (isset($existing[$key])) {
+                $newConfig[$key] = $existing[$key];
+            }
         }
 
         if ($r->hasFile('android_app_file')) {

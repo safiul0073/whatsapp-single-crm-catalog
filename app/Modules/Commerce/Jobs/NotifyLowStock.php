@@ -6,8 +6,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderOwnerWhatsAppNotificationService;
-use App\Modules\NotificationTemplates\Notifications\MobileAlert;
-use App\Modules\SystemNotifications\Services\SystemNotificationService;
+use App\Modules\NotificationTemplates\Services\OwnerAlertService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -40,7 +39,7 @@ class NotifyLowStock implements ShouldBeUnique, ShouldQueue
      * Tells the store owner which sizes and colors of a product are running low, in the dashboard bell,
      * as a mobile push and on WhatsApp.
      */
-    public function handle(SystemNotificationService $notifications, OrderOwnerWhatsAppNotificationService $whatsapp): void
+    public function handle(OwnerAlertService $alerts, OrderOwnerWhatsAppNotificationService $whatsapp): void
     {
         $product = Product::query()->find($this->productId);
         if (! $product) {
@@ -63,12 +62,7 @@ class NotifyLowStock implements ShouldBeUnique, ShouldQueue
 
         $owner = Workspace::query()->find($product->workspace_id)?->owner;
         if ($owner) {
-            $notifications->send($owner, ['title' => $title, 'body' => $body, 'url' => $url], 'commerce');
-            try {
-                $owner->notify(new MobileAlert($title, $body, ['type' => 'low_stock', 'product_id' => (string) $product->id], $product->workspace_id));
-            } catch (\Throwable $exception) {
-                report($exception);
-            }
+            $alerts->send($owner, 'stock', ['title' => $title, 'body' => $body, 'url' => $url], ['type' => 'low_stock', 'product_id' => (string) $product->id], $product->workspace_id);
         }
 
         $whatsapp->sendToOwner($product->workspace_id, "{$title}\n{$body}\n{$url}", ['product' => $product->id]);

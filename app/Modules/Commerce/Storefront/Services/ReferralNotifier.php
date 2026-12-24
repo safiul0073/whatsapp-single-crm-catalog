@@ -8,7 +8,7 @@ use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Sends refund and withdrawal updates once the surrounding transaction has committed.
+ * Sends refund, withdrawal and Trend Lab updates once the surrounding transaction has committed.
  */
 class ReferralNotifier
 {
@@ -16,13 +16,18 @@ class ReferralNotifier
 
     /**
      * @param  array<string, string>  $data
+     * @param  bool  $optional  news the customer can turn off per channel
      */
-    public function customer(int $workspace, ?int $customer, string $title, string $body, array $data = []): void
+    public function customer(int $workspace, ?int $customer, string $title, string $body, array $data = [], bool $optional = false): void
     {
         if (! $customer) {
             return;
         }
-        DB::afterCommit(fn () => rescue(fn () => NotifyCustomerAlert::dispatch($workspace, $customer, $title, $body, $data), report: true));
+        DB::afterCommit(fn () => rescue(function () use ($workspace, $customer, $title, $body, $data, $optional): void {
+            $job = new NotifyCustomerAlert($workspace, $customer, $title, $body, $data);
+            $job->optional = $optional;
+            dispatch($job);
+        }, report: true));
     }
 
     public function owner(int $workspace, string $title, string $body, string $url): void

@@ -6,10 +6,12 @@ use App\Http\Middleware\EnsureTwoFactorAuthenticated;
 use App\Http\Middleware\PanelAccess;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\ShareImpersonation;
+use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticatePlatform;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 
@@ -65,6 +67,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
         $middleware->validateCsrfTokens(except: $csrfExcept);
         $middleware->alias($middlewareAliases);
+
+        // Storefront limits count each shopper, which is only known once the storefront server is recognised.
+        $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: AuthenticatePlatform::class);
 
         $middleware->redirectUsersTo(function (Request $request) use ($isAdminRequest): string {
             return $isAdminRequest($request)

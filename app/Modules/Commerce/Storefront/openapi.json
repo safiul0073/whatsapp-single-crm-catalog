@@ -1976,6 +1976,51 @@
         }
       }
     },
+    "/me/badge": {
+      "get": {
+        "operationId": "get_me_badge",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerBadgeProgress"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid platform or customer credential"
+          },
+          "404": {
+            "description": "Unknown or out-of-scope resource"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Store-Host",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "The customer's badge, progress to the next badge and every badge level"
+      }
+    },
     "/me/addresses": {
       "get": {
         "operationId": "get_me_addresses",
@@ -4860,6 +4905,14 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "badge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBadgeSummary"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -4917,6 +4970,229 @@
           },
           "use_rewards": {
             "type": "boolean"
+          }
+        }
+      },
+      "CustomerBadgeSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "color",
+          "icon"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "Hex colour, e.g. #C0C0C0"
+          },
+          "icon": {
+            "type": "string",
+            "description": "Icon name, e.g. medal or crown"
+          }
+        }
+      },
+      "CustomerBadge": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "color",
+          "rank",
+          "match",
+          "discount_type",
+          "discount_value",
+          "free_shipping",
+          "applies_to"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "min_orders": {
+            "type": "integer",
+            "nullable": true
+          },
+          "min_spend": {
+            "type": "string",
+            "nullable": true
+          },
+          "min_referrals": {
+            "type": "integer",
+            "nullable": true
+          },
+          "discount_type": {
+            "type": "string",
+            "enum": [
+              "none",
+              "percentage",
+              "fixed"
+            ]
+          },
+          "discount_value": {
+            "type": "string"
+          },
+          "max_discount": {
+            "type": "string",
+            "nullable": true
+          },
+          "discount_min_order": {
+            "type": "string",
+            "nullable": true
+          },
+          "free_shipping": {
+            "type": "boolean"
+          },
+          "free_shipping_min_order": {
+            "type": "string",
+            "nullable": true
+          },
+          "applies_to": {
+            "type": "string",
+            "enum": [
+              "all",
+              "retail",
+              "wholesale"
+            ]
+          }
+        }
+      },
+      "CustomerBadgeTarget": {
+        "type": "object",
+        "required": [
+          "type",
+          "current",
+          "required",
+          "met"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "orders",
+              "spend",
+              "referrals"
+            ]
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Money string for spend, a count otherwise"
+          },
+          "required": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "met": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CustomerBadgeProgress": {
+        "type": "object",
+        "required": [
+          "currency",
+          "badge",
+          "metrics",
+          "next",
+          "levels"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "badge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBadge"
+              }
+            ],
+            "nullable": true
+          },
+          "metrics": {
+            "type": "object",
+            "required": [
+              "orders",
+              "spend",
+              "referrals"
+            ],
+            "properties": {
+              "orders": {
+                "type": "integer"
+              },
+              "spend": {
+                "type": "string"
+              },
+              "referrals": {
+                "type": "integer"
+              }
+            }
+          },
+          "next": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBadge"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "targets"
+                ],
+                "properties": {
+                  "targets": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/CustomerBadgeTarget"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerBadge"
+            }
           }
         }
       }

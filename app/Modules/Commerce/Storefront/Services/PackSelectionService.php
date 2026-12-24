@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use Illuminate\Support\Facades\Validator;
@@ -178,6 +179,7 @@ class PackSelectionService
      */
     public function wholeLot(Product $product): array
     {
+        $product = app(CountryPricingService::class)->product($product);
         $precision = StoreOrderSetting::forWorkspace($product->workspace_id)->precision();
         $mode = $this->lotMode($product);
         $variants = $product->variants->where('status', 'active')->values();

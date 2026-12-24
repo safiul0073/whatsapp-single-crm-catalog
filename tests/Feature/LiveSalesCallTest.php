@@ -10,6 +10,7 @@ use App\Modules\Commerce\Storefront\Models\LiveSalesCall;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
+use App\Modules\Commerce\Storefront\Services\LiveSalesCallService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesDashboardService;
 use App\Modules\Currencies\Models\Currency;
 use App\Modules\Workspaces\Models\Workspace;
@@ -79,10 +80,17 @@ it('rings the visitor, relays the WebRTC signals both ways and logs the call', f
     $this->postJson("/dashboard/commerce/visitors/{$this->visitor->id}/calls/{$call['id']}/signal", ['type' => 'offer', 'payload' => ['type' => 'offer', 'sdp' => 'v=0']])->assertOk();
     $this->postJson("/dashboard/commerce/visitors/{$this->visitor->id}/calls/{$call['id']}/signal", ['type' => 'answer', 'payload' => ['type' => 'answer', 'sdp' => 'v=0']])->assertUnprocessable();
     $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/signal", [...$key, 'type' => 'answer', 'payload' => ['type' => 'answer', 'sdp' => 'v=0']], $this->headers)->assertOk();
+    // Each side fetches what the other sent; the public socket channel never carries it.
+    $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/ping", $key, $this->headers)->assertJsonCount(1, 'data.signals')->assertJsonPath('data.signals.0', ['n' => 1, 'type' => 'offer', 'payload' => ['type' => 'offer', 'sdp' => "v=0\r\n"]]);
+    $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/ping", [...$key, 'after' => 1], $this->headers)->assertJsonPath('data.signals', []);
+    $this->postJson("/dashboard/commerce/visitors/{$this->visitor->id}/calls/{$call['id']}/ping")->assertJsonPath('data.signals.0.type', 'answer');
+    Event::assertNotDispatched(LiveSalesChatEvent::class, fn (LiveSalesChatEvent $e): bool => $e->type === 'signal' && array_key_exists('payload', $e->payload));
     $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/signal", [...$key, 'type' => 'offer', 'payload' => ['type' => 'offer', 'sdp' => 'v=0']], $this->headers)->assertUnprocessable();
     Event::assertDispatched(LiveSalesChatEvent::class, fn (LiveSalesChatEvent $e): bool => $e->type === 'signal' && $e->payload['from'] === 'customer' && $e->payload['type'] === 'answer');
 
-    $this->travel(90)->seconds();
+    $this->travel(60)->seconds();
+    $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/ping", $key, $this->headers)->assertOk();
+    $this->travel(30)->seconds();
     $this->postJson("/api/storefront/v1/live-sales/calls/{$call['id']}/end", $key, $this->headers)->assertOk()->assertJsonPath('data.status', 'ended');
     $logged = LiveSalesCall::query()->find($call['id']);
     expect($logged->duration_seconds)->toBeGreaterThanOrEqual(90)->and($logged->agent_user_id)->toBe($this->agent->id);
@@ -151,4 +159,14 @@ it('reports reach, replies, calls, offers and assisted sales in USD per agent', 
     expect(app(LiveSalesDashboardService::class)->report($this->other->id, now()->subDay(), now()->addMinute())['totals']['messaged'])->toBe(0);
 
     $this->get('/dashboard/commerce/visitors/sales?range=today')->assertOk()->assertSee('$20.00')->assertSee($this->agent->name);
+});
+
+it('lets a shopper place only so many calls an hour', function (): void {
+    $key = ['visitor_key' => $this->visitor->visitor_key];
+    $call = fn () => $this->postJson('/api/storefront/v1/live-sales/calls', [...$key, 'media' => 'video'], $this->headers);
+    foreach (range(1, LiveSalesCallService::CALLS_PER_HOUR) as $n) {
+        $id = $call()->assertCreated()->assertJsonPath('data.media', 'video')->json('data.id');
+        $this->postJson("/api/storefront/v1/live-sales/calls/{$id}/end", $key, $this->headers)->assertOk();
+    }
+    $call()->assertTooManyRequests();
 });

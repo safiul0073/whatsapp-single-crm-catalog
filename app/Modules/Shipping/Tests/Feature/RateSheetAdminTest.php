@@ -5,6 +5,7 @@ use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingZone;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 
@@ -45,7 +46,7 @@ it('saves the SmartBox promotional settings per workspace', function () {
     $this->actingAs($this->owner)->put(route('user.commerce.pack-templates.smartbox'), ['enabled' => '1', 'headline' => 'Fill it up', 'subline' => 'Save more', 'messages' => "Free packing\n\n  Ships in 3 days  "])
         ->assertRedirect(route('user.commerce.pack-templates.index'));
 
-    expect(data_get($this->workspace->fresh()->settings, 'commerce.smartbox'))->toEqual(['enabled' => true, 'headline' => 'Fill it up', 'subline' => 'Save more', 'messages' => ['Free packing', 'Ships in 3 days']]);
+    expect(data_get($this->workspace->fresh()->settings, 'commerce.smartbox'))->toEqual(['enabled' => true, 'headline' => 'Fill it up', 'subline' => 'Save more', 'messages' => ['Free packing', 'Ships in 3 days'], 'video_url' => '']);
     $this->actingAs($this->owner)->get(route('user.commerce.pack-templates.index'))->assertOk()->assertSee('Fill it up');
 });
 
@@ -57,4 +58,35 @@ it('shows sample rates on the zone page and saves zone charges and billing steps
     $this->actingAs($this->owner)->put(route('user.shipping.zones.update', $this->zone), ['name' => 'North America', 'code' => 'NA', 'countries' => ['US'], 'is_active' => '1', 'fuel_surcharge_percent' => '12.5', 'extra_charge' => '3'])
         ->assertSessionHasNoErrors();
     expect((float) $this->zone->fresh()->fuel_surcharge_percent)->toBe(12.5)->and((float) $this->zone->fresh()->extra_charge)->toBe(3.0);
+});
+
+it('warns about sample-only zones and turns their rates into checkout rates', function () {
+    $other = ShippingZone::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Europe', 'code' => 'EU', 'is_active' => true]);
+    foreach ([$this->zone, $other] as $zone) {
+        ShippingRate::query()->create(['workspace_id' => $this->workspace->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $this->method->id, 'min_weight_kg' => 2, 'max_weight_kg' => 5, 'price' => 120, 'price_per_kg' => 0, 'currency' => 'USD', 'is_active' => true, 'is_sample' => true]);
+    }
+    $weight = ['total_physical_weight_kg' => 3.8, 'total_volumetric_air_kg' => 0, 'total_volumetric_sea_kg' => 0];
+    $rates = fn () => app(ShippingCalculatorService::class)->getAvailableRates($this->workspace, 'US', $weight);
+    $warning = 'Customers cannot check out to these countries';
+
+    expect($rates())->toHaveCount(0);
+    $this->actingAs($this->owner)->get(route('user.shipping.index'))->assertOk()->assertSee('Sample')->assertSee($warning);
+    $this->actingAs($this->owner)->get(route('user.shipping.zones.edit', $this->zone))->assertOk()->assertSee('Use these rates at checkout');
+
+    $this->actingAs(User::factory()->create())->post(route('user.shipping.zones.rates.activate', $this->zone))->assertForbidden();
+    expect($rates())->toHaveCount(0);
+
+    $this->actingAs($this->owner)->post(route('user.shipping.zones.rates.activate', $this->zone))->assertRedirect(route('user.shipping.zones.edit', $this->zone));
+    expect($rates())->toHaveCount(1)->and((float) $rates()->first()->price)->toBe(120.0)
+        ->and($other->rates()->where('is_sample', true)->count())->toBe(1);
+    $this->actingAs($this->owner)->get(route('user.shipping.zones.edit', $this->zone))->assertOk()->assertDontSee('Use these rates at checkout');
+
+    $other->rates()->delete();
+    $this->actingAs($this->owner)->get(route('user.shipping.index'))->assertOk()->assertDontSee($warning);
+});
+
+it('leaves an uploaded rate sheet marked as real unless the owner ticks sample', function () {
+    $html = $this->actingAs($this->owner)->get(route('user.shipping.rate-sheets.create'))->assertOk()->getContent();
+
+    expect(preg_match('/<input[^>]*name="is_sample"[^>]*>/', $html, $input))->toBe(1)->and($input[0])->not->toContain('checked');
 });

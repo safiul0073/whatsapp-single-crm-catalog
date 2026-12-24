@@ -3,27 +3,28 @@
 namespace App\Panels\User\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Services\DashboardStatsService;
+use App\Modules\Commerce\Services\StoreDashboardService;
+use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
     public function __construct(
-        protected DashboardStatsService $statsService
+        protected WorkspaceResolver $workspaces,
+        protected StoreDashboardService $dashboard
     ) {}
 
     public function index(Request $request): View
     {
-        $range = $request->get('range', '30d');
-        if (! in_array($range, ['7d', '30d', '90d'])) {
+        $range = $request->query('range');
+        if (! is_string($range) || ! array_key_exists($range, StoreDashboardService::RANGES)) {
             $range = '30d';
         }
 
-        $data = $this->statsService->getStats($request->user(), $range);
-
-        return view('panels.user.dashboard', array_merge($data, [
+        return view('panels.user.dashboard', [
+            ...$this->dashboard->report($request->user(), $this->workspaces->current($request->user())?->id, $range),
             'range' => $range,
-        ]));
+        ]);
     }
 }

@@ -8,6 +8,7 @@ use App\Modules\Commerce\Models\Brand;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
+use App\Modules\Commerce\Models\ProductCountryPrice;
 use App\Modules\Commerce\Models\ProductMedia;
 use App\Modules\Commerce\Models\ProductOption;
 use App\Modules\Commerce\Models\ProductOptionValue;
@@ -15,6 +16,7 @@ use App\Modules\Commerce\Models\ProductTierPrice;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Media\Models\Media;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -76,10 +78,11 @@ class ProductService
     /**
      * Creates an independent draft of a product with the same details, photos, colors, sizes, prices and wholesale rules.
      * Stock starts at zero so the same pieces are never counted on two products.
+     * As a new color it keeps the details, prices and rules but none of the colors, photos or sizes, which staff add for the new color.
      */
-    public function duplicate(Product $source): Product
+    public function duplicate(Product $source, bool $asNewColor = false): Product
     {
-        return DB::transaction(function () use ($source): Product {
+        return DB::transaction(function () use ($source, $asNewColor): Product {
             $source->load(['colors', 'gallery', 'tierPrices', 'options.values', 'variants' => fn ($query) => $query->where('status', '!=', 'archived')->orderBy('id')]);
             $copy = $source->replicate(['published_at', 'rating', 'reviews_count']);
             $copy->fill([
@@ -87,22 +90,25 @@ class ProductService
                 'name' => Str::limit($source->name, 240, '').' '.__('(Copy)'),
                 'slug' => $this->uniqueSlug($source->workspace_id, Str::limit($source->slug, 240, '').'-copy'),
                 'status' => 'draft',
-            ])->save();
+            ])->fill($asNewColor ? ['primary_media_id' => null, 'ws_size_ratios' => null] : [])->save();
 
             $skus = app(RetailTransferService::class);
             $colorIds = [];
-            foreach ($source->colors as $color) {
+            foreach ($asNewColor ? [] : $source->colors as $color) {
                 $newColor = $color->replicate()->fill(['product_id' => $copy->id]);
                 $newColor->save();
                 $colorIds[$color->id] = $newColor->id;
             }
-            if (! empty($source->ws_size_ratios)) {
+            if (! $asNewColor && ! empty($source->ws_size_ratios)) {
                 $copy->update(['ws_size_ratios' => collect($source->ws_size_ratios)->mapWithKeys(fn (mixed $ratios, int|string $colorId): array => [$colorIds[$colorId] ?? $colorId => $ratios])->all()]);
             }
             foreach ($source->tierPrices as $tier) {
                 $tier->replicate()->fill(['product_id' => $copy->id])->save();
             }
-            foreach ($source->gallery as $media) {
+            foreach (ProductCountryPrice::query()->where('product_id', $source->id)->get() as $countryPrice) {
+                $countryPrice->replicate()->fill(['product_id' => $copy->id])->save();
+            }
+            foreach ($asNewColor ? [] : $source->gallery as $media) {
                 $media->replicate()->fill(['product_id' => $copy->id, 'color_id' => $colorIds[$media->color_id] ?? null])->save();
             }
             foreach ($source->options as $option) {
@@ -112,7 +118,7 @@ class ProductService
                     $value->replicate()->fill(['option_id' => $newOption->id])->save();
                 }
             }
-            foreach ($source->variants as $variant) {
+            foreach ($asNewColor ? [] : $source->variants as $variant) {
                 $sku = $skus->uniqueSku($copy->workspace_id, Str::limit($variant->sku, 115, '').'-COPY');
                 $variant->replicate(['low_stock_notified_at'])->fill([
                     'product_id' => $copy->id,
@@ -123,7 +129,7 @@ class ProductService
                 ])->save();
             }
 
-            $this->audit->logCustom('commerce.product.duplicated', ['product_id' => $source->id, 'duplicate_product_id' => $copy->id]);
+            $this->audit->logCustom('commerce.product.duplicated', ['product_id' => $source->id, 'duplicate_product_id' => $copy->id, 'as_new_color' => $asNewColor]);
 
             return $this->loadProduct($copy);
         });
@@ -159,6 +165,9 @@ class ProductService
     {
         return DB::transaction(function () use ($product, $data): Product {
             $product->update($this->productData($product->workspace_id, $data, $product) + ['wizard_step' => max(2, $product->wizard_step)]);
+            if (array_key_exists('ws_pack_prices', $data)) {
+                app(CountryPricingService::class)->savePackPrices($product, $data['ws_pack_prices'] ?? []);
+            }
             if (array_key_exists('colors', $data)) {
                 $this->syncColors($product, $data['colors']);
             }
@@ -685,7 +694,7 @@ class ProductService
             'ws_main_moq' => array_key_exists('ws_main_moq', $data) ? (int) ($data['ws_main_moq'] ?? 1) : ($product?->ws_main_moq ?? 1),
             'ws_size_ratios' => array_key_exists('ws_size_ratios', $data) ? $data['ws_size_ratios'] : $product?->ws_size_ratios,
             'ws_moq_unit' => array_key_exists('ws_moq_unit', $data) ? ($data['ws_moq_unit'] ?: 'pcs') : ($product?->ws_moq_unit ?? 'pcs'),
-            'ws_pack_prices' => array_key_exists('ws_pack_prices', $data) ? $data['ws_pack_prices'] : $product?->ws_pack_prices,
+            'ws_pack_prices' => array_key_exists('ws_pack_prices', $data) ? ($data['ws_pack_prices'] === null ? null : array_map(fn (array $row): array => Arr::only($row, ['packs', 'price']), $data['ws_pack_prices'])) : $product?->ws_pack_prices,
             'ws_ratio_multiplier' => array_key_exists('ws_ratio_multiplier', $data) ? (int) ($data['ws_ratio_multiplier'] ?? 1) : ($product?->ws_ratio_multiplier ?? 1),
             'country_of_origin' => strtoupper(array_key_exists('country_of_origin', $data) ? $data['country_of_origin'] : ($product?->country_of_origin ?? 'BD')),
             'status' => array_key_exists('status', $data) ? $data['status'] : ($product?->status ?? 'draft'),

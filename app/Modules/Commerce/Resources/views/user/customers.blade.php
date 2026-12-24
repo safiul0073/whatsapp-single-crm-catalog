@@ -22,6 +22,7 @@
         from: {{ Js::from((string) request('from', '')) }},
         to: {{ Js::from((string) request('to', '')) }},
         sales: {{ Js::from((string) request('sales', '')) }},
+        badge: {{ Js::from((string) request('badge', '')) }},
         loadingList: false,
         listController: null,
         total: {{ Js::from($customers->total()) }},
@@ -55,6 +56,9 @@
             }
             if (this.sales) {
                 url.searchParams.set('sales', this.sales);
+            }
+            if (this.badge) {
+                url.searchParams.set('badge', this.badge);
             }
             return url.toString();
         },
@@ -142,6 +146,10 @@
                 <p class="mt-1 text-sm text-body">{{ __('Customers registered and authenticated through Storefront and Mobile App.') }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
+                <x-ui.button variant="outline" size="sm" href="{{ route('user.commerce.customers.retention') }}" class="shadow-xs hover:border-primary hover:text-primary">
+                    <i class="ph ph-arrows-clockwise text-base"></i>
+                    <span>{{ __('Keep customers') }}</span>
+                </x-ui.button>
                 @can('commerce.customers.manage')
                     <button type="button" @click="openForm()" class="btn btn-sm btn-primary inline-flex items-center gap-1.5 shadow-xs">
                         <i class="ph ph-user-plus text-base"></i>
@@ -198,11 +206,19 @@
                         <option value="sold">{{ __('Sold') }}</option>
                         <option value="unsold">{{ __('Unsold') }}</option>
                     </select>
+                    @if($badges->isNotEmpty())
+                        <select name="badge" x-model="badge" @change="fetchList(searchUrl())" class="form-input !h-9 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Badge') }}">
+                            <option value="">{{ __('All badges') }}</option>
+                            @foreach($badges as $badgeOption)
+                                <option value="{{ $badgeOption->id }}">{{ $badgeOption->name }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                     <x-forms.filters.date-range class="basis-full sm:basis-auto" />
-                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales" x-cloak>
+                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales || badge" x-cloak>
                         <span x-text="total"></span> {{ __('matches') }}
                     </span>
-                    <button type="button" x-show="search !== '' || from || to || sales" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
+                    <button type="button" x-show="search !== '' || from || to || sales || badge" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
                         <i class="ph ph-arrow-counter-clockwise text-base"></i>
                         <span>{{ __('Reset') }}</span>
                     </button>
@@ -233,13 +249,14 @@
                             <th class="py-3 px-4">{{ __('Channel') }}</th>
                             <th class="py-3 px-4">{{ __('Status') }}</th>
                             <th class="py-3 px-4">{{ __('Orders & Lifetime spend') }}</th>
+                            <th class="py-3 px-4">{{ __('Cart now') }}</th>
                             <th class="py-3 px-4">{{ __('Default shipping address') }}</th>
                             <th class="py-3 px-4">{{ __('Registered') }}</th>
                             <th class="py-3 px-4 text-right">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border-soft transition-opacity" x-ref="rows" :class="loadingList && 'opacity-50'">
-                        @include('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending])
+                        @include('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending, 'cartPieces' => $cartPieces])
                     </tbody>
                 </table>
             </div>

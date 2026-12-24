@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Services\StoreFeatures;
+use App\Modules\Commerce\Storefront\Jobs\RefreshCustomerBadges;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\Referral;
 use App\Modules\Commerce\Storefront\Models\ReferralCode;
@@ -318,6 +319,7 @@ class ReferralService
                 $this->wallet->post($locked->workspace_id, $locked->referral->referrer_customer_id, $locked->reward_minor, 'referral_reward', 'referral:'.$locked->id, $locked, 'Referral reward');
             }
             $locked->update(['status' => 'credited', 'credited_at' => now()]);
+            RefreshCustomerBadges::dispatch((int) $locked->workspace_id, (int) $locked->referral->referrer_customer_id, null, 'referral')->afterCommit();
         });
     }
 
@@ -431,13 +433,13 @@ class ReferralService
     }
 
     /**
-     * Coupon and welcome discounts on the order, in minor units. Reward-wallet spend is a way of paying, so it
+     * Coupon, welcome and customer badge discounts on the order, in minor units. Reward-wallet spend is a way of paying, so it
      * does not lower the referrer's commission.
      */
     private function priceDiscountMinor(Order $order, int $precision): int
     {
         return (int) collect($order->adjustments ?? [])
-            ->filter(fn (mixed $a): bool => is_array($a) && in_array($a['type'] ?? null, ['coupon', 'referral_welcome'], true))
+            ->filter(fn (mixed $a): bool => is_array($a) && in_array($a['type'] ?? null, ['coupon', 'referral_welcome', 'customer_badge'], true))
             ->sum(fn (array $a): int => OrderMoney::minor((string) ($a['amount'] ?? '0'), $precision));
     }
 

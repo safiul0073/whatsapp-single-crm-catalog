@@ -111,3 +111,15 @@ test('removeColor removes the color and unlinks associated gallery media', () =>
     assert.equal(state.gallery.find(g => g.id === 501).color_id, null);
     assert.equal(state.gallery.find(g => g.id === 502).color_id, '11');
 });
+
+test('addManyColors adds one color per line with optional hex and skips duplicates', () => {
+    const state = createWizard({ colors: [{ id: 10, name: 'Black', hex_code: '#000000' }] });
+
+    const added = state.addManyColors('Navy Blue #1a2033\nblack\n\nOlive 556B2F\nRed');
+
+    assert.equal(added, 3);
+    assert.deepEqual(state.colors.map((c) => c.name), ['Navy Blue', 'Olive', 'Red', 'Black']);
+    assert.equal(state.colors[0].hex_code, '#1A2033');
+    assert.equal(state.colors[1].hex_code, '#556B2F');
+    assert.equal(state.bulkColorsOpen, false);
+});

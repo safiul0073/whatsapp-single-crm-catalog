@@ -24,6 +24,7 @@ Alpine.data('notificationBell', (config = {}) => ({
 
     init() {
         this.fetchUnreadCount();
+        window.addEventListener('owner-alerts:new', () => (this.isOpen ? this.fetchRecent() : this.fetchUnreadCount()));
 
         // Poll every 60 seconds
         this.pollInterval = setInterval(() => {

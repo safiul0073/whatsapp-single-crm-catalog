@@ -630,6 +630,7 @@ class ContactService
             $keep->update($updates);
         }
 
+        app(ContactConsentService::class)->merge($keep, $delete);
         $keep->tags()->syncWithoutDetaching($delete->tags()->pluck('contact_tags.id')->all());
         $keep->groups()->syncWithoutDetaching($delete->groups()->pluck('contact_groups.id')->all());
 

@@ -127,12 +127,26 @@
                                 <i class="ph ph-copy"></i> {{ __('Duplicate') }}
                             </button>
                         </form>
+                        <form method="POST" action="{{ route('user.commerce.products.duplicate', $product) }}">
+                            @csrf
+                            <input type="hidden" name="as_new_color" value="1">
+                            <button type="submit" class="btn btn-outline btn-sm whitespace-nowrap" data-duplicate-new-color>
+                                <i class="ph ph-palette"></i> {{ __('Duplicate as new color') }}
+                            </button>
+                        </form>
                     @endcan
                     @include('commerce::user.partials.product-catalog')
                     @include('commerce::user.partials.product-showcase')
                 </div>
             @endif
         </header>
+
+        @foreach($readinessWarnings ?? [] as $warning)
+            <div class="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800" data-readiness-warning="{{ $warning['code'] }}">
+                <i class="ph ph-scales text-base"></i>
+                <span>{{ $warning['message'] }}</span>
+            </div>
+        @endforeach
 
         {{-- Screenshot-Matched Tab Navigation --}}
         <div class="overflow-x-auto no-scrollbar -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-4 border-b border-neutral-200 bg-white mb-8">
@@ -922,9 +936,22 @@
                             <h2 class="text-lg font-bold text-neutral-900">{{ __('Colors') }}</h2>
                             <p class="text-xs text-neutral-500 mt-0.5">{{ __('Add unlimited colors with hex codes and assign dedicated photos for each color variation.') }}</p>
                         </div>
-                        <button type="button" class="btn btn-sm btn-primary text-xs shadow-2xs flex items-center gap-1.5" @click="addColor()">
-                            <i class="ph-bold ph-plus"></i> {{ __('Add Color') }}
-                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline text-xs flex items-center gap-1.5" @click="bulkColorsOpen = !bulkColorsOpen" data-bulk-colors-toggle>
+                                <i class="ph-bold ph-stack"></i> {{ __('Add many colors') }}
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary text-xs shadow-2xs flex items-center gap-1.5" @click="addColor()">
+                                <i class="ph-bold ph-plus"></i> {{ __('Add Color') }}
+                            </button>
+                        </div>
+                    </div>
+                    <div x-show="bulkColorsOpen" x-cloak class="mt-4 rounded-md border border-neutral-200 bg-neutral-50 p-4">
+                        <label for="bulk-colors" class="text-xs font-semibold text-neutral-700">{{ __('One color per line. Add a hex code after the name if you like, for example: Navy Blue #1A2033') }}</label>
+                        <textarea id="bulk-colors" rows="6" class="form-input text-sm min-h-40 mt-2" x-model="bulkColorsText" placeholder="Black&#10;Navy Blue #1A2033&#10;Olive #556B2F"></textarea>
+                        <div class="mt-2 flex justify-end gap-2">
+                            <button type="button" class="btn btn-sm btn-outline text-xs" @click="bulkColorsOpen = false">{{ __('Cancel') }}</button>
+                            <button type="button" class="btn btn-sm btn-primary text-xs" @click="addManyColors(bulkColorsText)">{{ __('Add colors') }}</button>
+                        </div>
                     </div>
 
                     {{-- Colors Table matching Step 4 --}}
@@ -1224,6 +1251,14 @@
 
         {{-- STEP 6: Wholesale Settings --}}
         @elseif($currentStep === 6)
+            @php
+                // Country prices are objects in the browser: an empty PHP array would become a JavaScript list.
+                $packRows = collect(old('ws_pack_prices', $packCountries['rows']) ?: [])
+                    ->map(fn (array $row): array => [...$row, 'countries' => (object) ($row['countries'] ?? [])])->values();
+                $packCountryList = collect($packCountries['countries']);
+                $packRows->flatMap(fn (array $row): array => array_keys((array) $row['countries']))->unique()->diff($packCountryList->pluck('code'))
+                    ->each(fn (string $code) => $packCountryList->push(['code' => $code, 'factor' => 1]));
+            @endphp
             <form method="POST" action="{{ route('user.commerce.products.details.update', $product) }}" class="space-y-6" @submit="markSaved()">
                 @csrf @method('PUT')
                 <input type="hidden" name="next_step" value="7">
@@ -1237,7 +1272,10 @@
                         wsMainMoq: @js(old('ws_main_moq', $product->ws_main_moq ?? 40)),
                         wsRatioMultiplier: @js(old('ws_ratio_multiplier', $product->ws_ratio_multiplier ?? 1)),
                         wsMoqUnit: @js(old('ws_moq_unit', $product->ws_moq_unit ?? 'pcs')),
-                        wsPackPrices: @js(array_values(old('ws_pack_prices', $product->ws_pack_prices ?? []) ?? [])),
+                        wsPackPrices: @js($packRows),
+                        packCountries: @js($packCountryList->values()),
+                        countryNames: @js($packCountries['names']),
+                        newPackCountry: '',
                         productSizes: @js(
                             ($product->options->first(fn ($o) => strtolower($o->code) === 'size' || strtolower($o->name) === 'size')?->values?->pluck('value')?->all()) ?? $product->variants->pluck('size')->filter()->unique()->values()->all()
                         ),
@@ -1254,7 +1292,20 @@
 
                         addPackPrice() {
                             const last = this.wsPackPrices[this.wsPackPrices.length - 1];
-                            this.wsPackPrices.push({ packs: last ? parseInt(last.packs || 0) + 1 : (parseInt(this.wsMainMoq) || 1), price: '' });
+                            this.wsPackPrices.push({ packs: last ? parseInt(last.packs || 0) + 1 : (parseInt(this.wsMainMoq) || 1), price: '', countries: {} });
+                        },
+
+                        addPackCountry() {
+                            const code = this.newPackCountry;
+                            if (code && ! this.packCountries.some(country => country.code === code)) {
+                                this.packCountries.push({ code, factor: 1 });
+                            }
+                            this.newPackCountry = '';
+                        },
+
+                        autoCountryPrice(row, country) {
+                            const price = parseFloat(row.price);
+                            return price > 0 ? (price * country.factor).toFixed(2) : '';
                         },
 
                         perPackPrice(row) {
@@ -1406,6 +1457,7 @@
                             <p x-show="! wsPackPrices.length" class="mt-3 text-xs text-amber-700">{{ __('Add at least one row, otherwise wholesale is priced per piece.') }}</p>
                             <div class="mt-3 space-y-2">
                                 <template x-for="(row, idx) in wsPackPrices" :key="idx">
+                                    <div class="rounded-md border border-neutral-200 bg-white p-3">
                                     <div class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[5.5rem_8rem_auto_10rem_minmax(0,1fr)_auto]">
                                         <input type="number" min="1" max="500" class="form-input h-9 text-sm font-bold" :name="`ws_pack_prices[${idx}][packs]`" x-model="row.packs" aria-label="{{ __('Packs') }}">
                                         <span class="text-xs text-neutral-600" x-text="'{{ __('packs') }}' + (totalPerColor > 0 && row.packs ? ' (' + (row.packs * totalPerColor) + ' {{ __('pcs') }})' : '')"></span>
@@ -1414,7 +1466,31 @@
                                         <span class="text-[11px] text-neutral-500" x-show="perPackPrice(row)" x-text="perPackPrice(row) + ' / {{ __('pack') }}'"></span>
                                         <button type="button" class="justify-self-end grid h-8 w-8 place-items-center rounded-sm text-neutral-400 transition hover:bg-error/10 hover:text-error" @click="wsPackPrices.splice(idx, 1)" aria-label="{{ __('Remove row') }}"><i class="ph ph-trash"></i></button>
                                     </div>
+                                    <div x-show="packCountries.length" class="mt-3 grid gap-2 border-t border-neutral-100 pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                                        <template x-for="country in packCountries" :key="country.code">
+                                            <label class="block text-xs text-neutral-600">
+                                                <span class="mb-1 block" x-text="countryNames[country.code] || country.code"></span>
+                                                <input type="number" min="0.01" step="0.01" class="form-input h-9 text-sm font-bold text-emerald-700" :name="`ws_pack_prices[${idx}][countries][${country.code}]`" x-model="row.countries[country.code]" :placeholder="autoCountryPrice(row, country)">
+                                            </label>
+                                        </template>
+                                    </div>
+                                    </div>
                                 </template>
+                            </div>
+                            <div x-show="wsPackPrices.length" class="mt-4 border-t border-neutral-200 pt-3">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <select x-model="newPackCountry" class="form-input h-9 w-56! py-0! text-sm" aria-label="{{ __('Country') }}">
+                                        <option value="">{{ __('Select a country') }}</option>
+                                        <template x-for="[code, name] in Object.entries(countryNames).filter(([code]) => ! packCountries.some(country => country.code === code))" :key="code">
+                                            <option :value="code" x-text="name"></option>
+                                        </template>
+                                    </select>
+                                    <button type="button" class="btn btn-outline btn-sm rounded-sm!" @click="addPackCountry()" :disabled="! newPackCountry"><i class="ph ph-globe"></i> {{ __('Add country price') }}</button>
+                                </div>
+                                <p class="mt-2 text-[11px] text-neutral-500">
+                                    {{ __('Set the total for customers in each country. Leave a box empty to use the grey price. Countries not listed pay the normal price.') }}
+                                    <a href="{{ route('user.commerce.country-prices.index') }}" class="font-semibold underline">{{ __('All country prices') }}</a>
+                                </p>
                             </div>
                         </div>
 

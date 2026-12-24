@@ -17,6 +17,8 @@ return new class extends Migration
             $table->string('checkout_status', 20)->default('browsing');
             $table->foreignId('order_id')->nullable()->index();
             $table->timestamp('session_started_at');
+            $table->timestamp('checkout_started_at')->nullable();
+            $table->timestamp('stuck_alerted_at')->nullable();
             $table->timestamp('abandoned_alerted_at')->nullable();
             $table->timestamp('payment_alerted_at')->nullable();
             $table->timestamps();
@@ -45,6 +47,9 @@ return new class extends Migration
             $table->string('token', 64)->unique();
             $table->json('items');
             $table->string('coupon_code')->nullable();
+            $table->foreignId('coupon_id')->nullable()->index();
+            $table->string('discount_type', 12)->nullable();
+            $table->decimal('discount_value', 14, 4)->nullable();
             $table->text('note')->nullable();
             $table->json('shipping_address')->nullable();
             $table->string('currency', 3);

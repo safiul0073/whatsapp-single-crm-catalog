@@ -32,6 +32,7 @@ Route::middleware('permission:shipping.manage')->group(function () {
     Route::get('shipping/rate-sheets/template', [RateSheetController::class, 'template'])->name('shipping.rate-sheets.template');
     Route::delete('shipping/rate-sheets/samples', [RateSheetController::class, 'destroySamples'])->name('shipping.rate-sheets.samples.destroy');
     Route::post('shipping/zones/{zone}/rates', [ShippingController::class, 'storeRate'])->name('shipping.rates.store');
+    Route::post('shipping/zones/{zone}/rates/use-at-checkout', [ShippingController::class, 'activateSampleRates'])->name('shipping.zones.rates.activate');
     Route::put('shipping/rates/{rate}', [ShippingController::class, 'updateRate'])->name('shipping.rates.update');
     Route::delete('shipping/rates/{rate}', [ShippingController::class, 'destroyRate'])->name('shipping.rates.destroy');
 

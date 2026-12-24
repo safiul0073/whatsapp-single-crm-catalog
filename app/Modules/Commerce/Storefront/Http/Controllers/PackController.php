@@ -3,6 +3,7 @@
 namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\PackBoxesEstimateRequest;
@@ -14,6 +15,7 @@ use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\PackSelectionService;
 use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
+use App\Modules\Commerce\Storefront\Services\StorefrontRegionService;
 use App\Modules\Shipping\Models\ShippingZoneCountry;
 use App\Modules\Shipping\Services\ShippingCalculatorService;
 use App\Modules\Workspaces\Models\Workspace;
@@ -26,7 +28,7 @@ use Illuminate\Validation\ValidationException;
 
 class PackController extends Controller
 {
-    public function __construct(private CartService $carts, private PackSelectionService $packs, private MetaConversionsService $conversions, private ShippingCalculatorService $shipping, private SmartBoxJourneyService $journeys) {}
+    public function __construct(private CartService $carts, private PackSelectionService $packs, private MetaConversionsService $conversions, private ShippingCalculatorService $shipping, private SmartBoxJourneyService $journeys, private CountryPricingService $pricing, private StorefrontRegionService $regions) {}
 
     public function templates(Request $r): JsonResponse
     {
@@ -186,7 +188,7 @@ class PackController extends Controller
             array_push($rows, ...$expanded['rows']);
             $boxes[] = ['index' => $index, 'valid' => true, 'errors' => [], 'per_pack_kg' => $perPack, 'total_kg' => $boxKg];
         }
-        $country = $this->estimateCountry($workspace, $r->validated('country'));
+        $country = $this->estimateCountry($r, $workspace);
         $smartbox = SmartBoxJourneyService::settings($workspace);
         foreach ($r->validated('boxes') as $index => $box) {
             $boxes[$index]['journey'] = $smartbox['enabled'] && $country !== '' ? $this->journeys->journey($workspace, $box, $country) : null;
@@ -232,10 +234,12 @@ class PackController extends Controller
     }
 
     /**
-     * The shopper's country, else the store's first shipping zone country.
+     * The country asked for (a delivery address), else the shopper's country, else the store's first shipping zone country.
      */
-    private function estimateCountry(Workspace $workspace, ?string $country): string
+    private function estimateCountry(PackRequest|PackBoxesEstimateRequest $r, Workspace $workspace): string
     {
+        $country = $r->validated('country') ?: $this->pricing->country() ?? $this->regions->detect($r);
+
         return strtoupper((string) ($country ?: ShippingZoneCountry::query()->where('workspace_id', $workspace->id)->orderBy('id')->value('country_code')));
     }
 
@@ -250,7 +254,7 @@ class PackController extends Controller
         $workspace = $r->attributes->get('store_workspace');
         $perPack = (float) ($expanded['requirements']['pack_weight_kg'] ?? 0);
         $packCount = max(1, (int) ($expanded['selection']['pack_count'] ?? 1));
-        $country = $this->estimateCountry($workspace, $r->validated('country'));
+        $country = $this->estimateCountry($r, $workspace);
         $oneBox = array_map(fn (array $row): array => [...$row, 'quantity' => intdiv((int) $row['quantity'], $packCount)], $expanded['rows']);
 
         return [

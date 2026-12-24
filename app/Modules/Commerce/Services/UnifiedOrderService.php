@@ -29,9 +29,12 @@ class UnifiedOrderService
     {
         $settings = StoreOrderSetting::forWorkspace($workspace->id);
         $precision = $settings->precision();
+        // Storefront orders pay the prices of the country they ship to; staff-made orders use the base prices staff see.
+        $pricing = app(CountryPricingService::class);
+        $priceCountry = ($data['source'] ?? null) === 'storefront_checkout' ? ($data['shipping_address']['country'] ?? null) : null;
         $groups = [];
         foreach ($data['groups'] as $selection) {
-            $product = Product::query()->where('workspace_id', $workspace->id)->with(['variants', 'tierPrices', 'colors'])->findOrFail($selection['product_id']);
+            $product = $pricing->productFor(Product::query()->where('workspace_id', $workspace->id)->with(['variants', 'tierPrices', 'colors'])->findOrFail($selection['product_id']), $priceCountry);
             if ($product->status !== 'active' || $product->visibility !== 'published') {
                 $this->invalid('groups', 'This product is unavailable.');
             }
@@ -121,7 +124,7 @@ class UnifiedOrderService
             $groups[] = $group;
         }
         foreach (collect($groups)->where('mode', 'wholesale')->groupBy('product_id') as $productId => $productGroups) {
-            $product = Product::query()->with('tierPrices')->findOrFail($productId);
+            $product = $pricing->productFor(Product::query()->with('tierPrices')->findOrFail($productId), $priceCountry);
             $quantity = $productGroups->sum('quantity');
             $standardGroups = $productGroups->filter(fn ($g) => empty($g['pack_snapshot']));
             // Pack prices apply to whole store-ratio packs only, not to hand-entered POS size quantities.
@@ -226,9 +229,10 @@ class UnifiedOrderService
         if (isset($data['shipping_method_id']) && ! $selected) {
             $this->invalid('shipping_method_id', 'This shipping method is unavailable for your destination and currency.');
         }
-        $shipping = $selected ? $this->shippingAmount($selected, $precision) : 0;
+        $freeShipping = Order::adjustmentsWaiveShipping($data['adjustments'] ?? []);
+        $shipping = $selected && ! $freeShipping ? $this->shippingAmount($selected, $precision) : 0;
 
-        return ['shipping_required' => true, 'weight' => $quote['weight_data'] ?? [], 'chargeable_weight_kg' => $selected?->chargeable_weight_kg, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => $selected?->shipping_method_id, 'delivery_method' => $selected?->method?->name, 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => $selected ? OrderMoney::decimal($shipping, $precision) : null, 'shipping_quote_required' => ! $selected, 'total' => $selected ? OrderMoney::decimal($subtotal + $shipping - $discount, $precision) : null, 'shipping_options' => $rates->map(fn ($rate) => ['id' => $rate->shipping_method_id, 'code' => $rate->method?->code, 'name' => $rate->method?->name ?? 'Shipping', 'currency' => $rate->currency, 'price' => OrderMoney::decimal($this->shippingAmount($rate, $precision), $precision)])->values()->all()];
+        return ['shipping_required' => true, 'weight' => $quote['weight_data'] ?? [], 'chargeable_weight_kg' => $selected?->chargeable_weight_kg, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => $selected?->shipping_method_id, 'delivery_method' => $selected?->method?->name, 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => $selected ? OrderMoney::decimal($shipping, $precision) : null, 'shipping_quote_required' => ! $selected, 'total' => $selected ? OrderMoney::decimal($subtotal + $shipping - $discount, $precision) : null, 'shipping_options' => $rates->map(fn ($rate) => ['id' => $rate->shipping_method_id, 'code' => $rate->method?->code, 'name' => $rate->method?->name ?? 'Shipping', 'currency' => $rate->currency, 'price' => OrderMoney::decimal($freeShipping ? 0 : $this->shippingAmount($rate, $precision), $precision), 'original_price' => OrderMoney::decimal($this->shippingAmount($rate, $precision), $precision)])->values()->all(), 'free_shipping' => $freeShipping];
     }
 
     public function create(Workspace $workspace, array $data): Order

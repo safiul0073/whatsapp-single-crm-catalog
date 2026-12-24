@@ -112,8 +112,16 @@
                         </a>
                     </div>
                     @if($zone->rates->contains('is_sample', true))
-                        <div class="px-6 py-3 bg-amber-50 border-b border-amber-200 text-sm text-amber-800">
-                            {{ __('Sample rates are only used for Open Deals estimates. They never price a live checkout.') }}
+                        <div class="px-6 py-3 bg-amber-50 border-b border-amber-200 text-sm text-amber-800 flex flex-wrap items-center justify-between gap-3">
+                            <span>{{ __('Sample rates are only used for Open Deals estimates. They never price a live checkout.') }}</span>
+                            <form action="{{ route('user.shipping.zones.rates.activate', $zone) }}" method="POST"
+                                data-confirm
+                                data-confirm-title="{{ __('Use these rates at checkout?') }}"
+                                data-confirm-message="{{ __('Customers in this zone will be charged these shipping prices.') }}"
+                                data-confirm-button="{{ __('Use at checkout') }}">
+                                @csrf
+                                <x-ui.button type="submit" variant="outline" size="sm">{{ __('Use these rates at checkout') }}</x-ui.button>
+                            </form>
                         </div>
                     @endif
                     

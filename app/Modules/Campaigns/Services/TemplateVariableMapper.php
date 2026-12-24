@@ -2,7 +2,9 @@
 
 namespace App\Modules\Campaigns\Services;
 
+use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Contacts\Models\Contact;
+use Illuminate\Support\Facades\Schema;
 
 class TemplateVariableMapper
 {
@@ -35,6 +37,7 @@ class TemplateVariableMapper
                 'country' => (string) ($contact->country ?? ''),
                 'location' => trim(implode(', ', array_filter([(string) ($contact->city ?? ''), (string) ($contact->country ?? '')]))),
                 'website' => (string) data_get($contact->custom_fields, 'website', ''),
+                'badge' => $this->badgeName($contact),
                 default => $this->resolveVariable($key, $contact, $variables),
             };
         }, $template);
@@ -68,6 +71,7 @@ class TemplateVariableMapper
                 'country' => (string) ($contact->country ?? ''),
                 'location' => trim(implode(', ', array_filter([(string) ($contact->city ?? ''), (string) ($contact->country ?? '')]))),
                 'website' => (string) data_get($contact->custom_fields, 'website', ''),
+                'badge' => $this->badgeName($contact),
                 default => (string) $value,
             };
         }
@@ -77,6 +81,23 @@ class TemplateVariableMapper
         }
 
         return '';
+    }
+
+    /**
+     * The name of the store customer badge this contact currently holds, or an empty string.
+     */
+    protected function badgeName(Contact $contact): string
+    {
+        if (! Schema::hasTable('commerce_customer_badge_awards')) {
+            return '';
+        }
+        $badge = Customer::query()
+            ->where('workspace_id', $contact->workspace_id)
+            ->where('contact_id', $contact->id)
+            ->with('currentBadgeAward.badge')
+            ->first()?->currentBadgeAward?->badge;
+
+        return $badge?->active ? (string) $badge->name : '';
     }
 
     protected function firstName(string $name): string

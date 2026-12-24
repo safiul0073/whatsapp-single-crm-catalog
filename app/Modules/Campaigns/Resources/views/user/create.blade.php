@@ -13,7 +13,10 @@
         $isEdit = $campaign !== null;
         $initialChannel = old('channel_account_id', $campaign?->channel_account_id ?? (request()->integer('channel_account_id') ?: null));
         $initialMode = old('message_type', $campaign?->message_type ?? ($campaign?->message_template_id ? 'template' : 'custom'));
-        $initialAudience = old('audience_type', in_array($campaign?->audience_type, ['contacts', 'groups', 'tags'], true) ? $campaign?->audience_type : 'groups');
+        $initialAudience = old('audience_type', in_array($campaign?->audience_type, ['contacts', 'groups', 'tags', 'badges'], true) ? $campaign?->audience_type : (in_array(request('audience_type'), ['badges', 'tags'], true) ? request('audience_type') : 'groups'));
+        $badgePlaceholder = '{'.'{badge}'.'}';
+        $customerBadges = $customerBadges ?? collect();
+        $initialAudienceIds = array_map('intval', (array) old('audience_ids', $campaign?->audience_ids ?? (array) request('audience_ids', [])));
         $initialSchedule = old('schedule', $campaign?->status?->value === 'scheduled' ? 'later' : ($campaign?->status?->value === 'draft' ? 'draft' : 'now'));
         $channelOptions = $channels->map(fn ($channel) => [
             'id' => $channel->id,
@@ -353,6 +356,9 @@
                         <option value="contacts" @selected($initialAudience === 'contacts')>{{ __('Selected contacts') }}</option>
                         <option value="groups" @selected($initialAudience === 'groups')>{{ __('Contact groups') }}</option>
                         <option value="tags" @selected($initialAudience === 'tags')>{{ __('Tags') }}</option>
+                        @if ($customerBadges->isNotEmpty())
+                            <option value="badges" @selected($initialAudience === 'badges')>{{ __('Customer badges') }}</option>
+                        @endif
                     </select>
                 </div>
 
@@ -368,6 +374,19 @@
                     @empty
                         <p class="form-hint">{{ __('No groups are available yet.') }}</p>
                     @endforelse
+                </div>
+
+                <div class="mt-4 grid gap-2 sm:grid-cols-2" x-show="audienceType === 'badges'">
+                    @foreach ($customerBadges as $customerBadge)
+                        <label class="check-row">
+                            <input type="checkbox" name="audience_ids[]" value="{{ $customerBadge->id }}" class="app-checkbox" :disabled="audienceType !== 'badges'" @checked(in_array($customerBadge->id, $initialAudienceIds, true))>
+                            <span class="min-w-0">
+                                <span class="block font-semibold text-title">{{ $customerBadge->name }}</span>
+                                <span class="block text-xs text-neutral-400">{{ trans_choice(':count customer holds this badge|:count customers hold this badge', $customerBadge->holders_count) }}</span>
+                            </span>
+                        </label>
+                    @endforeach
+                    <p class="form-hint sm:col-span-2">{{ __('Sends to every store customer who holds one of the chosen badges. Write :placeholder in a custom message to show the badge name.', ['placeholder' => $badgePlaceholder]) }}</p>
                 </div>
 
                 <div class="mt-4 grid gap-2 sm:grid-cols-2" x-show="audienceType === 'tags'">

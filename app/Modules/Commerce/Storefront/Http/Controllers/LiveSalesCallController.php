@@ -41,6 +41,20 @@ class LiveSalesCallController extends Controller
         return response()->json(['data' => $this->calls->present($this->calls->end($this->call($request, $id)))]);
     }
 
+    public function ping(LiveSalesCallRequest $request, int $id): JsonResponse
+    {
+        $call = $this->calls->ping($this->call($request, $id));
+
+        return response()->json(['data' => $this->calls->present($call) + ['signals' => $this->calls->signals($call, 'agent', $request->integer('after'))]]);
+    }
+
+    public function rejoin(LiveSalesCallRequest $request, int $id): JsonResponse
+    {
+        $call = $this->calls->rejoin($this->call($request, $id), 'customer');
+
+        return response()->json(['data' => $this->calls->present($call) + ['ice_servers' => $this->calls->iceServers($call->workspace_id, $call->visitor_id), 'after' => $this->calls->lastSignal($call, 'agent')]]);
+    }
+
     public function signal(LiveSalesCallRequest $request, int $id): JsonResponse
     {
         abort_unless(in_array($request->validated('type'), ['answer', 'candidate'], true), 422, 'Visitors send answers and candidates only.');

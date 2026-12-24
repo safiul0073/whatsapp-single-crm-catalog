@@ -5,15 +5,23 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
+use App\Modules\Commerce\Storefront\Models\Coupon;
+use App\Modules\Commerce\Storefront\Models\Customer;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
+use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class CartService
 {
@@ -59,7 +67,8 @@ class CartService
         if ($item->quantity > $available) {
             $this->outOfStock($available);
         }
-        $item->price_snapshot = $v->product->single_piece_price ?? $v->price;
+        $priced = app(CountryPricingService::class)->variant($v);
+        $item->price_snapshot = $priced->product->single_piece_price ?? $priced->price;
         $item->save();
         $group->update(['selection' => ['type' => 'retail', 'variant_id' => $v->id, 'quantity' => $item->quantity]]);
 
@@ -224,13 +233,14 @@ class CartService
             ])
             ->get()
             ->keyBy('id');
+        $pricing = app(CountryPricingService::class);
+        $pricing->preload($cart->workspace_id, $variants->pluck('product_id'));
+        $variants = $variants->map(fn (ProductVariant $variant): ProductVariant => $pricing->variant($variant));
 
         $groups = [];
         $orderGroups = [];
         $groupErrors = [];
         $modes = [];
-        $wholesaleQuantities = [];
-        $standardGroupIds = [];
         foreach (CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get() as $group) {
             $mode = match ($group->selection['type']) {
                 'retail', 'custom_pack' => 'retail',
@@ -261,29 +271,8 @@ class CartService
                 $groupErrors[] = ['item_id' => 'group-'.$group->id, 'group_id' => $group->id, 'message' => $error];
             }
         }
-        $standardPacks = [];
-        foreach (CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get() as $group) {
-            if (($group->selection['type'] ?? null) === 'standard_wholesale') {
-                $productId = (int) ($group->selection['product_id'] ?? 0);
-                $standardPacks[$productId] = ($standardPacks[$productId] ?? 0) + array_sum(array_column($group->selection['colors'] ?? [], 'box_count'));
-                $standardGroupIds[$group->id] = true;
-            }
-        }
-        foreach ($lines as $line) {
-            if (($modes[$line->group_id] ?? null) === 'wholesale') {
-                $wholesaleQuantities[$line->product_id] = ($wholesaleQuantities[$line->product_id] ?? 0) + $line->quantity;
-            }
-        }
-        // Pack-priced products: the price list total for all standard packs, split across those lines.
-        $packLineTotals = [];
-        foreach ($standardPacks as $productId => $packs) {
-            $product = $variants->first(fn ($variant) => $variant->product_id === $productId)?->product;
-            $total = $product?->usesPackPricing() ? $product->packTotalMinor($packs, $precision) : null;
-            if ($total !== null) {
-                $packLines = $lines->filter(fn ($line) => $line->product_id === $productId && isset($standardGroupIds[$line->group_id]));
-                $packLineTotals += OrderMoney::allocate($total, $packLines->mapWithKeys(fn ($line) => [$line->id => $line->quantity])->all());
-            }
-        }
+        $prices = $this->linePrices($lines, CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->get(), $variants, $modes, $precision);
+        $reserved = ProductVariant::reservedQuantities($variants->keys());
         $requiredStock = $lines->groupBy('variant_id')->map(fn ($rows) => $rows->sum('quantity'));
 
         if (app(PackSelectionService::class)->physicalBoxCount($orderGroups) > 500) {
@@ -299,17 +288,8 @@ class CartService
             if ($mode === 'unconfirmed') {
                 $warnings[] = ['item_id' => $line->id, 'message' => 'Confirm this legacy selection as retail, or remove it and rebuild a wholesale pack.'];
             }
-            $available = $variant && $p && $p->status === 'active' && $p->visibility === 'published'
-                && ($ws ? $p->isWholesaleEnabled() : $p->isRetailEnabled())
-                && $variant->status === 'active';
-            $stock = $available ? $variant->availableQuantity((int) (ProductVariant::reservedQuantities([$variant->id])[$variant->id] ?? 0)) : 0;
-            $tier = $ws && $p ? $p->tierPrices->sortByDesc('min_quantity')->first(fn ($t) => ($wholesaleQuantities[$p->id] ?? 0) >= $t->min_quantity && ($t->max_quantity === null || ($wholesaleQuantities[$p->id] ?? 0) <= $t->max_quantity)) : null;
-            $price = $available ? OrderMoney::minor($ws ? ($tier?->unit_price ?? $p->wholesale_price ?? 0) : ($p->single_piece_price ?? $variant->price), $precision) : 0;
-            $lineTotal = $price * $line->quantity;
-            if ($available && isset($packLineTotals[$line->id])) {
-                $lineTotal = $packLineTotals[$line->id];
-                $price = intdiv($lineTotal, max(1, $line->quantity));
-            }
+            ['available' => $available, 'price' => $price, 'total' => $lineTotal] = $prices[$line->id];
+            $stock = $available ? $variant->availableQuantity((int) ($reserved[$variant->id] ?? 0)) : 0;
             if ($ws && $price <= 0) {
                 $warnings[] = ['item_id' => $line->id, 'message' => 'Wholesale price is unavailable.'];
             }
@@ -343,8 +323,8 @@ class CartService
                 'retailer_id' => $variant?->meta_retailer_id,
                 'quantity' => $line->quantity,
                 'price' => OrderMoney::decimal($price, $precision),
-                'minor_total' => $available ? $lineTotal : 0,
-                'line_total' => OrderMoney::decimal($available ? $lineTotal : 0, $precision),
+                'minor_total' => $lineTotal,
+                'line_total' => OrderMoney::decimal($lineTotal, $precision),
                 'shipping_included' => $ws,
                 'stock' => $stock,
                 'mode' => $mode,
@@ -355,7 +335,11 @@ class CartService
             ];
         }
         $subtotal = array_sum(array_column($items, 'minor_total'));
-        $discount = app(CouponService::class)->discount($cart->workspace_id, $cart->coupon_code, $items, $precision, $cart->customer_id);
+        $badges = app(CustomerBadgeService::class);
+        $badge = $cart->customer_id ? $badges->current(Customer::query()->where('workspace_id', $cart->workspace_id)->findOrFail($cart->customer_id)) : null;
+        $badgeDiscount = $badges->discountMinor($badge, $items, $precision);
+        [$discount, $couponCode, $discountEndsAt] = $this->couponDiscount($cart, $this->withoutBadgeDiscount($badge, $items, $badgeDiscount), $precision);
+        $freeShipping = $badges->freeShipping($badge, $subtotal - $badgeDiscount, $precision);
 
         foreach ($groups as &$group) {
             $group['items'] = array_values(array_filter($items, fn ($item) => $item['group_id'] === $group['id']));
@@ -365,7 +349,163 @@ class CartService
         }
         unset($group);
 
-        return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $cart->coupon_code, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $discount, $precision), 'warnings' => $warnings];
+        return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $couponCode, 'discount_ends_at' => $discountEndsAt, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'badge' => $badges->summary($badge), 'badge_discount' => OrderMoney::decimal($badgeDiscount, $precision), 'free_shipping' => $freeShipping, 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $badgeDiscount - $discount, $precision), 'warnings' => $warnings];
+    }
+
+    /**
+     * What each cart's items cost now, before discounts, priced exactly as summary() prices them but for
+     * many carts at once. Reads only.
+     *
+     * @param  Collection<int, string|null>  $countries  the shopper's country, keyed by cart id
+     * @return array<int, string>
+     */
+    public function subtotals(int $workspace, Collection $countries): array
+    {
+        if ($countries->isEmpty()) {
+            return [];
+        }
+        $precision = StoreOrderSetting::forWorkspace($workspace)->precision();
+        $lines = CartItem::query()->whereIn('cart_id', $countries->keys())->get()->groupBy('cart_id');
+        $groups = CartGroup::query()->whereIn('cart_id', $countries->keys())->whereNull('removed_at')->get()->groupBy('cart_id');
+        $variants = ProductVariant::query()->where('workspace_id', $workspace)->whereIn('id', $lines->flatten()->pluck('variant_id')->unique())->with('product.tierPrices')->get()->keyBy('id');
+        $pricing = app(CountryPricingService::class);
+        $packs = app(PackSelectionService::class);
+
+        return $countries->map(fn (?string $country, int $cartId): string => $pricing->during($country, function () use ($workspace, $cartId, $lines, $groups, $variants, $pricing, $packs, $precision): string {
+            $cartLines = $lines->get($cartId, collect());
+            $cartGroups = $groups->get($cartId, collect());
+            $pricing->preload($workspace, $variants->pluck('product_id'));
+            $cartVariants = $variants->toBase()->only($cartLines->pluck('variant_id')->all())->map(fn (ProductVariant $variant): ProductVariant => $pricing->variant($variant));
+            $modes = $cartGroups->mapWithKeys(function (CartGroup $group) use ($cartVariants, $packs): array {
+                $lot = $group->selection['type'] === 'whole_lot' ? $cartVariants->firstWhere('product_id', (int) ($group->selection['product_id'] ?? 0))?->product : null;
+
+                return [$group->id => match ($group->selection['type']) {
+                    'retail', 'custom_pack' => 'retail',
+                    'whole_lot' => ($lot ? $packs->lotMode($lot) : null) ?? 'retail',
+                    default => 'wholesale',
+                }];
+            })->all();
+
+            return OrderMoney::decimal(array_sum(array_column($this->linePrices($cartLines, $cartGroups, $cartVariants, $modes, $precision), 'total')), $precision);
+        }))->all();
+    }
+
+    /**
+     * The current price of every line, with quantity discounts and pack prices. A line that can no longer be bought costs 0.
+     *
+     * @param  Collection<int, CartItem>  $lines
+     * @param  Collection<int, CartGroup>  $groups
+     * @param  Collection<int, ProductVariant>  $variants  keyed by id, priced for the shopper's country
+     * @param  array<int, string>  $modes  retail or wholesale, keyed by group id
+     * @return array<int, array{available: bool, price: int, total: int}>
+     */
+    private function linePrices(Collection $lines, Collection $groups, Collection $variants, array $modes, int $precision): array
+    {
+        $standardPacks = [];
+        $standardGroupIds = [];
+        foreach ($groups as $group) {
+            if (($group->selection['type'] ?? null) === 'standard_wholesale') {
+                $productId = (int) ($group->selection['product_id'] ?? 0);
+                $standardPacks[$productId] = ($standardPacks[$productId] ?? 0) + array_sum(array_column($group->selection['colors'] ?? [], 'box_count'));
+                $standardGroupIds[$group->id] = true;
+            }
+        }
+        $wholesaleQuantities = [];
+        foreach ($lines as $line) {
+            if (($modes[$line->group_id] ?? null) === 'wholesale') {
+                $wholesaleQuantities[$line->product_id] = ($wholesaleQuantities[$line->product_id] ?? 0) + $line->quantity;
+            }
+        }
+        // Pack-priced products: the price list total for all standard packs, split across those lines.
+        $packLineTotals = [];
+        foreach ($standardPacks as $productId => $packs) {
+            $product = $variants->first(fn ($variant) => $variant->product_id === $productId)?->product;
+            $total = $product?->usesPackPricing() ? $product->packTotalMinor($packs, $precision) : null;
+            if ($total !== null) {
+                $packLines = $lines->filter(fn ($line) => $line->product_id === $productId && isset($standardGroupIds[$line->group_id]));
+                $packLineTotals += OrderMoney::allocate($total, $packLines->mapWithKeys(fn ($line) => [$line->id => $line->quantity])->all());
+            }
+        }
+
+        $prices = [];
+        foreach ($lines as $line) {
+            $variant = $variants->get($line->variant_id);
+            $p = $variant?->product;
+            $ws = ($modes[$line->group_id] ?? null) === 'wholesale';
+            $available = $variant && $p && $p->status === 'active' && $p->visibility === 'published'
+                && ($ws ? $p->isWholesaleEnabled() : $p->isRetailEnabled())
+                && $variant->status === 'active';
+            $tier = $ws && $p ? $p->tierPrices->sortByDesc('min_quantity')->first(fn ($t) => ($wholesaleQuantities[$p->id] ?? 0) >= $t->min_quantity && ($t->max_quantity === null || ($wholesaleQuantities[$p->id] ?? 0) <= $t->max_quantity)) : null;
+            $price = $available ? OrderMoney::minor($ws ? ($tier?->unit_price ?? $p->wholesale_price ?? 0) : ($p->single_piece_price ?? $variant->price), $precision) : 0;
+            $total = $price * $line->quantity;
+            if ($available && isset($packLineTotals[$line->id])) {
+                $total = $packLineTotals[$line->id];
+                $price = intdiv($total, max(1, $line->quantity));
+            }
+            $prices[$line->id] = ['available' => $available, 'price' => $price, 'total' => $total];
+        }
+
+        return $prices;
+    }
+
+    /**
+     * The coupon discount, the code that gave it and, for a Live Chat discount, when its timer ends.
+     * A Live Chat discount that has ended is left out, so its cart can still be opened and paid for.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return array{0: int, 1: string|null, 2: string|null}
+     */
+    private function couponDiscount(Cart $cart, array $items, int $precision): array
+    {
+        if (! $cart->coupon_code) {
+            return [0, null, null];
+        }
+        $offer = Coupon::query()->where('workspace_id', $cart->workspace_id)->where('code', $cart->coupon_code)
+            ->whereIn('id', LiveSalesProposal::query()->where('workspace_id', $cart->workspace_id)->whereNotNull('coupon_id')->select('coupon_id'))->first();
+        try {
+            $discount = app(CouponService::class)->discount($cart->workspace_id, $cart->coupon_code, $items, $precision, $cart->customer_id);
+        } catch (HttpException $e) {
+            if ($offer) {
+                return [0, null, null];
+            }
+            throw $e;
+        }
+
+        return [$discount, $cart->coupon_code, $offer?->expires_at?->toIso8601String()];
+    }
+
+    /**
+     * Adds a wholesale pack selection to the cart. Call inside a transaction with the cart row locked.
+     *
+     * @param  array{type: string, product_id: int, colors: list<array{color_id: int, box_count: int}>}  $selection
+     */
+    public function addPacks(Cart $cart, array $selection): CartGroup
+    {
+        $expanded = app(PackSelectionService::class)->validate($cart->workspace_id, $selection);
+        abort_if(CartGroup::query()->where('cart_id', $cart->id)->whereNull('removed_at')->count() >= 50, 422, 'Cart is full.');
+        $group = CartGroup::query()->create(['workspace_id' => $cart->workspace_id, 'cart_id' => $cart->id, 'selection' => $expanded['selection']]);
+        foreach ($expanded['rows'] as $row) {
+            CartItem::query()->create(['workspace_id' => $cart->workspace_id, 'cart_id' => $cart->id, 'group_id' => $group->id, ...Arr::except($row, 'mode')]);
+        }
+
+        return $group;
+    }
+
+    /**
+     * Cart lines with the badge discount taken off, so a coupon applies to what is left.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function withoutBadgeDiscount(?CustomerBadge $badge, array $items, int $badgeDiscount): array
+    {
+        if (! $badge || $badgeDiscount <= 0) {
+            return $items;
+        }
+        $lines = array_filter(app(CustomerBadgeService::class)->eligibleLines($badge, $items), fn (int $total): bool => $total > 0);
+        $shares = OrderMoney::allocate($badgeDiscount, $lines);
+
+        return array_map(fn (array $item): array => [...$item, 'minor_total' => $item['minor_total'] - ($shares[$item['id']] ?? 0)], $items);
     }
 
     private function lotMode(int $workspace, int $productId): string

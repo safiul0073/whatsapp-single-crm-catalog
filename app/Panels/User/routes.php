@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\TwoFactorController;
+use App\Panels\User\Controllers\AlertController;
 use App\Panels\User\Controllers\DashboardController;
 use App\Panels\User\Controllers\GlobalSearchController;
 use App\Panels\User\Controllers\ProfileController;
@@ -32,5 +33,11 @@ Route::post('two-factor/disable', [TwoFactorController::class, 'disable'])->name
 Route::get('system-notifications', [SystemNotificationController::class, 'index'])->name('system-notifications.index');
 Route::get('system-notifications/unread-count', [SystemNotificationController::class, 'unreadCount'])->name('system-notifications.unread-count');
 Route::get('system-notifications/recent', [SystemNotificationController::class, 'recent'])->name('system-notifications.recent');
+Route::get('system-notifications/alerts', [AlertController::class, 'recent'])->name('system-notifications.alerts');
+Route::get('system-notifications/settings', [AlertController::class, 'edit'])->name('system-notifications.settings');
+Route::put('system-notifications/settings', [AlertController::class, 'update'])->name('system-notifications.settings.update');
+Route::post('system-notifications/push', [AlertController::class, 'subscribe'])->middleware('throttle:20,1,alerts-push')->name('system-notifications.push.subscribe');
+Route::delete('system-notifications/push', [AlertController::class, 'unsubscribe'])->middleware('throttle:20,1,alerts-push')->name('system-notifications.push.unsubscribe');
+Route::post('system-notifications/push/test', [AlertController::class, 'test'])->middleware('throttle:5,1,alerts-push-test')->name('system-notifications.push.test');
 Route::post('system-notifications/{notification}/mark-read', [SystemNotificationController::class, 'markRead'])->name('system-notifications.mark-read');
 Route::post('system-notifications/mark-all-read', [SystemNotificationController::class, 'markAllRead'])->name('system-notifications.mark-all-read');

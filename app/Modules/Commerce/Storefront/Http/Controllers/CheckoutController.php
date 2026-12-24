@@ -12,14 +12,12 @@ use App\Modules\Commerce\Storefront\Http\Requests\CheckoutRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\GuestCheckoutRequest;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CheckoutSubmission;
-use App\Modules\Commerce\Storefront\Models\Coupon;
-use App\Modules\Commerce\Storefront\Models\CouponUsage;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
+use App\Modules\Commerce\Storefront\Services\CartCheckoutService;
 use App\Modules\Commerce\Storefront\Services\CartService;
-use App\Modules\Commerce\Storefront\Services\LiveSalesProposalService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\Commerce\Storefront\Services\RewardWalletService;
-use App\Modules\Contacts\Models\Contact;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +26,7 @@ use Illuminate\Support\Str;
 
 class CheckoutController extends Controller
 {
-    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions) {}
+    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private CartCheckoutService $checkout, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions) {}
 
     public function methods(Request $r): JsonResponse
     {
@@ -40,16 +38,8 @@ class CheckoutController extends Controller
         $c = $r->attributes->get('store_customer');
         $cart = $this->carts->resolve($r, true);
         abort_unless($cart->customer_id === $c->id, 422, 'Merge your cart before checkout.');
-        $s = $this->cartSummary($cart);
         $a = CustomerAddress::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->findOrFail($r->integer('address_id'));
-        $data = ['source' => 'storefront_checkout', 'draft' => false, 'contact_id' => $c->contact_id, 'customer_reference' => 'storefront:'.$c->id, 'shipping_address' => $a->address, 'shipping_method_id' => $r->input('shipping_method_id'), 'groups' => $this->carts->checkoutGroups($cart)];
-        $data['adjustments'] = $this->couponAdjustments($cart, $s);
-        $payable = OrderMoney::minor($s['total'], $s['precision']);
-        $welcome = $this->referrals->welcomeDiscount($c, $payable, $s['precision']);
-        if ($welcome > 0) {
-            $data['adjustments'][] = ['type' => 'referral_welcome', 'amount' => OrderMoney::decimal($welcome, $s['precision']), 'currency' => $s['currency'], 'reference' => 'referral'];
-            $payable -= $welcome;
-        }
+        ['data' => $data, 'payable' => $payable, 'summary' => $s] = $this->checkout->customerOrder($cart, $c, $a->address, $r->input('shipping_method_id'));
         $available = $this->wallet->redeemable($c->workspace_id, $c->id, $payable, $s['precision']);
         $rewards = ['balance' => OrderMoney::decimal($this->wallet->balance($c->workspace_id, $c->id), $s['precision']), 'available' => OrderMoney::decimal($available, $s['precision']), 'max_percent' => $this->referrals->settings($c->workspace_id)->max_redeem_percent, 'applied' => '0', 'applied_minor' => 0];
         if ($r->boolean('use_rewards') && $available > 0) {
@@ -64,24 +54,13 @@ class CheckoutController extends Controller
     }
 
     /**
-     * Guest orders carry the typed name, phone and address; the order service finds or creates the contact by phone.
-     *
      * @return array{0: Cart, 1: array<string, mixed>}
      */
     private function guestData(GuestCheckoutRequest $r): array
     {
-        $workspace = $r->attributes->get('store_workspace')->id;
         $cart = $this->carts->resolve($r, true);
         abort_unless($cart->customer_id === null, 422, 'Sign in to check out this cart.');
-        $s = $this->cartSummary($cart);
-        $address = $r->validated('shipping_address');
-        $blocked = Contact::query()->where('workspace_id', $workspace)->where('phone', $address['phone'])->whereNotNull('blocked_at')->exists();
-        abort_if($blocked, 403, 'This phone number cannot place orders.');
-        if ($cart->coupon_code) {
-            $coupon = Coupon::query()->where('workspace_id', $workspace)->where('code', $cart->coupon_code)->first();
-            abort_if($coupon?->per_customer_limit !== null, 422, 'Sign in to use this coupon.');
-        }
-        $data = ['source' => 'storefront_checkout', 'draft' => false, 'customer' => ['name' => $address['name'], 'phone' => $address['phone'], 'email' => $r->validated('email')], 'customer_reference' => 'storefront:guest', 'shipping_address' => $address, 'shipping_method_id' => $r->input('shipping_method_id'), 'groups' => $this->carts->checkoutGroups($cart), 'adjustments' => $this->couponAdjustments($cart, $s)];
+        $data = $this->checkout->guestOrder($cart, $r->validated('shipping_address'), $r->validated('email'), $r->input('shipping_method_id'));
         if ($data['adjustments'] === []) {
             unset($data['adjustments']);
         }
@@ -90,29 +69,23 @@ class CheckoutController extends Controller
     }
 
     /**
-     * @return array<string, mixed>
+     * Nobody pays more than the last total they saw: the preview takes an ended discount off the
+     * cart, and an order placed before that is refused.
+     *
+     * @param  array<string, mixed>  $data
      */
-    private function cartSummary(Cart $cart): array
+    private function assertDiscountOpen(Cart $cart, array $data): void
     {
-        $s = $this->carts->summary($cart);
-        abort_unless(count($s['items']) > 0 && ! $s['warnings'], 422, 'Review unavailable items in your cart.');
-
-        return $s;
-    }
-
-    /**
-     * @param  array<string, mixed>  $s
-     * @return list<array<string, mixed>>
-     */
-    private function couponAdjustments(Cart $cart, array $s): array
-    {
-        return $cart->coupon_code ? [['type' => 'coupon', 'amount' => $s['discount'], 'currency' => $s['currency'], 'reference' => $cart->coupon_code]] : [];
+        abort_if($this->checkout->discountEnded($cart, $data), 422, 'Your discount has ended. Go back and check the new total before you order.');
     }
 
     public function preview(CheckoutRequest $r): JsonResponse
     {
         return DB::transaction(function () use ($r): JsonResponse {
-            [, $data, $rewards] = $this->data($r);
+            [$cart, $data, $rewards] = $this->data($r);
+            if ($this->checkout->discountEnded($cart, $data)) {
+                $cart->update(['coupon_code' => null]);
+            }
             unset($rewards['applied_minor']);
 
             $workspace = $r->attributes->get('store_workspace');
@@ -138,7 +111,7 @@ class CheckoutController extends Controller
             $w = $r->attributes->get('store_workspace');
             $c = $r->attributes->get('store_customer');
             Workspace::query()->lockForUpdate()->findOrFail($w->id);
-            $hash = hash('sha256', json_encode([$r->validated(), hash('sha256', (string) $r->header('X-Cart-Token'))], JSON_THROW_ON_ERROR));
+            $hash = hash('sha256', json_encode([$r->safe()->except('marketing_consent'), hash('sha256', (string) $r->header('X-Cart-Token'))], JSON_THROW_ON_ERROR));
             $submission = CheckoutSubmission::query()->where('workspace_id', $w->id)->where('customer_id', $c->id)->where('key', $key)->first();
             if ($submission) {
                 abort_unless(hash_equals($submission->request_hash, $hash), 409, 'This idempotency key has different contents.');
@@ -148,24 +121,14 @@ class CheckoutController extends Controller
             $method = $r->filled('payment_method_id') ? collect(StoreOrderSetting::paymentMethods($w->id, true))->firstWhere('id', $r->input('payment_method_id')) : null;
             abort_unless($method || $r->boolean('hold'), 422, 'Choose an available manual payment method.');
             [$cart, $data, $rewards] = $this->data($r);
+            $this->assertDiscountOpen($cart, $data);
             $data['submission_reference'] = $key;
-            $preview = $this->orders->preview($w, $data);
-            abort_if($preview['shipping_quote_required'], 422, 'No shipping rate covers this address.');
-            $order = $this->orders->create($w, $data);
-            if ($method) {
-                $order->update(['provider_payload' => array_merge($order->provider_payload ?? [], ['manual_payment_method_id' => $method['id']])]);
-            }
+            $order = $this->checkout->place($w, $cart, $data, $c, $method['id'] ?? null);
             CheckoutSubmission::query()->create(['workspace_id' => $w->id, 'customer_id' => $c->id, 'key' => $key, 'request_hash' => $hash, 'payload' => $data, 'order_id' => $order->id]);
-            if ($cart->coupon_code) {
-                $coupon = Coupon::query()->where('workspace_id', $w->id)->where('code', $cart->coupon_code)->firstOrFail();
-                CouponUsage::query()->create(['workspace_id' => $w->id, 'coupon_id' => $coupon->id, 'customer_id' => $c->id, 'order_id' => $order->id]);
-            }
             if ($rewards['applied_minor'] > 0) {
                 $this->wallet->post($w->id, $c->id, -$rewards['applied_minor'], 'redeem', 'redeem:order:'.$order->id, $order, 'Used on order '.$order->number);
             }
-            $this->referrals->orderPlaced($order, $c);
-            $cart->update(['completed_at' => now()]);
-            app(LiveSalesProposalService::class)->orderPlaced($cart, $order);
+            $this->saveConsent($r, $order);
             $client = $this->conversions->clientContext($r);
             DB::afterCommit(fn () => rescue(fn () => MetaConversionsService::rememberClient($order, $client), report: true));
 
@@ -173,10 +136,21 @@ class CheckoutController extends Controller
         }, 3);
     }
 
+    /** The box under the order total: ticking it is a yes, leaving it empty changes nothing. */
+    private function saveConsent(Request $r, Order $order): void
+    {
+        if ($r->boolean('marketing_consent') && $order->contact) {
+            app(ContactConsentService::class)->grantIfUnset($order->contact, ContactConsentService::BY_CHECKOUT);
+        }
+    }
+
     public function guestPreview(GuestCheckoutRequest $r): JsonResponse
     {
         return DB::transaction(function () use ($r): JsonResponse {
-            [, $data] = $this->guestData($r);
+            [$cart, $data] = $this->guestData($r);
+            if ($this->checkout->discountEnded($cart, $data)) {
+                $cart->update(['coupon_code' => null]);
+            }
             $workspace = $r->attributes->get('store_workspace');
 
             return response()->json(['data' => [...$this->orders->preview($workspace, $data), 'hold_hours' => (int) StoreOrderSetting::forWorkspace($workspace->id)->reservation_hours]]);
@@ -198,7 +172,7 @@ class CheckoutController extends Controller
         return DB::transaction(function () use ($r, $key): JsonResponse {
             $w = $r->attributes->get('store_workspace');
             Workspace::query()->lockForUpdate()->findOrFail($w->id);
-            $hash = hash('sha256', json_encode([$r->validated(), hash('sha256', (string) $r->header('X-Cart-Token'))], JSON_THROW_ON_ERROR));
+            $hash = hash('sha256', json_encode([$r->safe()->except('marketing_consent'), hash('sha256', (string) $r->header('X-Cart-Token'))], JSON_THROW_ON_ERROR));
             $submission = CheckoutSubmission::query()->where('workspace_id', $w->id)->whereNull('customer_id')->where('key', $key)->first();
             if ($submission) {
                 abort_unless(hash_equals($submission->request_hash, $hash), 409, 'This idempotency key has different contents.');
@@ -208,20 +182,11 @@ class CheckoutController extends Controller
             $method = $r->filled('payment_method_id') ? collect(StoreOrderSetting::paymentMethods($w->id, true))->firstWhere('id', $r->input('payment_method_id')) : null;
             abort_unless($method || $r->boolean('hold'), 422, 'Choose an available manual payment method.');
             [$cart, $data] = $this->guestData($r);
+            $this->assertDiscountOpen($cart, $data);
             $data['submission_reference'] = $key;
-            $preview = $this->orders->preview($w, $data);
-            abort_if($preview['shipping_quote_required'], 422, 'No shipping rate covers this address.');
-            $order = $this->orders->create($w, $data);
-            if ($method) {
-                $order->update(['provider_payload' => array_merge($order->provider_payload ?? [], ['manual_payment_method_id' => $method['id']])]);
-            }
+            $order = $this->checkout->place($w, $cart, $data, null, $method['id'] ?? null);
             CheckoutSubmission::query()->create(['workspace_id' => $w->id, 'customer_id' => null, 'key' => $key, 'request_hash' => $hash, 'payload' => $data, 'order_id' => $order->id]);
-            if ($cart->coupon_code) {
-                $coupon = Coupon::query()->where('workspace_id', $w->id)->where('code', $cart->coupon_code)->firstOrFail();
-                CouponUsage::query()->create(['workspace_id' => $w->id, 'coupon_id' => $coupon->id, 'customer_id' => null, 'order_id' => $order->id]);
-            }
-            $cart->update(['completed_at' => now()]);
-            app(LiveSalesProposalService::class)->orderPlaced($cart, $order);
+            $this->saveConsent($r, $order);
             $client = $this->conversions->clientContext($r);
             DB::afterCommit(fn () => rescue(fn () => MetaConversionsService::rememberClient($order, $client), report: true));
 

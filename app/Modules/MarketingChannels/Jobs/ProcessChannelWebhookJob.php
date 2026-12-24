@@ -14,6 +14,7 @@ use App\Modules\Commerce\Services\OrderReceiptReplyService;
 use App\Modules\Contacts\Enums\ContactOptInStatus;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Crm\Services\CRMLeadService;
 use App\Modules\Inbox\Enums\ConversationStatus;
 use App\Modules\Inbox\Enums\MessageStatus;
@@ -309,6 +310,11 @@ class ProcessChannelWebhookJob implements ShouldQueue
         }
 
         if ($this->isInformationalNotice($payload)) {
+            return [];
+        }
+
+        // "STOP" and "START" change what the customer gets; an automatic reply would only bother them.
+        if ($account->provider === 'whatsapp' && $identity->contact && app(ContactConsentService::class)->applyReply($identity->contact, 'whatsapp', $body)) {
             return [];
         }
 

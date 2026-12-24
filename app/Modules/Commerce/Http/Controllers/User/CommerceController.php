@@ -39,6 +39,7 @@ use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\PaymentReceiver;
+use App\Modules\Commerce\Models\PriceCountry;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
@@ -62,11 +63,15 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
+use App\Modules\Commerce\Storefront\Services\OpenCartService;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
 use App\Modules\Contacts\Models\Contact;
+use App\Modules\Contacts\Services\ContactService;
 use App\Modules\Inbox\Models\Conversation;
 use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
@@ -274,9 +279,12 @@ class CommerceController extends Controller
     public function duplicate(Request $request, Product $product): RedirectResponse
     {
         $this->assertWorkspace($request, $product->workspace_id);
-        $copy = $this->products->duplicate($product);
+        $asNewColor = $request->boolean('as_new_color');
+        $copy = $this->products->duplicate($product, $asNewColor);
 
-        return redirect()->route('user.commerce.products.edit', ['product' => $copy, 'step' => 1])->with('success', __('Product duplicated as a draft. Update what is different, set its stock, then publish it.'));
+        return redirect()->route('user.commerce.products.edit', ['product' => $copy, 'step' => 1])->with('success', $asNewColor
+            ? __('Copied as a draft for a new color. Add its photos, color, sizes, stock, weight and SKU, then publish it.')
+            : __('Product duplicated as a draft. Update what is different, set its stock, then publish it.'));
     }
 
     public function destroy(Request $request, Product $product): RedirectResponse
@@ -909,9 +917,13 @@ class CommerceController extends Controller
         $workspace = $this->workspaces->current($request->user());
 
         $query = Customer::query()
-            ->with(['contact', 'addresses'])
+            ->with(['contact', 'addresses', 'currentBadgeAward.badge'])
             ->withCount('orders')
             ->where('workspace_id', $workspace->id);
+
+        if ($request->filled('badge')) {
+            $query->whereHas('currentBadgeAward', fn ($q) => $q->where('badge_id', $request->integer('badge')));
+        }
 
         if ($request->filled('search')) {
             $search = addcslashes(trim($request->string('search')->toString()), '\\%_');
@@ -955,10 +967,11 @@ class CommerceController extends Controller
             ->groupBy('contact_id', 'currency')
             ->get()
             ->groupBy('contact_id');
+        $cartPieces = app(OpenCartService::class)->pieces($workspace->id, $customers->pluck('id'));
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
-                'html' => view('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending])->render(),
+                'html' => view('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending, 'cartPieces' => $cartPieces])->render(),
                 'pagination' => $customers->hasPages() ? $customers->links()->toHtml() : '',
                 'total' => $customers->total(),
                 'first' => $customers->firstItem(),
@@ -969,6 +982,8 @@ class CommerceController extends Controller
         return view('commerce::user.customers', [
             'customers' => $customers,
             'spending' => $spending,
+            'cartPieces' => $cartPieces,
+            'badges' => CustomerBadge::query()->where('workspace_id', $workspace->id)->orderBy('rank')->get(['id', 'name']),
         ]);
     }
 
@@ -1094,7 +1109,7 @@ class CommerceController extends Controller
     {
         $this->assertWorkspace($request, $customer->workspace_id);
 
-        $customer->load(['contact', 'addresses']);
+        $customer->load(['contact', 'addresses', 'currentBadgeAward.badge']);
         $orders = Order::query()
             ->where('workspace_id', $customer->workspace_id)
             ->where('contact_id', $customer->contact_id)
@@ -1112,6 +1127,8 @@ class CommerceController extends Controller
         return view('commerce::user.customer-detail', [
             'customer' => $customer,
             'orders' => $orders,
+            'badgeProgress' => app(CustomerBadgeService::class)->progress($customer),
+            'openCarts' => app(OpenCartService::class)->forCustomer($customer),
         ]);
     }
 
@@ -1358,6 +1375,7 @@ class CommerceController extends Controller
             'product' => $product,
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'step' => $step,
+            'packCountries' => $step === 6 ? $this->packCountries($product) : null,
             'wholesaleEnabled' => $wholesaleEnabled,
             'kinds' => $kinds,
             'productKind' => $product ? $product->selling_mode : (in_array($request->query('mode'), $kinds, true) ? $request->query('mode') : $kinds[0]),
@@ -1371,8 +1389,34 @@ class CommerceController extends Controller
             'variantPresets' => VariantPreset::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),
             'variantPreview' => $product ? $this->products->variantPreview($product) : [],
             'readinessIssues' => $product ? app(ProductReadinessService::class)->issues($product) : [],
+            'readinessWarnings' => $product ? app(ProductReadinessService::class)->warnings($product) : [],
             'featureIcons' => app(FeatureIconCatalog::class)->presets($workspace->id),
         ]);
+    }
+
+    /**
+     * The pack price list with its country prices. `factor` turns a normal pack price into the price a country
+     * pays while its own box is empty.
+     *
+     * @return array{rows: list<array{packs: int, price: string, countries: array<string, string>}>, countries: list<array{code: string, factor: float}>, names: array<string, string>}
+     */
+    protected function packCountries(Product $product): array
+    {
+        $setups = PriceCountry::query()->where('workspace_id', $product->workspace_id)
+            ->with(['productPrices' => fn ($query) => $query->where('product_id', $product->id)])->orderBy('country_code')->get();
+
+        return [
+            'rows' => array_map(fn (array $row): array => [...$row, 'countries' => $setups
+                ->mapWithKeys(fn (PriceCountry $setup): array => [$setup->country_code => (string) ($setup->productPrices->first()?->pack_prices[$row['packs']] ?? '')])->all()], $product->packPrices()),
+            'countries' => $setups->map(function (PriceCountry $setup) use ($product): array {
+                $wholesale = $setup->productPrices->first()?->wholesale_price;
+
+                return ['code' => $setup->country_code, 'factor' => $wholesale !== null && (float) $product->wholesale_price > 0
+                    ? (float) $wholesale / (float) $product->wholesale_price
+                    : 1 + (float) $setup->wholesale_percent / 100];
+            })->all(),
+            'names' => array_map(fn (array $option): string => $option['name'], app(ContactService::class)->countryOptions()),
+        ];
     }
 
     protected function assertWorkspace(Request $request, int $workspaceId): void

@@ -21,6 +21,7 @@ class LiveSalesCallRequest extends FormRequest
         return [
             'media' => ['nullable', 'in:audio,video'],
             'type' => ['nullable', 'in:offer,answer,candidate'],
+            'after' => ['nullable', 'integer', 'min:0'],
             'payload' => ['nullable', 'array'],
             'payload.type' => ['nullable', 'in:offer,answer'],
             'payload.sdp' => ['nullable', 'string', 'max:20000'],

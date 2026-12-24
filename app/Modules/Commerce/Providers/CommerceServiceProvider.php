@@ -10,13 +10,17 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
 use App\Modules\Commerce\Models\ProductMedia;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Console\ImportLegacy;
 use App\Modules\Commerce\Storefront\Console\ProvisionStore;
+use App\Modules\Commerce\Storefront\Console\RecalculateCustomerBadges;
 use App\Modules\Commerce\Storefront\Console\RefreshProductRatings;
 use App\Modules\Commerce\Storefront\Console\SeasonalCategories;
+use App\Modules\Commerce\Storefront\Jobs\RefreshCustomerBadges;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
+use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\LiveStream;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
@@ -33,6 +37,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class CommerceServiceProvider extends BasePanelModuleProvider
 {
@@ -41,6 +46,11 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         Route::middleware('api')->group(__DIR__.'/../Routes/storefront.php');
         RateLimiter::for('storefront', fn ($r) => self::storefrontLimit($r, 240));
         RateLimiter::for('storefront-auth', fn ($r) => Limit::perMinute(20)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-tools', fn ($r) => Limit::perMinute(120)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-live', fn ($r) => Limit::perMinute(120)->by(self::storefrontVisitorKey($r)));
+        RateLimiter::for('storefront-calls', fn ($r) => Limit::perMinute(240)->by(self::storefrontVisitorKey($r)));
+        RateLimiter::for('storefront-proposals', fn ($r) => Limit::perMinute(60)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-trend-lab', fn ($r) => Limit::perMinute(60)->by(self::storefrontClientKey($r)));
         Workspace::created(function ($workspace): void {
             if (Schema::hasTable('commerce_store_domains')) {
                 app(ProvisionStoreService::class)->provision($workspace);
@@ -54,6 +64,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
                 }
             }
         });
+        Customer::created(fn (Customer $customer) => RefreshCustomerBadges::forCustomer($customer, 'starting'));
         Product::saved(fn ($product) => RevalidateStorefront::dispatch($product->workspace_id, ['all'])->afterCommit());
         ProductVariant::saved(fn ($variant) => RevalidateStorefront::dispatch($variant->workspace_id, ['all'])->afterCommit());
         ProductMedia::saved(fn ($media) => RevalidateStorefront::dispatch($media->workspace_id, ['all'])->afterCommit());
@@ -82,11 +93,12 @@ class CommerceServiceProvider extends BasePanelModuleProvider
                 ->unique()
                 ->each(fn (int $workspaceId) => RevalidateStorefront::dispatch($workspaceId, ['all']));
         });
-        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class, SeasonalCategories::class]);
+        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class, SeasonalCategories::class, RecalculateCustomerBadges::class]);
     }
 
     public function register(): void
     {
+        $this->app->scoped(CountryPricingService::class);
         $this->app->scoped(ProductShowcaseCollector::class);
         $this->app->scoped(StorefrontUrl::class);
     }
@@ -109,6 +121,16 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         }
 
         return Limit::perMinute($default)->by(hash('sha256', $host.':'.$r->ip()));
+    }
+
+    /** Shoppers behind one mobile network share an IP, so live chat counts each browser. The `storefront` limit still covers the IP. */
+    public static function storefrontVisitorKey(Request $r): string
+    {
+        $visitor = $r->input('visitor_key');
+
+        return is_string($visitor) && Str::isUuid($visitor)
+            ? hash('sha256', $r->header('X-Store-Host', '').':visitor:'.strtolower($visitor))
+            : self::storefrontClientKey($r);
     }
 
     public static function storefrontClientKey(Request $r): string

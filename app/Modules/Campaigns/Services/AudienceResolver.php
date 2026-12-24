@@ -2,9 +2,11 @@
 
 namespace App\Modules\Campaigns\Services;
 
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactGroup;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Contacts\Services\ContactGroupService;
 use App\Modules\MetaSocial\Models\MessengerMarketingOptin;
 use App\Modules\Segments\Models\Segment;
@@ -16,6 +18,7 @@ class AudienceResolver
     public function __construct(
         protected ContactGroupService $groups,
         protected SegmentQueryService $segments,
+        protected ContactConsentService $consent,
     ) {}
 
     /**
@@ -25,7 +28,7 @@ class AudienceResolver
      */
     public function contacts(int $workspaceId, array $audience): Collection
     {
-        return $this->query($workspaceId, $audience)->get()->unique('id')->values();
+        return $this->query($workspaceId, $audience)->with('preference')->get()->unique('id')->values();
     }
 
     public function query(int $workspaceId, array $audience): Builder
@@ -41,6 +44,7 @@ class AudienceResolver
             'groups' => $this->queryForGroups($query, $ids),
             'tags' => $this->queryForTags($query, $ids),
             'segment' => $this->queryForSegment($query, $workspaceId, (int) $segmentId),
+            'badges' => $ids === [] ? $query->whereRaw('1 = 0') : app(CustomerBadgeService::class)->contactQuery($workspaceId, $ids),
             'imported' => $query,
             default => $query->whereRaw('1 = 0'),
         };
@@ -56,11 +60,7 @@ class AudienceResolver
             return 'opt_out';
         }
 
-        $status = $contact->opt_in_status instanceof \BackedEnum
-            ? $contact->opt_in_status->value
-            : (string) $contact->opt_in_status;
-
-        if ($status !== 'subscribed') {
+        if (! $this->consent->allows($contact, $provider)) {
             return 'opt_out';
         }
 

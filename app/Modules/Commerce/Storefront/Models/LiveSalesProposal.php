@@ -21,6 +21,10 @@ class LiveSalesProposal extends Model
 
     public const ACCEPTED = 'accepted';
 
+    public const PERCENTAGE = 'percentage';
+
+    public const FIXED = 'fixed';
+
     public const DECLINED = 'declined';
 
     public const ORDERED = 'ordered';
@@ -37,6 +41,7 @@ class LiveSalesProposal extends Model
             'subtotal' => 'decimal:4',
             'discount' => 'decimal:4',
             'total' => 'decimal:4',
+            'discount_value' => 'decimal:4',
             'responded_at' => 'datetime',
             'expires_at' => 'datetime',
         ];

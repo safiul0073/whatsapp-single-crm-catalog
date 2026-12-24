@@ -177,6 +177,22 @@ class ShippingCalculatorService
     }
 
     /**
+     * Countries checkout can price shipping to in this currency: an active zone with a real, active rate.
+     *
+     * @return Collection<int, string>
+     */
+    public function countriesWithRates(int $workspace, string $currency): Collection
+    {
+        $zones = ShippingRate::query()->where('workspace_id', $workspace)->where('is_active', true)->where('is_sample', false)->where('currency', $currency)
+            ->whereHas('method', fn ($query) => $query->where('is_active', true))
+            ->whereHas('zone', fn ($query) => $query->where('is_active', true))
+            ->distinct()->pluck('shipping_zone_id');
+
+        return ShippingZoneCountry::query()->where('workspace_id', $workspace)->whereIn('shipping_zone_id', $zones)->pluck('country_code')
+            ->map(fn (string $code): string => strtoupper($code))->unique()->values();
+    }
+
+    /**
      * Chargeable weight rounded up to the carrier's billing step (DHL bills in 0.5 kg steps).
      */
     public function roundUp(float $kg, mixed $step): float

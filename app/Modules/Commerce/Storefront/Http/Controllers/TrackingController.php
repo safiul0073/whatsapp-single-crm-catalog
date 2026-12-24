@@ -3,13 +3,17 @@
 namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Commerce\Http\Requests\TrackImpressionsRequest;
 use App\Modules\Commerce\Http\Requests\TrackPageViewRequest;
 use App\Modules\Commerce\Http\Requests\TrackViewContentRequest;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\MetaConversionsService;
+use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesService;
+use App\Modules\Commerce\Storefront\Services\ProductFunnelService;
 use App\Modules\Commerce\Storefront\Services\VisitorTrackingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -28,6 +32,18 @@ class TrackingController extends Controller
         return response()->noContent();
     }
 
+    /** Products that came into view in a list, for the product performance report. */
+    public function impressions(TrackImpressionsRequest $request, ProductFunnelService $funnel): Response
+    {
+        $workspaceId = $request->attributes->get('store_workspace')->id;
+        $visitor = StorefrontVisitor::query()->where('workspace_id', $workspaceId)->where('visitor_key', $request->validated('visitor_key'))->first();
+        if ($visitor) {
+            $funnel->record($visitor, ProductFunnelService::SHOWN, Product::query()->where('workspace_id', $workspaceId)->whereKey($request->validated('product_ids'))->pluck('id'));
+        }
+
+        return response()->noContent();
+    }
+
     /**
      * Server half of the product page's ViewContent; values come from the catalog, never the browser.
      */
@@ -40,6 +56,7 @@ class TrackingController extends Controller
             ->where('visibility', 'published')
             ->with('variants')
             ->findOrFail($request->integer('product_id'));
+        $product = app(CountryPricingService::class)->product($product);
         $price = (float) ($product->single_piece_price ?? $product->variants->where('status', 'active')->min('price') ?? 0);
         $contentId = 'product-'.$product->id;
 

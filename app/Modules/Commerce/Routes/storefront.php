@@ -10,6 +10,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\DomainController;
 use App\Modules\Commerce\Storefront\Http\Controllers\EngagementController;
 use App\Modules\Commerce\Storefront\Http\Controllers\GeoController;
 use App\Modules\Commerce\Storefront\Http\Controllers\LiveController;
+use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesAssistController;
 use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesCallController;
 use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesController;
 use App\Modules\Commerce\Storefront\Http\Controllers\LiveSalesProposalController;
@@ -23,6 +24,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\ReferralController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundRequestController;
 use App\Modules\Commerce\Storefront\Http\Controllers\SearchController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrackingController;
+use App\Modules\Commerce\Storefront\Http\Controllers\TrendLabController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalController;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticatePlatform;
@@ -30,13 +32,15 @@ use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateReceiver;
 use App\Modules\Commerce\Storefront\Http\Middleware\BlockStaffSession;
 use App\Modules\Commerce\Storefront\Http\Middleware\OptionalCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\ResolveStore;
+use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontCountry;
 use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontLocale;
 use Illuminate\Support\Facades\Route;
 
 $storefrontRoutes = function (): void {
     Route::get('pack-templates', [PackController::class, 'templates']);
-    Route::post('pack-boxes/estimate', [PackController::class, 'estimate'])->middleware('throttle:120,1');
-    Route::get('pack-boxes/fill-options', [PackController::class, 'fillOptions'])->middleware('throttle:120,1');
+    Route::post('pack-boxes/estimate', [PackController::class, 'estimate'])->middleware('throttle:storefront-tools');
+    Route::get('pack-boxes/fill-options', [PackController::class, 'fillOptions'])->middleware('throttle:storefront-tools');
+    Route::get('geo/region', [GeoController::class, 'region']);
     Route::get('geo/postal-lookup', [GeoController::class, 'postalLookup']);
     Route::get('catalog/menu', [CatalogController::class, 'menu']);
     Route::get('catalog/categories', [CatalogController::class, 'categories']);
@@ -66,18 +70,26 @@ $storefrontRoutes = function (): void {
     Route::get('referral/program', [ReferralController::class, 'program']);
     Route::post('track/page-view', [TrackingController::class, 'pageView']);
     Route::post('track/view-content', [TrackingController::class, 'viewContent']);
-    Route::middleware('throttle:120,1')->group(function (): void {
+    Route::middleware('throttle:storefront-live')->group(function (): void {
+        Route::post('track/impressions', [TrackingController::class, 'impressions']);
         Route::post('track/heartbeat', [LiveSalesController::class, 'heartbeat']);
         Route::get('live-sales/chat', [LiveSalesController::class, 'show']);
         Route::post('live-sales/messages', [LiveSalesController::class, 'send']);
+        Route::get('live-sales/files/{id}', [LiveSalesController::class, 'file'])->whereNumber('id');
         Route::post('live-sales/typing', [LiveSalesController::class, 'typing']);
     });
-    Route::middleware('throttle:240,1')->group(function (): void {
+    Route::middleware('throttle:storefront-calls')->group(function (): void {
         Route::post('live-sales/calls', [LiveSalesCallController::class, 'store']);
         Route::post('live-sales/calls/{id}/accept', [LiveSalesCallController::class, 'accept'])->whereNumber('id');
         Route::post('live-sales/calls/{id}/decline', [LiveSalesCallController::class, 'decline'])->whereNumber('id');
         Route::post('live-sales/calls/{id}/end', [LiveSalesCallController::class, 'end'])->whereNumber('id');
         Route::post('live-sales/calls/{id}/signal', [LiveSalesCallController::class, 'signal'])->whereNumber('id');
+        Route::post('live-sales/calls/{id}/ping', [LiveSalesCallController::class, 'ping'])->whereNumber('id');
+        Route::post('live-sales/calls/{id}/rejoin', [LiveSalesCallController::class, 'rejoin'])->whereNumber('id');
+        Route::post('live-sales/assist/accept', [LiveSalesAssistController::class, 'accept']);
+        Route::post('live-sales/assist/decline', [LiveSalesAssistController::class, 'decline']);
+        Route::post('live-sales/assist/stop', [LiveSalesAssistController::class, 'stop']);
+        Route::post('live-sales/assist/activity', [LiveSalesAssistController::class, 'activity']);
     });
     Route::middleware('throttle:storefront-auth')->group(function (): void {
         Route::post('auth/whatsapp/challenges', [AuthController::class, 'challenge']);
@@ -99,7 +111,7 @@ $storefrontRoutes = function (): void {
         Route::post('newsletter', [EngagementController::class, 'newsletter']);
     });
     Route::middleware(OptionalCustomer::class)->group(function (): void {
-        Route::middleware('throttle:60,1')->where(['token' => '[A-Za-z0-9]{48}'])->group(function (): void {
+        Route::middleware('throttle:storefront-proposals')->where(['token' => '[A-Za-z0-9]{48}'])->group(function (): void {
             Route::get('live-sales/proposals/{token}', [LiveSalesProposalController::class, 'show']);
             Route::post('live-sales/proposals/{token}/accept', [LiveSalesProposalController::class, 'accept']);
             Route::post('live-sales/proposals/{token}/decline', [LiveSalesProposalController::class, 'decline']);
@@ -120,6 +132,8 @@ $storefrontRoutes = function (): void {
         Route::post('cart/coupon', [CartController::class, 'coupon']);
         Route::delete('cart/coupon', [CartController::class, 'removeCoupon']);
         Route::post('lives/{slug}/comments', [LiveController::class, 'comment']);
+        Route::get('trend-lab/ideas', [TrendLabController::class, 'index']);
+        Route::get('trend-lab/ideas/{id}', [TrendLabController::class, 'show'])->whereNumber('id');
     });
     Route::get('blogs', [EngagementController::class, 'blogs']);
     Route::get('blogs/{slug}', [EngagementController::class, 'blog']);
@@ -140,7 +154,9 @@ $storefrontRoutes = function (): void {
         Route::put('auth/password', [AuthController::class, 'password'])->middleware(BlockStaffSession::class);
         Route::post('auth/whatsapp/challenges/{id}/link', [AuthController::class, 'linkPhone'])->middleware([BlockStaffSession::class, 'throttle:storefront-auth']);
         Route::get('me', [ProfileController::class, 'show']);
+        Route::get('me/badge', [ProfileController::class, 'badge']);
         Route::put('me', [ProfileController::class, 'update']);
+        Route::put('me/preferences', [ProfileController::class, 'preferences'])->middleware(BlockStaffSession::class);
         Route::delete('me', [ProfileController::class, 'destroy'])->middleware(BlockStaffSession::class);
         Route::get('me/addresses', [ProfileController::class, 'addresses']);
         Route::post('me/addresses', [ProfileController::class, 'saveAddress']);
@@ -172,6 +188,12 @@ $storefrontRoutes = function (): void {
         Route::delete('me/wishlist/{id}', [EngagementController::class, 'deleteWishlist']);
         Route::post('catalog/products/{slug}/reviews', [EngagementController::class, 'review'])->middleware(BlockStaffSession::class);
         Route::get('catalog/products/{slug}/review-eligibility', [EngagementController::class, 'reviewEligibility']);
+        Route::middleware([BlockStaffSession::class, 'throttle:storefront-trend-lab'])->group(function (): void {
+            Route::post('trend-lab/ideas', [TrendLabController::class, 'store']);
+            Route::delete('trend-lab/ideas/{id}', [TrendLabController::class, 'destroy'])->whereNumber('id');
+            Route::put('trend-lab/ideas/{id}/vote', [TrendLabController::class, 'vote'])->whereNumber('id');
+            Route::put('trend-lab/ideas/{id}/interest', [TrendLabController::class, 'interest'])->whereNumber('id');
+        });
         Route::get('me/referral', [ReferralController::class, 'show']);
         Route::get('me/rewards', [ReferralController::class, 'rewards']);
         Route::get('me/refund-requests', [RefundRequestController::class, 'index']);
@@ -190,10 +212,10 @@ $storefrontRoutes = function (): void {
 Route::middleware([AuthenticatePlatform::class, 'throttle:storefront'])->group(function () use ($storefrontRoutes): void {
     Route::get('internal/stores/resolve', [DomainController::class, 'resolve']);
     Route::get('internal/domains/allowed', [DomainController::class, 'allowed']);
-    Route::prefix('api/storefront/v1')->name('storefront.')->middleware([ResolveStore::class, SetStorefrontLocale::class])->group($storefrontRoutes);
+    Route::prefix('api/storefront/v1')->name('storefront.')->middleware([ResolveStore::class, SetStorefrontLocale::class, SetStorefrontCountry::class])->group($storefrontRoutes);
 });
 
 Route::prefix('api/v1/mobile/storefront')
     ->name('mobile.storefront.')
-    ->middleware(['throttle:storefront', ResolveStore::class, SetStorefrontLocale::class])
+    ->middleware(['throttle:storefront', ResolveStore::class, SetStorefrontLocale::class, SetStorefrontCountry::class])
     ->group($storefrontRoutes);

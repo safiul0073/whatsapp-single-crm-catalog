@@ -182,6 +182,21 @@ class CRMLeadService
         return $this->record($lead, CrmActivityType::Note, __('Note added'), $description, $actor);
     }
 
+    /** A note on the person, for contacts who have no lead yet. */
+    public function addContactNote(int $workspaceId, int $contactId, string $description, ?User $actor = null): CrmActivity
+    {
+        $contact = Contact::query()->where('workspace_id', $workspaceId)->findOrFail($contactId);
+
+        return CrmActivity::query()->create([
+            'workspace_id' => $workspaceId,
+            'contact_id' => $contact->id,
+            'type' => CrmActivityType::Note->value,
+            'title' => __('Note added'),
+            'description' => $description,
+            'created_by' => $actor?->id,
+        ]);
+    }
+
     public function leadForWorkspace(int $workspaceId, int $leadId, bool $lock = false): CrmLead
     {
         return CrmLead::query()

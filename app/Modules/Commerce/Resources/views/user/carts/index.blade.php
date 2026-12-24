@@ -1,9 +1,12 @@
 <x-layouts.user :title="__('Carts')">
+    @php
+        $openLabel = auth()->user()->can('commerce.customers.manage') ? __('View & edit') : __('View');
+    @endphp
     <div class="space-y-5">
         <header>
             <p class="text-xs font-semibold uppercase tracking-wider text-primary">{{ __('Commerce Management') }}</p>
             <h1 class="heading-3 font-bold text-title">{{ __('Carts') }}</h1>
-            <p class="mt-1 text-sm text-body">{{ __('Products shoppers have added to their cart but not ordered yet. Adding to cart does not hold stock.') }}</p>
+            <p class="mt-1 text-sm text-body">{{ __('Products shoppers have added to their cart but not ordered yet, even when they are offline. Adding to cart does not hold stock.') }}</p>
         </header>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -54,7 +57,7 @@
                             <th class="px-4 py-2.5 text-right">{{ __('Items') }}</th>
                             <th class="px-4 py-2.5 text-right">{{ __('Pieces') }}</th>
                             <th class="px-4 py-2.5 text-right">{{ __('Value') }}</th>
-                            <th class="px-4 py-2.5">{{ __('Last activity') }}</th>
+                            <th class="px-4 py-2.5">{{ __('Last changed') }}</th>
                             <th class="px-4 py-2.5">{{ __('Expires') }}</th>
                             <th class="px-4 py-2.5 text-right">{{ __('Cart') }}</th>
                         </tr>
@@ -65,7 +68,6 @@
                                 $contact = $cart->customer?->contact;
                                 $phone = $contact?->phone ?: $cart->customer?->verified_phone;
                                 $whatsApp = $phone ? preg_replace('/[^0-9]/', '', $phone) : null;
-                                $lastActivity = $cart->last_activity ? \Illuminate\Support\Carbon::parse($cart->last_activity) : $cart->updated_at;
                             @endphp
                             <tr>
                                 <td class="px-4 py-2.5">
@@ -83,14 +85,15 @@
                                         <span class="font-medium text-title">{{ __('Guest') }}</span>
                                         <span class="block text-xs text-body">{{ __('Not logged in') }}</span>
                                     @endif
+                                    @include('commerce::user.carts.partials.presence', ['presence' => $presence[$cart->id]])
                                 </td>
                                 <td class="px-4 py-2.5 text-right tabular-nums">{{ number_format($cart->items_count) }}</td>
                                 <td class="px-4 py-2.5 text-right font-semibold tabular-nums">{{ number_format((int) $cart->pieces) }}</td>
-                                <td class="px-4 py-2.5 text-right tabular-nums">{{ $currency }} {{ number_format((float) $cart->value, $precision) }}</td>
-                                <td class="px-4 py-2.5 text-xs text-body" title="{{ $lastActivity?->format('M j, Y H:i') }}">{{ $lastActivity?->diffForHumans() }}</td>
+                                <td class="px-4 py-2.5 text-right tabular-nums">{{ $currency }} {{ number_format((float) $values[$cart->id], $precision) }}</td>
+                                <td class="px-4 py-2.5 text-xs text-body" title="{{ $cart->last_changed->format('M j, Y H:i') }}">{{ $cart->last_changed->diffForHumans() }}</td>
                                 <td class="px-4 py-2.5 text-xs text-body">{{ $cart->expires_at->format('M j, Y') }}</td>
                                 <td class="px-4 py-2.5 text-right">
-                                    <a href="{{ route('user.commerce.carts.show', $cart) }}" class="btn btn-sm btn-outline">{{ auth()->user()->can('commerce.customers.manage') ? __('View & edit') : __('View') }}</a>
+                                    <a href="{{ route('user.commerce.carts.show', $cart) }}" class="btn btn-sm btn-outline">{{ $openLabel }}</a>
                                 </td>
                             </tr>
                         @empty

@@ -11,6 +11,9 @@ class LiveSalesMessage extends Model
 
     public const CUSTOMER = 'customer';
 
+    /** An email sent from the chat: part of the team's history, never shown in the customer's chat. */
+    public const EMAIL = 'email';
+
     protected $table = 'commerce_live_sales_messages';
 
     protected $guarded = ['id'];

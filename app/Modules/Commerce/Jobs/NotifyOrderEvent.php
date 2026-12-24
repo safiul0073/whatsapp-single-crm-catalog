@@ -9,6 +9,7 @@ use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderOwnerWhatsAppNotificationService;
 use App\Modules\Commerce\Services\OrderWhatsAppNotificationService;
 use App\Modules\NotificationTemplates\Notifications\MobileAlert;
+use App\Modules\NotificationTemplates\Services\OwnerAlertService;
 use App\Modules\SystemNotifications\Services\SystemNotificationService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -73,8 +74,19 @@ class NotifyOrderEvent implements ShouldBeUnique, ShouldQueue
         if (! $event->staff_notified_at && $owner) {
             $title = $order->number.' — '.$event->label;
             $body = $order->currency.' '.($order->total ?? $order->subtotal);
-            $notifications->send($owner, ['title' => $title, 'body' => $body, 'url' => route('user.commerce.orders.show', $order)], 'commerce');
-            rescue(fn () => $owner->notify(new MobileAlert($title, $body, ['type' => 'owner_order', 'order_id' => (string) $order->id], $order->workspace_id)), report: true);
+            $data = ['title' => $title, 'body' => $body, 'url' => route('user.commerce.orders.show', $order)];
+            $mobile = ['type' => 'owner_order', 'order_id' => (string) $order->id];
+            $alert = match (true) {
+                $event->key === 'placed' => 'order',
+                $event->key === 'paid', str_starts_with($event->key, 'payment_') => 'payment',
+                default => null,
+            };
+            if ($alert) {
+                app(OwnerAlertService::class)->send($owner, $alert, $data, $mobile, $order->workspace_id);
+            } else {
+                $notifications->send($owner, $data, 'commerce');
+                rescue(fn () => $owner->notify(new MobileAlert($title, $body, $mobile, $order->workspace_id)), report: true);
+            }
             $event->update(['staff_notified_at' => now()]);
         }
         $email = $order->customer_snapshot !== null ? ($order->customer_snapshot['email'] ?? null) : $order->contact?->email;

@@ -6,6 +6,7 @@ use App\Modules\Commerce\Models\Order;
 use App\Modules\Contacts\Models\Contact;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -37,6 +38,16 @@ class Customer extends Authenticatable
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class, 'contact_id', 'contact_id');
+    }
+
+    public function badgeAwards(): HasMany
+    {
+        return $this->hasMany(CustomerBadgeAward::class, 'customer_id');
+    }
+
+    public function currentBadgeAward(): HasOne
+    {
+        return $this->hasOne(CustomerBadgeAward::class, 'customer_id')->where('current', true);
     }
 
     public function addresses(): HasMany

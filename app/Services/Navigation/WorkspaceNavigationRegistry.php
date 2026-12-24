@@ -918,6 +918,14 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'variants sizes colors options presets',
                             ],
                             [
+                                'label' => __('Country Prices'),
+                                'route' => 'user.commerce.country-prices.index',
+                                'active' => 'user.commerce.country-prices.*',
+                                'icon' => 'ph-globe',
+                                'permission' => 'commerce.products.view',
+                                'keywords' => 'country region prices international shipping usa currency',
+                            ],
+                            [
                                 'label' => __('Audiences'),
                                 'route' => 'user.commerce.audiences.index',
                                 'active' => 'user.commerce.audiences.*',
@@ -956,6 +964,30 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'customers buyers accounts storefront mobile app',
                             ],
                             [
+                                'label' => __('Carts'),
+                                'route' => 'user.commerce.carts.index',
+                                'active' => 'user.commerce.carts.*',
+                                'icon' => 'ph-shopping-cart',
+                                'permission' => 'commerce.customers.view',
+                                'keywords' => 'carts cart basket abandoned offline customers shoppers items',
+                            ],
+                            [
+                                'label' => __('Customer Badges'),
+                                'route' => 'user.commerce.badges.index',
+                                'active' => 'user.commerce.badges.*',
+                                'icon' => 'ph-medal',
+                                'permission' => 'commerce.badges.view',
+                                'keywords' => 'badges loyalty tiers levels silver gold platinum member discount free shipping',
+                            ],
+                            [
+                                'label' => __('Live Chat'),
+                                'route' => 'user.commerce.live-chat.index',
+                                'active' => 'user.commerce.live-chat.*',
+                                'icon' => 'ph-chats-circle',
+                                'permission' => 'commerce.live-sales.view',
+                                'keywords' => 'live chat visitors crm customers messages call video follow up',
+                            ],
+                            [
                                 'label' => __('Visitors'),
                                 'route' => 'user.commerce.visitors.index',
                                 'active' => 'user.commerce.visitors.*',
@@ -968,6 +1000,14 @@ class WorkspaceNavigationRegistry
                     [
                         'label' => __('Storefront & Growth'),
                         'items' => [
+                            [
+                                'label' => __('Trend Lab'),
+                                'route' => 'user.commerce.trend-lab.index',
+                                'active' => 'user.commerce.trend-lab.*',
+                                'icon' => 'ph-lightbulb',
+                                'permission' => 'commerce.trend-lab.view',
+                                'keywords' => 'trend lab ideas votes suggest style color season demand production samples pre-order',
+                            ],
                             [
                                 'label' => __('Storefront'),
                                 'route' => 'user.commerce.storefront.index',

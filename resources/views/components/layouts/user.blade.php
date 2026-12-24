@@ -82,6 +82,9 @@
     <x-ui.toast />
     <x-ui.flash />
 
+    @include('components.layouts.partials.call-ring')
+    @include('components.layouts.partials.owner-alerts')
+
     {{-- Media Library Modal (used by x-media.picker) --}}
     @include('components.layouts.partials.media-library-modal')
 

@@ -4,6 +4,7 @@ namespace App\Modules\Commerce\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Http\Requests\OwnerCartItemRequest;
+use App\Modules\Commerce\Http\Requests\OwnerCartOrderRequest;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
@@ -11,6 +12,9 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Services\CartService;
+use App\Modules\Commerce\Storefront\Services\OpenCartService;
+use App\Modules\Commerce\Storefront\Services\StaffCartOrderService;
+use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,11 +27,11 @@ use Illuminate\View\View;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Lets the store owner see open storefront carts (who added what) and edit them on the shopper's behalf.
+ * Lets the store owner see open storefront carts (who added what), edit them and order from them on the shopper's behalf.
  */
 class CartController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected CartService $carts) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected CartService $carts, protected OpenCartService $openCarts) {}
 
     public function index(Request $request): View
     {
@@ -35,7 +39,7 @@ class CartController extends Controller
         $who = in_array($request->query('who'), ['customers', 'guests'], true) ? $request->query('who') : 'all';
         $search = mb_substr(trim((string) $request->query('search', '')), 0, 100);
 
-        $open = $this->openCarts($workspaceId);
+        $open = $this->openCarts->query($workspaceId);
         $stats = [
             'open' => (clone $open)->count(),
             'customers' => (clone $open)->whereNotNull('customer_id')->count(),
@@ -46,8 +50,6 @@ class CartController extends Controller
             ->with('customer.contact')
             ->withCount('items')
             ->withSum('items as pieces', 'quantity')
-            ->withSum('items as value', DB::raw('quantity * price_snapshot'))
-            ->withMax('items as last_activity', 'updated_at')
             ->when($who === 'customers', fn (Builder $q) => $q->whereNotNull('customer_id'))
             ->when($who === 'guests', fn (Builder $q) => $q->whereNull('customer_id'))
             ->when($search !== '', function (Builder $q) use ($search): void {
@@ -55,15 +57,18 @@ class CartController extends Controller
                 $q->whereHas('customer', fn (Builder $c) => $c->where('verified_phone', 'like', $like)
                     ->orWhereHas('contact', fn (Builder $contact) => $contact->where('name', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('email', 'like', $like)));
             })
-            ->orderByDesc('last_activity')
+            ->orderByDesc('last_changed')
             ->orderByDesc('id')
             ->paginate(25)
             ->withQueryString();
 
         $settings = StoreOrderSetting::forWorkspace($workspaceId);
+        $presence = $this->openCarts->presence($carts->getCollection());
 
         return view('commerce::user.carts.index', [
             'carts' => $carts,
+            'presence' => $presence,
+            'values' => $this->carts->subtotals($workspaceId, $carts->getCollection()->toBase()->mapWithKeys(fn (Cart $cart): array => [$cart->id => $presence[$cart->id]['country']])),
             'stats' => $stats,
             'who' => $who,
             'search' => $search,
@@ -79,8 +84,7 @@ class CartController extends Controller
 
         return view('commerce::user.carts.show', [
             'cart' => $cart,
-            'summary' => $this->carts->summary($cart),
-            'lastActivity' => $cart->items()->max('updated_at'),
+            ...$this->openCarts->details($cart),
             'retailEnabled' => StoreFeatures::retailEnabled($cart->workspace_id),
         ]);
     }
@@ -147,6 +151,47 @@ class CartController extends Controller
         return $this->mutate($request, $cart, fn (Cart $locked) => $this->carts->clear($locked), __('Cart cleared.'));
     }
 
+    /** The page where staff choose the address and payment, and see the total, before ordering for the shopper. */
+    public function order(Request $request, Cart $cart): View|RedirectResponse
+    {
+        $this->assertOpen($request, $cart);
+        if (! $cart->items()->exists()) {
+            return redirect()->route('user.commerce.carts.show', $cart)->withErrors(['cart' => __('This cart is empty.')]);
+        }
+        $cart->load('customer.contact', 'customer.addresses');
+
+        return view('commerce::user.carts.order', [
+            'cart' => $cart,
+            ...$this->openCarts->details($cart),
+            'countries' => app(ContactService::class)->countryOptions(),
+            'paymentMethods' => StoreOrderSetting::paymentMethods($cart->workspace_id, true),
+        ]);
+    }
+
+    public function previewOrder(OwnerCartOrderRequest $request, Cart $cart, StaffCartOrderService $orders): JsonResponse
+    {
+        $this->assertOpen($request, $cart);
+
+        return response()->json(['data' => $orders->preview($cart, $request->validated())]);
+    }
+
+    public function storeOrder(OwnerCartOrderRequest $request, Cart $cart, StaffCartOrderService $orders): RedirectResponse
+    {
+        $this->assertOpen($request, $cart);
+        try {
+            $order = $orders->place($cart, $request->validated(), $request->user());
+        } catch (HttpException $e) {
+            if (! in_array($e->getStatusCode(), [403, 422], true)) {
+                throw $e;
+            }
+
+            return back()->withInput()->withErrors(['cart' => $e->getMessage() ?: __('This order could not be placed.')]);
+        }
+        $target = $request->user()->can('commerce.orders.view') ? redirect()->route('user.commerce.orders.show', $order) : redirect()->route('user.commerce.carts.index');
+
+        return $target->with('success', __('Order :number placed for the customer.', ['number' => $order->number]));
+    }
+
     /**
      * Runs a cart change under the same lock the storefront uses and turns stock or rule errors into form errors.
      *
@@ -177,18 +222,6 @@ class CartController extends Controller
     {
         abort_unless($cart->workspace_id === $this->workspaceId($request), 404);
         abort_if($cart->completed_at !== null || $cart->expires_at->isPast(), 404);
-    }
-
-    /**
-     * @return Builder<Cart>
-     */
-    private function openCarts(int $workspaceId): Builder
-    {
-        return Cart::query()
-            ->where('workspace_id', $workspaceId)
-            ->whereNull('completed_at')
-            ->where('expires_at', '>', now())
-            ->whereHas('items');
     }
 
     private function workspaceId(Request $request): int
