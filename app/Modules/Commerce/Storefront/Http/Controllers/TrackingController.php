@@ -7,6 +7,7 @@ use App\Modules\Commerce\Http\Requests\TrackPageViewRequest;
 use App\Modules\Commerce\Http\Requests\TrackViewContentRequest;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\MetaConversionsService;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesService;
@@ -40,6 +41,7 @@ class TrackingController extends Controller
             ->where('visibility', 'published')
             ->with('variants')
             ->findOrFail($request->integer('product_id'));
+        $product = app(CountryPricingService::class)->product($product);
         $price = (float) ($product->single_piece_price ?? $product->variants->where('status', 'active')->min('price') ?? 0);
         $contentId = 'product-'.$product->id;
 

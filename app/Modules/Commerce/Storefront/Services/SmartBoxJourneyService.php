@@ -6,6 +6,7 @@ use App\Modules\Commerce\Models\OrderReservation;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Shipping\Models\ShippingRate;
@@ -112,7 +113,8 @@ class SmartBoxJourneyService
         $quantities = collect($box['items'])->mapWithKeys(fn (array $item): array => [(int) $item['variant_id'] => (int) $item['quantity']]);
         $variants = ProductVariant::query()->where('workspace_id', $workspace->id)->whereIn('id', $quantities->keys())->where('status', 'active')
             ->with(['product', 'color'])->get()
-            ->filter(fn (ProductVariant $v): bool => $v->product && $v->product->status === 'active' && $v->product->visibility === 'published' && $v->product->isRetailEnabled());
+            ->filter(fn (ProductVariant $v): bool => $v->product && $v->product->status === 'active' && $v->product->visibility === 'published' && $v->product->isRetailEnabled())
+            ->map(fn (ProductVariant $v): ProductVariant => app(CountryPricingService::class)->variant($v));
         $held = $this->held($variants->modelKeys());
         $copies = max(1, (int) ($box['pack_count'] ?? 1));
 
@@ -301,6 +303,7 @@ class SmartBoxJourneyService
      */
     private function pick(Product $product, float $remainingKg, array $skipVariantIds, Collection $held, int $precision): ?array
     {
+        $product = app(CountryPricingService::class)->product($product);
         $best = null;
         foreach ($product->variants as $variant) {
             $unit = $this->packs->unitWeight($variant);

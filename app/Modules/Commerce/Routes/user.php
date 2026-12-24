@@ -2,6 +2,7 @@
 
 use App\Modules\Commerce\Http\Controllers\User\CartController;
 use App\Modules\Commerce\Http\Controllers\User\CommerceController;
+use App\Modules\Commerce\Http\Controllers\User\CountryPriceController;
 use App\Modules\Commerce\Http\Controllers\User\CustomInvoiceController;
 use App\Modules\Commerce\Http\Controllers\User\FeatureIconController;
 use App\Modules\Commerce\Http\Controllers\User\InventoryController;
@@ -275,6 +276,20 @@ Route::prefix('commerce/referrals')->name('commerce.referrals.')->group(function
         Route::delete('rules/{id}', [$c, 'deleteRule'])->name('rules.destroy');
         Route::post('wallets/adjust', [$c, 'adjustWallet'])->name('wallets.adjust');
         Route::put('cashins/{id}', [$c, 'updateCashin'])->name('cashins.update');
+    });
+});
+
+Route::prefix('commerce/country-prices')->name('commerce.country-prices.')->group(function (): void {
+    $c = CountryPriceController::class;
+    Route::middleware('permission:commerce.products.view')->group(function () use ($c): void {
+        Route::get('/', [$c, 'index'])->name('index');
+        Route::get('{id}', [$c, 'show'])->whereNumber('id')->name('show');
+    });
+    Route::middleware('permission:commerce.products.manage')->group(function () use ($c): void {
+        Route::post('/', [$c, 'store'])->name('store');
+        Route::put('{id}', [$c, 'update'])->whereNumber('id')->name('update');
+        Route::put('{id}/products', [$c, 'updateProducts'])->whereNumber('id')->name('products');
+        Route::delete('{id}', [$c, 'destroy'])->whereNumber('id')->name('destroy');
     });
 });
 

@@ -10,6 +10,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductColor;
 use App\Modules\Commerce\Models\ProductMedia;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Console\ImportLegacy;
@@ -87,6 +88,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
 
     public function register(): void
     {
+        $this->app->scoped(CountryPricingService::class);
         $this->app->scoped(ProductShowcaseCollector::class);
         $this->app->scoped(StorefrontUrl::class);
     }

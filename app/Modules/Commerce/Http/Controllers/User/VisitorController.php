@@ -222,7 +222,7 @@ class VisitorController extends Controller
     public function previewProposal(LiveSalesProposalRequest $request, StorefrontVisitor $visitor): JsonResponse
     {
         abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
-        $summary = $this->proposals->price($visitor->workspace_id, $request->validated('items'), $request->validated('coupon_code'), $visitor->customer_id);
+        $summary = $this->proposals->priceForVisitor($visitor, $request->validated('items'), $request->validated('coupon_code'), $request->validated('shipping_address')['country'] ?? null);
 
         return response()->json(['data' => [
             'currency' => $summary['currency'],

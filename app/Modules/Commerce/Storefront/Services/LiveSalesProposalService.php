@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Models\User;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Events\LiveSalesChatEvent;
@@ -66,12 +67,23 @@ class LiveSalesProposalService
     }
 
     /**
+     * Prices lines for a visitor's delivery country, or the country they browse from.
+     *
+     * @param  list<array{variant_id: int, quantity: int}>  $items
+     * @return array<string, mixed>
+     */
+    public function priceForVisitor(StorefrontVisitor $visitor, array $items, ?string $coupon, ?string $country = null): array
+    {
+        return app(CountryPricingService::class)->during($country ?: $visitor->country_code, fn (): array => $this->price($visitor->workspace_id, $items, $coupon, $visitor->customer_id));
+    }
+
+    /**
      * @param  array{kind: string, items: list<array{variant_id: int, quantity: int}>, coupon_code?: string|null, note?: string|null, shipping_address?: array<string, string|null>|null}  $data
      */
     public function send(StorefrontVisitor $visitor, User $agent, array $data): LiveSalesProposal
     {
         $coupon = isset($data['coupon_code']) && $data['coupon_code'] !== '' ? strtoupper((string) $data['coupon_code']) : null;
-        $summary = $this->price($visitor->workspace_id, $data['items'], $coupon, $visitor->customer_id);
+        $summary = $this->priceForVisitor($visitor, $data['items'], $coupon, $data['shipping_address']['country'] ?? null);
         abort_if($summary['items'] === [], 422, 'Add at least one product.');
 
         $chat = LiveSalesChat::query()->firstOrCreate(['visitor_id' => $visitor->id], ['workspace_id' => $visitor->workspace_id]);
@@ -189,7 +201,8 @@ class LiveSalesProposalService
     {
         $lines = [];
         try {
-            $summary = $this->price($p->workspace_id, $p->items, null, null);
+            $country = $p->shipping_address['country'] ?? $p->visitor?->country_code;
+            $summary = app(CountryPricingService::class)->during($country, fn (): array => $this->price($p->workspace_id, $p->items, null, null));
             $lines = collect($summary['items'])->map(fn (array $i): array => [
                 'variant_id' => $i['variant_id'],
                 'name' => $i['name'],

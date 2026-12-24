@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Http\Resources;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\ProductTypeService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
@@ -17,6 +18,7 @@ class ProductResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $this->resource = app(CountryPricingService::class)->product($this->resource);
         $currency = StoreOrderSetting::catalogCurrency($this->workspace_id);
         $singlePrice = (string) ($this->single_piece_price ?? $this->variants->where('status', 'active')->min('price') ?? '0');
         $wholesaleOn = StoreFeatures::wholesaleEnabled($this->workspace_id);

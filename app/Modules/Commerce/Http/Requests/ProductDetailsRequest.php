@@ -7,6 +7,7 @@ use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use libphonenumber\PhoneNumberUtil;
 
 class ProductDetailsRequest extends FormRequest
 {
@@ -64,7 +65,8 @@ class ProductDetailsRequest extends FormRequest
 
         if ($this->exists('ws_pack_prices')) {
             $rows = collect((array) $this->input('ws_pack_prices'))
-                ->filter(fn ($row): bool => is_array($row) && filled($row['packs'] ?? null) && filled($row['price'] ?? null))
+                ->filter(fn ($row): bool => is_array($row) && filled($row['packs'] ?? null)
+                    && (filled($row['price'] ?? null) || array_filter((array) ($row['countries'] ?? []), fn ($price): bool => filled($price)) !== []))
                 ->sortBy(fn (array $row): int => (int) $row['packs'])
                 ->values()
                 ->all();
@@ -168,6 +170,8 @@ class ProductDetailsRequest extends FormRequest
             'ws_pack_prices' => ['nullable', 'array', 'max:100'],
             'ws_pack_prices.*.packs' => ['required', 'integer', 'min:1', 'max:500', 'distinct'],
             'ws_pack_prices.*.price' => ['required', 'numeric', 'min:0.01', 'max:9999999'],
+            'ws_pack_prices.*.countries' => ['nullable', 'array:'.implode(',', PhoneNumberUtil::getInstance()->getSupportedRegions())],
+            'ws_pack_prices.*.countries.*' => ['nullable', 'numeric', 'decimal:0,4', 'min:0.01', 'max:9999999'],
             'country_of_origin' => ['nullable', 'string', 'max:2'],
             'tier_prices' => ['nullable', 'array'],
             'tier_prices.*.min_quantity' => ['nullable', 'integer', 'min:1', 'distinct'],
@@ -181,6 +185,18 @@ class ProductDetailsRequest extends FormRequest
             'colors.*.color_family' => ['nullable', 'string', 'max:50'],
             'colors.*.swatch_media_id' => ['nullable', 'integer', Rule::exists('media', 'id')->where('uploaded_by', $this->user()?->id)->where('type', 'image')],
             'next_step' => ['sometimes', 'integer', 'between:1,9'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'ws_pack_prices.*.packs' => __('number of packs'),
+            'ws_pack_prices.*.price' => __('normal pack price'),
+            'ws_pack_prices.*.countries.*' => __('country pack price'),
         ];
     }
 

@@ -5,6 +5,7 @@ namespace App\Modules\Commerce\Storefront\Services;
 use App\Models\User;
 use App\Modules\Chatbots\Models\ChatbotWidgetSession;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Storefront\Events\LiveSalesChatEvent;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartItem;
@@ -87,7 +88,7 @@ class LiveSalesService
             return null;
         }
         try {
-            $summary = $this->carts->summary($cart);
+            $summary = app(CountryPricingService::class)->during($visitor->country_code, fn (): array => $this->carts->summary($cart));
         } catch (Throwable) {
             return null;
         }

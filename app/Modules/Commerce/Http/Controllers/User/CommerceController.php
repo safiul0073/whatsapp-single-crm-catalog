@@ -39,6 +39,7 @@ use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\PaymentReceiver;
+use App\Modules\Commerce\Models\PriceCountry;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
@@ -66,6 +67,7 @@ use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
 use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Contacts\Models\Contact;
+use App\Modules\Contacts\Services\ContactService;
 use App\Modules\Inbox\Models\Conversation;
 use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
@@ -1349,6 +1351,7 @@ class CommerceController extends Controller
             'product' => $product,
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'step' => $step,
+            'packCountries' => $step === 6 ? $this->packCountries($product) : null,
             'wholesaleEnabled' => $wholesaleEnabled,
             'kinds' => $kinds,
             'productKind' => $product ? $product->selling_mode : (in_array($request->query('mode'), $kinds, true) ? $request->query('mode') : $kinds[0]),
@@ -1364,6 +1367,31 @@ class CommerceController extends Controller
             'readinessIssues' => $product ? app(ProductReadinessService::class)->issues($product) : [],
             'featureIcons' => app(FeatureIconCatalog::class)->presets($workspace->id),
         ]);
+    }
+
+    /**
+     * The pack price list with its country prices. `factor` turns a normal pack price into the price a country
+     * pays while its own box is empty.
+     *
+     * @return array{rows: list<array{packs: int, price: string, countries: array<string, string>}>, countries: list<array{code: string, factor: float}>, names: array<string, string>}
+     */
+    protected function packCountries(Product $product): array
+    {
+        $setups = PriceCountry::query()->where('workspace_id', $product->workspace_id)
+            ->with(['productPrices' => fn ($query) => $query->where('product_id', $product->id)])->orderBy('country_code')->get();
+
+        return [
+            'rows' => array_map(fn (array $row): array => [...$row, 'countries' => $setups
+                ->mapWithKeys(fn (PriceCountry $setup): array => [$setup->country_code => (string) ($setup->productPrices->first()?->pack_prices[$row['packs']] ?? '')])->all()], $product->packPrices()),
+            'countries' => $setups->map(function (PriceCountry $setup) use ($product): array {
+                $wholesale = $setup->productPrices->first()?->wholesale_price;
+
+                return ['code' => $setup->country_code, 'factor' => $wholesale !== null && (float) $product->wholesale_price > 0
+                    ? (float) $wholesale / (float) $product->wholesale_price
+                    : 1 + (float) $setup->wholesale_percent / 100];
+            })->all(),
+            'names' => array_map(fn (array $option): string => $option['name'], app(ContactService::class)->countryOptions()),
+        ];
     }
 
     protected function assertWorkspace(Request $request, int $workspaceId): void
