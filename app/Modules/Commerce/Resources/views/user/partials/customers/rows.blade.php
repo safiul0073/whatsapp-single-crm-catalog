@@ -161,6 +161,7 @@
                         'source' => $customer->source,
                         'channel_label' => $customer->channelLabel(),
                         'contact_id' => $customer->contact_id,
+                        'login_url' => $contact && ! $contact->blocked_at ? route('user.commerce.customers.login', $customer) : null,
                         'edit' => $editPayload,
                         'orders_count' => $ordersCount,
                         'spend_summary' => $spendSummary,

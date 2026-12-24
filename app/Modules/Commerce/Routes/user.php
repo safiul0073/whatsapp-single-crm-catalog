@@ -155,6 +155,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     });
     Route::get('customers', [CommerceController::class, 'customers'])->middleware('permission:commerce.customers.view')->name('customers.index');
     Route::get('customers/{customer}', [CommerceController::class, 'customer'])->middleware('permission:commerce.customers.view')->name('customers.show');
+    Route::post('customers/{customer}/login', [CommerceController::class, 'loginAsCustomer'])->middleware(['permission:commerce.customers.login', 'throttle:20,1'])->name('customers.login');
     Route::middleware('permission:commerce.customers.manage')->group(function (): void {
         Route::post('customers', [CommerceController::class, 'storeCustomerAccount'])->name('customers.store');
         Route::put('customers/{customer}', [CommerceController::class, 'updateCustomerAccount'])->name('customers.update');

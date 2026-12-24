@@ -28,7 +28,18 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                @can('commerce.customers.login')
+                    @if($customer->contact && ! $customer->contact->blocked_at)
+                        <form method="POST" action="{{ route('user.commerce.customers.login', $customer) }}" target="_blank">
+                            @csrf
+                            <x-ui.button type="submit" variant="outline" size="sm" title="{{ __('Open the store logged in as this customer') }}">
+                                <i class="ph ph-sign-in text-base"></i>
+                                <span>{{ __('Log in as customer') }}</span>
+                            </x-ui.button>
+                        </form>
+                    @endif
+                @endcan
                 @if($customer->contact_id)
                     <x-ui.button variant="primary" size="sm" href="{{ route('user.commerce.orders.index', ['contact_id' => $customer->contact_id]) }}" class="shadow-xs">
                         <i class="ph ph-shopping-bag text-base"></i>
