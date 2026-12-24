@@ -11,6 +11,7 @@ use App\Modules\Commerce\Http\Controllers\User\PaymentReceiverController;
 use App\Modules\Commerce\Http\Controllers\User\PosController;
 use App\Modules\Commerce\Http\Controllers\User\VisitorController;
 use App\Modules\Commerce\Storefront\Http\Controllers\AdminController;
+use App\Modules\Commerce\Storefront\Http\Controllers\CustomerBadgeAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\PackTemplateAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundAdminController;
@@ -289,6 +290,17 @@ Route::prefix('commerce/country-prices')->name('commerce.country-prices.')->grou
         Route::post('/', [$c, 'store'])->name('store');
         Route::put('{id}', [$c, 'update'])->whereNumber('id')->name('update');
         Route::put('{id}/products', [$c, 'updateProducts'])->whereNumber('id')->name('products');
+        Route::delete('{id}', [$c, 'destroy'])->whereNumber('id')->name('destroy');
+    });
+});
+
+Route::prefix('commerce/badges')->name('commerce.badges.')->group(function (): void {
+    $c = CustomerBadgeAdminController::class;
+    Route::get('/', [$c, 'index'])->middleware('permission:commerce.badges.view')->name('index');
+    Route::middleware('permission:commerce.badges.manage')->group(function () use ($c): void {
+        Route::post('/', [$c, 'save'])->name('store');
+        Route::put('{id}', [$c, 'save'])->whereNumber('id')->name('update');
+        Route::post('{id}/toggle', [$c, 'toggle'])->whereNumber('id')->name('toggle');
         Route::delete('{id}', [$c, 'destroy'])->whereNumber('id')->name('destroy');
     });
 });

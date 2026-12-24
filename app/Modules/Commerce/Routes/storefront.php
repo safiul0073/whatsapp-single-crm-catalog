@@ -140,6 +140,7 @@ $storefrontRoutes = function (): void {
         Route::put('auth/password', [AuthController::class, 'password']);
         Route::post('auth/whatsapp/challenges/{id}/link', [AuthController::class, 'linkPhone'])->middleware('throttle:storefront-auth');
         Route::get('me', [ProfileController::class, 'show']);
+        Route::get('me/badge', [ProfileController::class, 'badge']);
         Route::put('me', [ProfileController::class, 'update']);
         Route::delete('me', [ProfileController::class, 'destroy']);
         Route::get('me/addresses', [ProfileController::class, 'addresses']);

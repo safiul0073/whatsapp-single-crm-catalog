@@ -15,9 +15,12 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\StorefrontUrl;
 use App\Modules\Commerce\Storefront\Console\ImportLegacy;
 use App\Modules\Commerce\Storefront\Console\ProvisionStore;
+use App\Modules\Commerce\Storefront\Console\RecalculateCustomerBadges;
 use App\Modules\Commerce\Storefront\Console\RefreshProductRatings;
 use App\Modules\Commerce\Storefront\Console\SeasonalCategories;
+use App\Modules\Commerce\Storefront\Jobs\RefreshCustomerBadges;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
+use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\LiveStream;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
@@ -55,6 +58,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
                 }
             }
         });
+        Customer::created(fn (Customer $customer) => RefreshCustomerBadges::forCustomer($customer, 'starting'));
         Product::saved(fn ($product) => RevalidateStorefront::dispatch($product->workspace_id, ['all'])->afterCommit());
         ProductVariant::saved(fn ($variant) => RevalidateStorefront::dispatch($variant->workspace_id, ['all'])->afterCommit());
         ProductMedia::saved(fn ($media) => RevalidateStorefront::dispatch($media->workspace_id, ['all'])->afterCommit());
@@ -83,7 +87,7 @@ class CommerceServiceProvider extends BasePanelModuleProvider
                 ->unique()
                 ->each(fn (int $workspaceId) => RevalidateStorefront::dispatch($workspaceId, ['all']));
         });
-        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class, SeasonalCategories::class]);
+        $this->commands([ProvisionStore::class, ImportLegacy::class, RefreshProductRatings::class, SeasonalCategories::class, RecalculateCustomerBadges::class]);
     }
 
     public function register(): void

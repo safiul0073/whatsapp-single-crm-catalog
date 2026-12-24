@@ -83,6 +83,36 @@
                     </div>
                 </div>
 
+                {{-- Customer Badge Card --}}
+                @if($badgeProgress['levels'] !== [])
+                    @php
+                        $targetLabels = ['orders' => __('Delivered orders'), 'spend' => __('Total paid'), 'referrals' => __('Successful referrals')];
+                        $currentBadge = $badgeProgress['badge'];
+                        $nextBadge = $badgeProgress['next'];
+                    @endphp
+                    <div class="card p-5 space-y-4">
+                        <h2 class="text-sm font-semibold text-title border-b border-border-soft pb-3">{{ __('Customer Badge') }}</h2>
+                        <div class="flex items-center gap-3">
+                            <span class="grid size-10 place-items-center rounded-full bg-neutral-200 text-white" @if($currentBadge) x-data :style="{ backgroundColor: '{{ $currentBadge['color'] }}' }" @endif><i class="ph ph-medal text-xl"></i></span>
+                            <div class="text-xs">
+                                <p class="text-sm font-semibold text-title">{{ $currentBadge['name'] ?? __('No badge yet') }}</p>
+                                <p class="text-neutral-500">{{ trans_choice(':count delivered order|:count delivered orders', $badgeProgress['metrics']['orders']) }} · {{ $badgeProgress['currency'] }} {{ $badgeProgress['metrics']['spend'] }} {{ __('paid') }} · {{ trans_choice(':count referral|:count referrals', $badgeProgress['metrics']['referrals']) }}</p>
+                            </div>
+                        </div>
+                        @if($nextBadge)
+                            <div class="space-y-2 text-xs">
+                                <p class="font-semibold text-title">{{ __('Next: :badge', ['badge' => $nextBadge['name']]) }} <span class="font-normal text-neutral-500">({{ $nextBadge['match'] === 'all' ? __('reach all targets') : __('reach any target') }})</span></p>
+                                @foreach($nextBadge['targets'] as $target)
+                                    <div>
+                                        <div class="flex justify-between text-neutral-500"><span>{{ $targetLabels[$target['type']] }}</span><span class="tabular-nums">{{ $target['current'] }} / {{ $target['required'] }}</span></div>
+                                        <progress class="mt-1 h-1.5 w-full overflow-hidden rounded-full accent-emerald-600" max="{{ (float) $target['required'] }}" value="{{ min((float) $target['current'], (float) $target['required']) }}"></progress>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
                 {{-- Saved Addresses Card --}}
                 <div class="card p-5 space-y-4">
                     <h2 class="text-sm font-semibold text-title border-b border-border-soft pb-3">{{ __('Saved Addresses') }}</h2>

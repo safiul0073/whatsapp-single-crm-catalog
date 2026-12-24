@@ -7,6 +7,7 @@ use App\Modules\AuditLog\Services\AuditLogService;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderPayment;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use App\Modules\Commerce\Storefront\Jobs\RefreshCustomerBadges;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Support\Facades\DB;
@@ -128,6 +129,7 @@ class PosService
             $this->inventory->pay($locked->load('items'));
             $locked->update(['status' => 'completed', 'delivered_at' => now()]);
             $this->orders->event($locked, 'completed', 'Collected at counter');
+            RefreshCustomerBadges::forOrder($locked);
             $this->audit->logCustom('commerce.pos.pickup_completed', ['order_id' => $locked->id]);
 
             return $locked;
@@ -180,6 +182,9 @@ class PosService
             $this->orders->event($locked, $to, match ($to) {
                 'shipped' => 'Shipped / in transit', 'completed' => 'Delivered', 'cancelled' => 'Order cancelled', default => 'Great news! Your order is packed and leaving our warehouse 📦',
             });
+            if ($to === 'completed') {
+                RefreshCustomerBadges::forOrder($locked);
+            }
 
             return $locked;
         }, 3);

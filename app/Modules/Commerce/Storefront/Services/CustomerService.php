@@ -62,6 +62,7 @@ class CustomerService
             'email' => $customer->contact->email,
             'verified' => (bool) $customer->verified_at,
             'address' => $address,
+            'badge' => app(CustomerBadgeService::class)->summary(app(CustomerBadgeService::class)->current($customer)),
         ];
     }
 

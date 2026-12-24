@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\MobileCustomerDevice;
 use App\Modules\Commerce\Storefront\Http\Requests\ProfileRequest;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -17,6 +18,14 @@ class ProfileController extends Controller
     public function show(Request $r, CustomerService $s): JsonResponse
     {
         return response()->json(['data' => $s->profile($r->attributes->get('store_customer'))]);
+    }
+
+    /**
+     * The customer's badge, progress toward the next badge, and every badge level in the store.
+     */
+    public function badge(Request $r, CustomerBadgeService $badges): JsonResponse
+    {
+        return response()->json(['data' => $badges->progress($r->attributes->get('store_customer'))]);
     }
 
     public function update(ProfileRequest $r, CustomerService $s): JsonResponse

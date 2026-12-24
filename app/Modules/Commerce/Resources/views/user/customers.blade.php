@@ -22,6 +22,7 @@
         from: {{ Js::from((string) request('from', '')) }},
         to: {{ Js::from((string) request('to', '')) }},
         sales: {{ Js::from((string) request('sales', '')) }},
+        badge: {{ Js::from((string) request('badge', '')) }},
         loadingList: false,
         listController: null,
         total: {{ Js::from($customers->total()) }},
@@ -55,6 +56,9 @@
             }
             if (this.sales) {
                 url.searchParams.set('sales', this.sales);
+            }
+            if (this.badge) {
+                url.searchParams.set('badge', this.badge);
             }
             return url.toString();
         },
@@ -198,11 +202,19 @@
                         <option value="sold">{{ __('Sold') }}</option>
                         <option value="unsold">{{ __('Unsold') }}</option>
                     </select>
+                    @if($badges->isNotEmpty())
+                        <select name="badge" x-model="badge" @change="fetchList(searchUrl())" class="form-input !h-9 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Badge') }}">
+                            <option value="">{{ __('All badges') }}</option>
+                            @foreach($badges as $badgeOption)
+                                <option value="{{ $badgeOption->id }}">{{ $badgeOption->name }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                     <x-forms.filters.date-range class="basis-full sm:basis-auto" />
-                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales" x-cloak>
+                    <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales || badge" x-cloak>
                         <span x-text="total"></span> {{ __('matches') }}
                     </span>
-                    <button type="button" x-show="search !== '' || from || to || sales" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
+                    <button type="button" x-show="search !== '' || from || to || sales || badge" x-cloak @click="resetFilters()" class="btn btn-sm btn-outline inline-flex h-9 items-center gap-1.5 text-neutral-600 hover:text-error hover:border-error" title="{{ __('Reset all filters') }}">
                         <i class="ph ph-arrow-counter-clockwise text-base"></i>
                         <span>{{ __('Reset') }}</span>
                     </button>

@@ -97,6 +97,34 @@ class Order extends Model
         return OrderMoney::decimal($minor, $precision);
     }
 
+    /**
+     * The customer badge discount on this order, if any.
+     *
+     * @return array{name: string, amount: string}|null
+     */
+    public function badgeDiscount(): ?array
+    {
+        $badge = collect($this->adjustments ?? [])->first(fn (mixed $a): bool => is_array($a) && ($a['type'] ?? null) === 'customer_badge');
+
+        return $badge ? ['name' => (string) ($badge['reference'] ?? ''), 'amount' => (string) ($badge['amount'] ?? '0')] : null;
+    }
+
+    /**
+     * Whether a customer badge waived shipping on this order (a zero-amount `free_shipping` adjustment).
+     */
+    public function hasFreeShipping(): bool
+    {
+        return self::adjustmentsWaiveShipping($this->adjustments ?? []);
+    }
+
+    /**
+     * @param  array<int, mixed>  $adjustments
+     */
+    public static function adjustmentsWaiveShipping(array $adjustments): bool
+    {
+        return collect($adjustments)->contains(fn (mixed $a): bool => is_array($a) && ($a['type'] ?? null) === 'free_shipping');
+    }
+
     public function priceDiscountAmount(): string
     {
         $precision = $this->moneyPrecision();

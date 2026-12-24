@@ -2,6 +2,7 @@
 
 namespace App\Modules\Campaigns\Services;
 
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactGroup;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
@@ -41,6 +42,7 @@ class AudienceResolver
             'groups' => $this->queryForGroups($query, $ids),
             'tags' => $this->queryForTags($query, $ids),
             'segment' => $this->queryForSegment($query, $workspaceId, (int) $segmentId),
+            'badges' => $ids === [] ? $query->whereRaw('1 = 0') : app(CustomerBadgeService::class)->contactQuery($workspaceId, $ids),
             'imported' => $query,
             default => $query->whereRaw('1 = 0'),
         };
