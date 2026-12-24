@@ -46,7 +46,7 @@ class CheckoutController extends Controller
         $this->pricing->useCountry($a->address['country'] ?? null);
         $s = $this->cartSummary($cart);
         $data = ['source' => 'storefront_checkout', 'draft' => false, 'contact_id' => $c->contact_id, 'customer_reference' => 'storefront:'.$c->id, 'shipping_address' => $a->address, 'shipping_method_id' => $r->input('shipping_method_id'), 'groups' => $this->carts->checkoutGroups($cart)];
-        $data['adjustments'] = $this->couponAdjustments($cart, $s);
+        $data['adjustments'] = [...$this->badgeAdjustments($s), ...$this->couponAdjustments($cart, $s)];
         $payable = OrderMoney::minor($s['total'], $s['precision']);
         $welcome = $this->referrals->welcomeDiscount($c, $payable, $s['precision']);
         if ($welcome > 0) {
@@ -102,6 +102,28 @@ class CheckoutController extends Controller
         abort_unless(count($s['items']) > 0 && ! $s['warnings'], 422, 'Review unavailable items in your cart.');
 
         return $s;
+    }
+
+    /**
+     * The signed-in customer's badge discount, and a zero-amount marker when their badge waives shipping.
+     *
+     * @param  array<string, mixed>  $s
+     * @return list<array<string, mixed>>
+     */
+    private function badgeAdjustments(array $s): array
+    {
+        if (! $s['badge']) {
+            return [];
+        }
+        $adjustments = [];
+        if (OrderMoney::minor($s['badge_discount'], $s['precision']) > 0) {
+            $adjustments[] = ['type' => 'customer_badge', 'amount' => $s['badge_discount'], 'currency' => $s['currency'], 'reference' => $s['badge']['name']];
+        }
+        if ($s['free_shipping']) {
+            $adjustments[] = ['type' => 'free_shipping', 'amount' => OrderMoney::decimal(0, $s['precision']), 'currency' => $s['currency'], 'reference' => $s['badge']['name']];
+        }
+
+        return $adjustments;
     }
 
     /**

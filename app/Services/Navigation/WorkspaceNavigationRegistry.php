@@ -964,6 +964,14 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'customers buyers accounts storefront mobile app',
                             ],
                             [
+                                'label' => __('Customer Badges'),
+                                'route' => 'user.commerce.badges.index',
+                                'active' => 'user.commerce.badges.*',
+                                'icon' => 'ph-medal',
+                                'permission' => 'commerce.badges.view',
+                                'keywords' => 'badges loyalty tiers levels silver gold platinum member discount free shipping',
+                            ],
+                            [
                                 'label' => __('Visitors'),
                                 'route' => 'user.commerce.visitors.index',
                                 'active' => 'user.commerce.visitors.*',

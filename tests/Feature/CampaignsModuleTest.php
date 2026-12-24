@@ -12,8 +12,14 @@ use App\Modules\Campaigns\Models\CampaignRecipient;
 use App\Modules\Campaigns\Services\CampaignRecipientService;
 use App\Modules\Campaigns\Services\CampaignReportService;
 use App\Modules\Campaigns\Services\CampaignService;
+use App\Modules\Campaigns\Services\TemplateVariableMapper;
+use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Storefront\Models\Customer;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
+use App\Modules\Commerce\Storefront\Services\CustomerService;
 use App\Modules\Contacts\Enums\ContactOptInStatus;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactGroup;
@@ -30,6 +36,7 @@ use App\Modules\MessageTemplates\Models\MessageTemplate;
 use App\Modules\MessageTemplates\Models\MessageTemplateSubmission;
 use App\Modules\PlansSubscriptions\Models\Plan;
 use App\Modules\PlansSubscriptions\Models\Subscription;
+use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -1383,4 +1390,45 @@ it('exports campaign recipient reports as csv', function (): void {
         ->toContain('Contact,Address,Status')
         ->toContain('csv@example.com')
         ->toContain('email-1');
+});
+
+it('sends a campaign to the current holders of the chosen customer badges', function (): void {
+    Queue::fake();
+
+    [$user, $workspace] = campaignUserContext();
+    $channel = campaignChannel($workspace->id, 'email');
+    CustomerBadge::query()->create(['workspace_id' => $workspace->id, 'name' => 'Silver', 'rank' => 1, 'match' => 'any', 'discount_type' => 'none', 'applies_to' => 'all', 'active' => true]);
+    $gold = CustomerBadge::query()->create(['workspace_id' => $workspace->id, 'name' => 'Gold', 'rank' => 2, 'match' => 'any', 'min_orders' => 1, 'discount_type' => 'none', 'applies_to' => 'all', 'active' => true]);
+    $badges = app(CustomerBadgeService::class);
+    $customers = app(CustomerService::class);
+
+    $goldHolder = campaignContact($workspace->id, ['name' => 'Gina Gold', 'email' => 'gold@example.com']);
+    $optedOutGold = campaignContact($workspace->id, ['email' => 'quiet@example.com', 'opt_in_status' => ContactOptInStatus::Unsubscribed->value]);
+    $silverHolder = campaignContact($workspace->id, ['email' => 'silver@example.com']);
+    foreach ([$goldHolder, $optedOutGold, $silverHolder] as $contact) {
+        $badges->refresh($customers->enroll($contact, true));
+    }
+    foreach ([$goldHolder, $optedOutGold] as $contact) {
+        Order::query()->create(['workspace_id' => $workspace->id, 'contact_id' => $contact->id, 'number' => 'B-'.$contact->id, 'status' => 'completed', 'currency' => 'USD', 'subtotal' => 10, 'total' => 10]);
+        $badges->refresh(Customer::query()->where('contact_id', $contact->id)->firstOrFail());
+    }
+
+    $this->actingAs($user)->get(route('user.campaigns.create', ['audience_type' => 'badges', 'audience_ids' => [$gold->id]]))
+        ->assertOk()->assertSee('Customer badges')->assertSee('Gold');
+
+    $other = Workspace::query()->create(['name' => 'Other', 'slug' => 'other-'.Str::random(6), 'status' => 'active']);
+    $foreign = CustomerBadge::query()->create(['workspace_id' => $other->id, 'name' => 'Theirs', 'rank' => 1, 'match' => 'any', 'discount_type' => 'none', 'applies_to' => 'all', 'active' => true]);
+    $body = ['name' => 'Gold perks', 'provider' => 'email', 'channel_account_id' => $channel->id, 'message_type' => 'custom', 'audience_type' => 'badges', 'message_subject' => 'Hi', 'message_body' => '<p>Thanks, {{badge}} member {{first_name}}</p>', 'schedule' => 'draft'];
+    $this->actingAs($user)->post(route('user.campaigns.store'), [...$body, 'audience_ids' => [$foreign->id]])->assertSessionHasErrors('audience_ids');
+    $this->actingAs($user)->post(route('user.campaigns.store'), [...$body, 'audience_ids' => []])->assertSessionHasErrors('audience_ids');
+    $this->actingAs($user)->post(route('user.campaigns.store'), [...$body, 'audience_ids' => [$gold->id]])->assertSessionHasNoErrors();
+
+    $campaign = Campaign::query()->where('name', 'Gold perks')->firstOrFail();
+    $campaign->update(['status' => CampaignStatus::Sending->value]);
+    app(CampaignService::class)->prepareRecipients($campaign->fresh());
+
+    expect($campaign->recipients()->pluck('contact_id')->sort()->values()->all())->toBe(collect([$goldHolder->id, $optedOutGold->id])->sort()->values()->all())
+        ->and($campaign->recipients()->where('contact_id', $optedOutGold->id)->first()->status)->toBe(CampaignRecipientStatus::SkippedOptOut)
+        ->and(app(TemplateVariableMapper::class)->map('Thanks, {{badge}} member {{first_name}}', $goldHolder, []))->toBe('Thanks, Gold member Gina')
+        ->and(app(TemplateVariableMapper::class)->map('{{ badge }}', $silverHolder, []))->toBe('Silver');
 });

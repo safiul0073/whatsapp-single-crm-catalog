@@ -63,7 +63,9 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
+use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
@@ -911,9 +913,13 @@ class CommerceController extends Controller
         $workspace = $this->workspaces->current($request->user());
 
         $query = Customer::query()
-            ->with(['contact', 'addresses'])
+            ->with(['contact', 'addresses', 'currentBadgeAward.badge'])
             ->withCount('orders')
             ->where('workspace_id', $workspace->id);
+
+        if ($request->filled('badge')) {
+            $query->whereHas('currentBadgeAward', fn ($q) => $q->where('badge_id', $request->integer('badge')));
+        }
 
         if ($request->filled('search')) {
             $search = addcslashes(trim($request->string('search')->toString()), '\\%_');
@@ -971,6 +977,7 @@ class CommerceController extends Controller
         return view('commerce::user.customers', [
             'customers' => $customers,
             'spending' => $spending,
+            'badges' => CustomerBadge::query()->where('workspace_id', $workspace->id)->orderBy('rank')->get(['id', 'name']),
         ]);
     }
 
@@ -1096,7 +1103,7 @@ class CommerceController extends Controller
     {
         $this->assertWorkspace($request, $customer->workspace_id);
 
-        $customer->load(['contact', 'addresses']);
+        $customer->load(['contact', 'addresses', 'currentBadgeAward.badge']);
         $orders = Order::query()
             ->where('workspace_id', $customer->workspace_id)
             ->where('contact_id', $customer->contact_id)
@@ -1114,6 +1121,7 @@ class CommerceController extends Controller
         return view('commerce::user.customer-detail', [
             'customer' => $customer,
             'orders' => $orders,
+            'badgeProgress' => app(CustomerBadgeService::class)->progress($customer),
         ]);
     }
 

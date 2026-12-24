@@ -45,6 +45,8 @@ class Module extends BasePanelModule
             'commerce.storefront.credentials' => 'Manage storefront credentials',
             'commerce.referrals.view' => 'View referrals',
             'commerce.referrals.manage' => 'Manage referrals',
+            'commerce.badges.view' => 'View customer badges',
+            'commerce.badges.manage' => 'Manage customer badges and their benefits',
             'commerce.refunds.view' => 'View refund requests',
             'commerce.refunds.manage' => 'Decide and complete refund requests',
             'commerce.pack-templates.manage' => 'Manage pack templates',
@@ -71,6 +73,7 @@ class Module extends BasePanelModule
             ['label' => 'Live Sales', 'route' => 'user.commerce.visitors.live-page', 'permission' => 'commerce.live-sales.view'],
             ['label' => 'Storefront', 'route' => 'user.commerce.storefront.index'],
             ['label' => 'Referrals', 'route' => 'user.commerce.referrals.index'],
+            ['label' => 'Customer Badges', 'route' => 'user.commerce.badges.index', 'permission' => 'commerce.badges.view'],
             ['label' => 'Meta Catalog', 'route' => 'user.commerce.catalog'],
             ['label' => 'Shipping', 'route' => 'user.shipping.*'],
         ]);

@@ -10,6 +10,8 @@ use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
+use App\Modules\Commerce\Storefront\Models\Customer;
+use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -360,7 +362,11 @@ class CartService
             ];
         }
         $subtotal = array_sum(array_column($items, 'minor_total'));
-        $discount = app(CouponService::class)->discount($cart->workspace_id, $cart->coupon_code, $items, $precision, $cart->customer_id);
+        $badges = app(CustomerBadgeService::class);
+        $badge = $cart->customer_id ? $badges->current(Customer::query()->where('workspace_id', $cart->workspace_id)->findOrFail($cart->customer_id)) : null;
+        $badgeDiscount = $badges->discountMinor($badge, $items, $precision);
+        $discount = app(CouponService::class)->discount($cart->workspace_id, $cart->coupon_code, $this->withoutBadgeDiscount($badge, $items, $badgeDiscount), $precision, $cart->customer_id);
+        $freeShipping = $badges->freeShipping($badge, $subtotal - $badgeDiscount, $precision);
 
         foreach ($groups as &$group) {
             $group['items'] = array_values(array_filter($items, fn ($item) => $item['group_id'] === $group['id']));
@@ -370,7 +376,24 @@ class CartService
         }
         unset($group);
 
-        return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $cart->coupon_code, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $discount, $precision), 'warnings' => $warnings];
+        return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $cart->coupon_code, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'badge' => $badges->summary($badge), 'badge_discount' => OrderMoney::decimal($badgeDiscount, $precision), 'free_shipping' => $freeShipping, 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $badgeDiscount - $discount, $precision), 'warnings' => $warnings];
+    }
+
+    /**
+     * Cart lines with the badge discount taken off, so a coupon applies to what is left.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function withoutBadgeDiscount(?CustomerBadge $badge, array $items, int $badgeDiscount): array
+    {
+        if (! $badge || $badgeDiscount <= 0) {
+            return $items;
+        }
+        $lines = array_filter(app(CustomerBadgeService::class)->eligibleLines($badge, $items), fn (int $total): bool => $total > 0);
+        $shares = OrderMoney::allocate($badgeDiscount, $lines);
+
+        return array_map(fn (array $item): array => [...$item, 'minor_total' => $item['minor_total'] - ($shares[$item['id']] ?? 0)], $items);
     }
 
     private function lotMode(int $workspace, int $productId): string

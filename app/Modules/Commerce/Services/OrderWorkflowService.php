@@ -8,6 +8,7 @@ use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderShipment;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Storefront\Jobs\RefreshCustomerBadges;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\Commerce\Storefront\Services\RewardWalletService;
 use Illuminate\Http\UploadedFile;
@@ -98,6 +99,9 @@ class OrderWorkflowService
             }
             if (($order->issues ?? []) !== []) {
                 throw ValidationException::withMessages(['order' => 'Resolve catalog issues before quoting this order.']);
+            }
+            if ($order->hasFreeShipping()) {
+                $data['shipping_amount'] = OrderMoney::decimal(0, $order->moneyPrecision());
             }
             $order->forceFill([
                 'shipping_address' => $data['shipping_address'],
@@ -231,6 +235,9 @@ class OrderWorkflowService
             $this->audit->logCustom('commerce.order.status_changed', ['order_id' => $locked->id, 'status' => $to]);
             if (in_array($to, ['shipped', 'completed', 'cancelled'], true)) {
                 app(ReferralService::class)->orderStatusChanged($locked);
+            }
+            if ($to === 'completed') {
+                RefreshCustomerBadges::forOrder($locked);
             }
 
             if (! $unified && $to === 'shipped' && $locked->contact && $locked->contact->email) {
