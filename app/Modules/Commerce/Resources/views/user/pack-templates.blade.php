@@ -134,6 +134,12 @@
                     <textarea class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" name="messages" rows="3" maxlength="2000" placeholder="{{ __('Free packing on 20 kg boxes this week') }}">{{ old('messages', implode("\n", $smartbox['messages'])) }}</textarea>
                     @error('messages') <span class="mt-1 block text-[11px] text-red-600">{{ $message }}</span> @enderror
                 </label>
+                <label class="block text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
+                    {{ __('"Watch How It Works" video (YouTube or Vimeo link, optional)') }}
+                    <input type="url" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" name="video_url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." value="{{ old('video_url', $smartbox['video_url']) }}">
+                    <span class="mt-1 block text-[11px] font-normal text-slate-500 dark:text-slate-400">{{ __('Adds a button to the Open Deals banner. Leave empty to hide it.') }}</span>
+                    @error('video_url') <span class="mt-1 block text-[11px] text-red-600">{{ $message }}</span> @enderror
+                </label>
                 <div class="flex items-center justify-between gap-3 sm:col-span-2">
                     <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                         <input type="hidden" name="enabled" value="0">

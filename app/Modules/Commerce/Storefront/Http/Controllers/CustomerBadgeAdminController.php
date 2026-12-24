@@ -33,6 +33,8 @@ class CustomerBadgeAdminController extends Controller
         return view('commerce::user.customer-badges', [
             'badges' => $badges,
             'editing' => $editing,
+            'icons' => CustomerBadge::ICONS,
+            'nextIcon' => collect(CustomerBadge::ICONS)->diff($badges->pluck('icon'))->first() ?? CustomerBadge::ICONS[0],
             'nextRank' => ((int) $badges->max('rank')) + 1,
             'currency' => StoreOrderSetting::forWorkspace($w)->currency,
             'canMessage' => $r->user()->can('campaigns.create'),

@@ -36,6 +36,8 @@ use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\LegacyMapping;
+use App\Modules\Commerce\Storefront\Models\LiveSalesChat;
+use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\ProductReview;
 use App\Modules\Commerce\Storefront\Models\Referral;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
@@ -56,6 +58,7 @@ use App\Modules\Commerce\Storefront\Services\StorePushService;
 use App\Modules\Commerce\Storefront\Services\TrackingSettingsService;
 use App\Modules\Commerce\Storefront\Services\WithdrawalService;
 use App\Modules\Contacts\Models\Contact;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\NotificationTemplates\Notifications\MobileAlert;
 use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingRate;
@@ -1668,6 +1671,20 @@ it('places a guest order with a new contact and replays retries', function (): v
     $this->getJson('/api/storefront/v1/orders/track?ref='.$saved->number, $this->headers)->assertOk()->assertJsonPath('data.submission_reference', $order['submission_reference']);
 });
 
+it('refuses an order when its Live Chat discount ended, then shows the new total', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $coupon = Coupon::query()->create(['workspace_id' => $this->store->id, 'code' => 'LIVE-TEST', 'type' => 'percentage', 'value' => 10, 'usage_limit' => 1, 'active' => true, 'expires_at' => now()->addMinutes(10)]);
+    LiveSalesProposal::query()->create(['workspace_id' => $this->store->id, 'chat_id' => LiveSalesChat::query()->create(['workspace_id' => $this->store->id, 'visitor_id' => 1])->id, 'visitor_id' => 1, 'kind' => 'cart', 'token' => 'x', 'items' => [], 'coupon_id' => $coupon->id, 'currency' => 'USD', 'subtotal' => 40, 'total' => 36, 'expires_at' => now()->addMinutes(10)]);
+    Cart::query()->latest('id')->first()->update(['coupon_code' => 'LIVE-TEST']);
+    $this->postJson('/api/storefront/v1/checkout/guest/preview', $payload, $headers)->assertOk()->assertJsonPath('data.total', '41.00');
+
+    $this->travel(11)->minutes();
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertUnprocessable()->assertJsonPath('message', 'Your discount has ended. Go back and check the new total before you order.');
+    expect(Order::query()->count())->toBe(0);
+    $this->postJson('/api/storefront/v1/checkout/guest/preview', $payload, $headers)->assertOk()->assertJsonPath('data.total', '45.00');
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertCreated();
+});
+
 it('reuses the contact with the same phone for guest orders', function (): void {
     [$headers, $payload] = guestCheckoutFixture($this);
     $payload['shipping_address']['phone'] = '+8801700000000';
@@ -2006,4 +2023,24 @@ it('rejects grid items from another store or several products', function (): voi
     $second = Product::query()->create(['workspace_id' => $this->store->id, 'name' => 'Y', 'slug' => 'y', 'sku' => 'y', 'status' => 'active', 'visibility' => 'published', 'selling_mode' => 'both', 'single_piece_price' => 20]);
     $y = ProductVariant::query()->create(['workspace_id' => $this->store->id, 'product_id' => $second->id, 'sku' => 'y-m', 'meta_retailer_id' => 'y-m', 'size' => 'M', 'price' => 20, 'stock_quantity' => 5, 'status' => 'active']);
     $this->postJson('/api/storefront/v1/cart/items/bulk', ['items' => [['variant_id' => $this->variant->id, 'quantity' => 1], ['variant_id' => $y->id, 'quantity' => 1]]], $h)->assertStatus(422);
+});
+
+it('takes the box under the order total as a yes to offers, without touching an earlier choice', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $consent = app(ContactConsentService::class);
+    $order = $this->postJson('/api/storefront/v1/checkout/guest/orders', [...$payload, 'marketing_consent' => true], $headers)->assertCreated()->json('data');
+    // Changing only the box on a retry returns the same order.
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertOk()->assertJsonPath('data.id', $order['id']);
+    $contact = Order::query()->sole()->contact;
+    expect($consent->marketing($contact))->toBe(['email' => true, 'whatsapp' => true, 'app' => true]);
+
+    $consent->choose($contact, ['email' => false], ContactConsentService::BY_EMAIL_LINK);
+    $consent->grantIfUnset($contact, ContactConsentService::BY_CHECKOUT);
+    expect($consent->allows($contact, 'email'))->toBeFalse();
+});
+
+it('places an order without the box and records no consent', function (): void {
+    [$headers, $payload] = guestCheckoutFixture($this);
+    $this->postJson('/api/storefront/v1/checkout/guest/orders', $payload, $headers)->assertCreated();
+    expect(app(ContactConsentService::class)->marketing(Order::query()->sole()->contact))->toBe(['email' => false, 'whatsapp' => false, 'app' => false]);
 });

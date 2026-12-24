@@ -35,10 +35,12 @@ class WorkspacePermissionResolver
 
         $workspace = $this->workspaces->current($user);
 
-        if (! $workspace) {
-            return false;
-        }
+        return $workspace !== null && $this->canIn($workspace, $user, $ability);
+    }
 
+    /** The same check for a given workspace, for work that runs without a signed-in user. */
+    public function canIn(Workspace $workspace, User $user, string $ability): bool
+    {
         if ($workspace->isOwner($user)) {
             return true;
         }

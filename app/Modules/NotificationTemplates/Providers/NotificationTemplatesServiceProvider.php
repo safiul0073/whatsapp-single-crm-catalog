@@ -10,11 +10,13 @@ use App\Modules\NotificationTemplates\Services\NotificationDispatchService;
 use App\Modules\NotificationTemplates\Services\NotificationLogService;
 use App\Modules\NotificationTemplates\Services\NotificationRecipientResolver;
 use App\Modules\NotificationTemplates\Services\NotificationTemplateService;
+use App\Modules\NotificationTemplates\Services\OwnerAlertService;
 use App\Modules\NotificationTemplates\Services\TemplateRenderer;
 use App\Modules\Shared\Support\BasePanelModuleProvider;
 use Illuminate\Notifications\Events\NotificationFailed;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
+use NotificationChannels\WebPush\WebPushChannel;
 
 class NotificationTemplatesServiceProvider extends BasePanelModuleProvider
 {
@@ -32,5 +34,7 @@ class NotificationTemplatesServiceProvider extends BasePanelModuleProvider
         Event::listen(NotificationSent::class, LogNotificationSent::class);
         Event::listen(NotificationFailed::class, LogNotificationFailed::class);
         Event::listen(UserAutoNotification::class, UserAutoNotificationListener::class);
+        // The push keys may come from the admin settings, which queue workers read only when they send.
+        $this->app->beforeResolving(WebPushChannel::class, fn () => $this->app->make(OwnerAlertService::class)->pushKey());
     }
 }

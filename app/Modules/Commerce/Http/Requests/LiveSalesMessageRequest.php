@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Http\Requests;
 
+use App\Modules\Commerce\Storefront\Services\LiveSalesAttachmentService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class LiveSalesMessageRequest extends FormRequest
@@ -17,7 +18,8 @@ class LiveSalesMessageRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'body' => ['required', 'string', 'max:2000'],
+            'body' => ['nullable', 'required_without:file', 'string', 'max:2000'],
+            ...LiveSalesAttachmentService::rules(),
         ];
     }
 }

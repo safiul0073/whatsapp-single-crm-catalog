@@ -9,6 +9,14 @@ class CustomerBadge extends Model
 {
     protected $table = 'commerce_customer_badges';
 
+    /** Icons a badge can use, as Phosphor icon names. The storefront maps the same names in customer-badge.tsx. */
+    public const ICONS = [
+        'medal', 'star', 'crown', 'sketch-logo', 'trophy', 'heart', 'fire', 'lightning', 'rocket', 'leaf', 'seal-check',
+        'sparkle', 'gift', 'shield-check', 'handshake', 'storefront', 'sun', 'flower', 'users-three', 'shopping-bag', 'mountains', 'bird',
+    ];
+
+    protected $attributes = ['icon' => 'medal'];
+
     protected $guarded = ['id'];
 
     protected function casts(): array

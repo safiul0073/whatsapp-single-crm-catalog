@@ -118,6 +118,21 @@ it('masks card numbers, OTPs, PINs and CVVs in chat text', function (string $tex
     ['আমার ওটিপি ৫৬৭৮', 'আমার ওটিপি ••••'],
     ['কার্ড ৪১১১ ১১১১ ১১১১ ১২৩৪', 'কার্ড ••••••••••••১২৩৪'],
     ['2 shirts for 1200 taka', '2 shirts for 1200 taka'],
+    ['pay 2 4111111111111111 today', 'pay 2 ••••••••••••1111 today'],
+    ['amex 3782 822463 10005', 'amex •••••••••••0005'],
+    ['your one time password is 4821', 'your one time password is ••••'],
+    ['ওটিপিটা ৫৬৭৮', 'ওটিপিটা ••••'],
+    ['PIN code: 4821', 'PIN code: ••••'],
+    // Ordinary shop talk stays as written.
+    ['My WhatsApp is +8801712345678', 'My WhatsApp is +8801712345678'],
+    ['call +4915123456789 or 8801712345678', 'call +4915123456789 or 8801712345678'],
+    ['Is shipping 1500 for Shopping bag 250 pcs?', 'Is shipping 1500 for Shopping bag 250 pcs?'],
+    ['pink 12345, hotpink 300 pcs, happiness 500, opinion 100', 'pink 12345, hotpink 300 pcs, happiness 500, opinion 100'],
+    ['hair pin 100 pcs', 'hair pin 100 pcs'],
+    ['my pin code is 560001', 'my pin code is 560001'],
+    ['OTP not received, I paid $1500', 'OTP not received, I paid $1500'],
+    ['কোড 4521', 'কোড 4521'],
+    ['sizes 38 40 42 44 46 48 50 52', 'sizes 38 40 42 44 46 48 50 52'],
 ]);
 
 it('carries the order summary address, with postal code and country, to the customer', function (): void {
@@ -160,7 +175,7 @@ it('alerts the store once about a cart left in checkout', function (): void {
 });
 
 it('alerts the agent once about an assisted order still waiting for payment', function (): void {
-    $agentTwo = User::factory()->create();
+    $agentTwo = StorefrontDatabase::salesAgent($this->store);
     $state = visitorCart($this, 'payment_pending');
     $order = Order::query()->create(['workspace_id' => $this->store->id, 'number' => 'ORD-8', 'status' => 'pending', 'currency' => 'USD', 'subtotal' => 40, 'total' => 40, 'payment_state' => 'unpaid']);
     $paid = Order::query()->create(['workspace_id' => $this->store->id, 'number' => 'ORD-9', 'status' => 'pending', 'currency' => 'USD', 'subtotal' => 40, 'total' => 40, 'payment_state' => 'paid']);

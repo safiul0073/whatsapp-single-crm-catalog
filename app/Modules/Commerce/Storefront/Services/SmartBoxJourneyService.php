@@ -32,7 +32,7 @@ class SmartBoxJourneyService
     /**
      * Promotional copy for the SmartBox bar; the slogan is used until the store writes its own.
      *
-     * @return array{enabled: bool, headline: string, subline: string, messages: list<string>}
+     * @return array{enabled: bool, headline: string, subline: string, messages: list<string>, video_url: string, video_embed_url: ?string}
      */
     public static function settings(Workspace $workspace): array
     {
@@ -43,6 +43,8 @@ class SmartBoxJourneyService
             'headline' => trim((string) ($saved['headline'] ?? '')) ?: self::DEFAULT_HEADLINE,
             'subline' => trim((string) ($saved['subline'] ?? '')) ?: self::DEFAULT_SUBLINE,
             'messages' => array_values(array_filter(array_map(fn ($message): string => trim((string) $message), (array) ($saved['messages'] ?? [])))),
+            'video_url' => trim((string) ($saved['video_url'] ?? '')),
+            'video_embed_url' => StoreOrderSetting::videoEmbedUrl($saved['video_url'] ?? null),
         ];
     }
 
@@ -98,8 +100,51 @@ class SmartBoxJourneyService
             'remaining_kg' => $remaining,
             'current' => $now,
             'levels' => $levels,
-            'recommendations' => $this->recommendations($workspace, $lines, $remaining, $precision),
+            'recommendations' => $this->withSameShipping($workspace, $lines, $current, $country, $settings->currency, $precision, $now, $this->recommendations($workspace, $lines, $remaining, $precision)),
         ];
+    }
+
+    /**
+     * Marks the suggestions whose pieces ship at the price the box already costs. It prices the billed weight, so
+     * bulky items count by package size as they do at checkout. Sample rates are never charged, so they promise nothing.
+     *
+     * @param  array<string, mixed>  $now
+     * @param  list<array<string, mixed>>  $picks
+     * @return list<array<string, mixed>>
+     */
+    private function withSameShipping(Workspace $workspace, Collection $lines, PackTemplate $template, string $country, string $currency, int $precision, array $now, array $picks): array
+    {
+        $known = $picks !== [] && $now['shipping'] !== null && ! $now['rates_are_sample'];
+        $box = $known ? $this->shipping->calculateCartWeight($workspace, $lines->all(), $this->packaging($template)) : [];
+
+        return array_map(function (array $pick) use ($workspace, $country, $currency, $precision, $now, $known, $box): array {
+            $variantId = $pick['variant_id'];
+            unset($pick['variant_id']);
+            if (! $known) {
+                return [...$pick, 'same_shipping' => false];
+            }
+            $added = $this->shipping->calculateCartWeight($workspace, [['product_id' => $pick['product_id'], 'variant_id' => $variantId, 'quantity' => $pick['fits_pieces']]], 0.0);
+            $weight = $box;
+            foreach (['total_physical_weight_kg', 'total_volumetric_air_kg', 'total_volumetric_sea_kg'] as $key) {
+                $weight[$key] += $added[$key];
+            }
+            $rate = $this->cheapestRate($workspace, $country, $weight, $currency, $precision);
+
+            return [...$pick, 'same_shipping' => $rate !== null && ! $rate->is_sample && $this->shipping->rateMinor($rate, $precision) === OrderMoney::minor($now['shipping'], $precision)];
+        }, $picks);
+    }
+
+    private function packaging(PackTemplate $template): ?float
+    {
+        return $template->packaging_weight_kg !== null ? (float) $template->packaging_weight_kg : null;
+    }
+
+    /** @param  array<string, mixed>  $weight */
+    private function cheapestRate(Workspace $workspace, string $country, array $weight, string $currency, int $precision): ?ShippingRate
+    {
+        return $this->shipping->getAvailableRates($workspace, $country, $weight, true)
+            ->filter(fn (ShippingRate $rate): bool => strtoupper((string) $rate->currency) === strtoupper($currency))
+            ->sortBy(fn (ShippingRate $rate): int => $this->shipping->rateMinor($rate, $precision))->first();
     }
 
     /**
@@ -162,10 +207,8 @@ class SmartBoxJourneyService
     private function scenario(Workspace $workspace, Collection $lines, array $quantities, PackTemplate $template, string $country, string $currency, int $precision): array
     {
         $rows = $lines->map(fn (array $line): array => ['product_id' => $line['product_id'], 'variant_id' => $line['variant_id'], 'quantity' => $quantities[$line['variant_id']]])->all();
-        $weight = $this->shipping->calculateCartWeight($workspace, $rows, $template->packaging_weight_kg !== null ? (float) $template->packaging_weight_kg : null);
-        $rate = $this->shipping->getAvailableRates($workspace, $country, $weight, true)
-            ->filter(fn (ShippingRate $rate): bool => strtoupper((string) $rate->currency) === strtoupper($currency))
-            ->sortBy(fn (ShippingRate $rate): int => $this->shipping->rateMinor($rate, $precision))->first();
+        $weight = $this->shipping->calculateCartWeight($workspace, $rows, $this->packaging($template));
+        $rate = $this->cheapestRate($workspace, $country, $weight, $currency, $precision);
         $shipping = $rate ? $this->shipping->rateMinor($rate, $precision) : null;
 
         $grams = $lines->mapWithKeys(fn (array $line): array => [$line['variant_id'] => (int) round($line['unit_kg'] * 1000 * $quantities[$line['variant_id']])])->all();
@@ -323,6 +366,7 @@ class SmartBoxJourneyService
 
         return [
             'product_id' => $product->id,
+            'variant_id' => $best['variant']->id,
             'slug' => $product->slug,
             'name' => $product->name,
             'image' => $best['variant']->image ?: $product->primaryMedia?->url,

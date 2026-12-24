@@ -3,6 +3,7 @@ import ApexCharts from 'apexcharts';
 import AirDatepicker from 'air-datepicker';
 import 'air-datepicker/air-datepicker.css';
 import { getChartTheme } from './charts.js';
+import { liveCall, ringTone } from './live-call.js';
 
 const pickerLocale = {
     days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
@@ -22,7 +23,7 @@ const parseIso = (value) => {
     return new Date(y, m - 1, d);
 };
 
-const jsonHeaders = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+export const jsonHeaders = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
 
 const readJson = (el, name) => {
     try {
@@ -33,7 +34,7 @@ const readJson = (el, name) => {
 };
 
 // Minimal Pusher-protocol client for Reverb's public channels (the admin bundle has no Echo).
-function connectChannel(reverb, channelName, onEvent) {
+export function connectChannel(reverb, channelName, onEvent) {
     if (!reverb || !reverb.app_key || typeof WebSocket === 'undefined') {
         return () => {};
     }
@@ -84,8 +85,19 @@ function connectChannel(reverb, channelName, onEvent) {
     };
 }
 
+const emptyOffer = () => ({
+    kind: 'cart',
+    items: [],
+    coupon_code: '',
+    discount: '',
+    discount_value: '',
+    discount_minutes: '60',
+    note: '',
+    shipping_address: { name: '', phone: '', address: '', city: '', postal_code: '', country: '' },
+});
+
 // Live visitors page: polls the live endpoint, raises sales alerts and runs the agent chat.
-Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, productsUrl = '', reverb = null) => ({
+export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, productsUrl = '', reverb = null) => ({
     live: { count: initialCount, visitors: [], cities: [] },
     loaded: false,
     timer: null,
@@ -100,8 +112,22 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
                 this.notifyChanges(data.visitors || []);
                 this.live = data;
                 this.loaded = true;
+                this.ringSocket ||= data.ring_channel ? connectChannel(reverb, data.ring_channel, () => {
+                    this.refresh();
+                    window.dispatchEvent(new CustomEvent('owner-alerts:check'));
+                }) : null;
+                this.sound(this.live.visitors.some((v) => v.incoming_call));
             })
             .catch(() => {});
+    },
+    sound(on) {
+        'use strict';
+        if (on && !this.call && !this.stopTone) {
+            this.stopTone = ringTone();
+        } else if (!on || this.call) {
+            this.stopTone?.();
+            this.stopTone = null;
+        }
     },
     notifyChanges(visitors) {
         'use strict';
@@ -154,9 +180,9 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     // Agent chat with one visitor.
     chat: null,
-    chatData: { cart: null, thread: { messages: [], typing: false }, proposals: [], payment_methods: [], bot: null },
+    chatData: { cart: null, thread: { messages: [], typing: false }, proposals: [], payment_methods: [], bot: null, assist: null },
     tab: 'chat',
-    offer: { kind: 'cart', items: [], coupon_code: '', note: '', shipping_address: { name: '', phone: '', address: '', city: '', postal_code: '', country: '' } },
+    offer: emptyOffer(),
     offerError: '',
     offerPrice: null,
     productSearch: '',
@@ -164,6 +190,8 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     pickProduct: null,
     pickVariant: '',
     pickQty: 1,
+    pickMode: 'retail',
+    pickPacks: {},
     helpMethod: '',
     copied: null,
     draft: '',
@@ -173,22 +201,24 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     startChat(visitor) {
         'use strict';
         this.chat = visitor;
-        this.chatData = { cart: null, thread: { messages: [], typing: false }, proposals: [], payment_methods: [], bot: null };
+        this.chatData = { cart: null, thread: { messages: [], typing: false }, proposals: [], payment_methods: [], bot: null, assist: null };
         this.tab = 'chat';
         this.scrollChat();
         this.resetOffer();
         this.loadChat();
         clearInterval(this.chatTimer);
         this.chatTimer = setInterval(() => this.loadChat(), 3000);
+        this.listen();
+        this.$nextTick(() => this.$refs.chatInput?.focus());
+    },
+    listen() {
+        'use strict';
+        const visitor = this.chat;
         this.unsubscribe?.();
         this.unsubscribe = visitor.visitor_key ? connectChannel(reverb, `sales-visitor.${visitor.visitor_key}`, (event, data) => this.onVisitorEvent(event, data)) : null;
-        this.$nextTick(() => this.$refs.chatInput?.focus());
     },
     closeChat() {
         'use strict';
-        if (this.call) {
-            return;
-        }
         this.chat = null;
         clearInterval(this.chatTimer);
         this.unsubscribe?.();
@@ -196,221 +226,27 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     onVisitorEvent(event, data) {
         'use strict';
-        if (event === 'sales.message' || event === 'sales.receipts' || event === 'sales.proposal') {
+        if (event === 'sales.message' || event === 'sales.receipts' || event === 'sales.proposal' || event === 'sales.assist' || event === 'sales.activity') {
             this.loadChat();
         } else if (event === 'sales.typing' && data.by === 'customer') {
             this.chatData.thread.typing = true;
-        } else if (event === 'sales.call' && data.call && this.call && data.call.id === this.call.id) {
-            this.onCallState(data.call);
-        } else if (event === 'sales.signal' && data.from === 'customer' && this.call && data.call_id === this.call.id) {
-            this.onSignal(data.type, data.payload || {});
         }
     },
-    // In-browser voice / video call with the visitor (WebRTC; the agent always sends the offer).
-    call: null,
-    callNote: '',
-    callSeconds: 0,
-    callTimer: null,
-    muted: false,
-    cameraOff: false,
     unsubscribe: null,
-    pc: null,
-    localStream: null,
-    pendingCandidates: [],
-    async startCall(media) {
+    ringSocket: null,
+    stopTone: null,
+    ...liveCall({ url: journeyUrl, reverb, labels, connect: connectChannel }),
+    // Ask the customer to order together, or stop.
+    assist(action) {
         'use strict';
-        if (!this.chat || this.call) {
-            return;
-        }
-        this.callNote = '';
-        try {
-            // Microphone first: the customer is only rung once the agent can actually talk.
-            await this.openMedia(media);
-        } catch (e) {
-            this.callNote = this.mediaError(e);
-            this.cleanupCall();
-            return;
-        }
-        try {
-            const res = await this.post(this.visitorUrl('/calls'), { media });
-            if (!res.ok) {
-                await this.readError(res);
-            }
-            const { data } = await res.json();
-            this.call = { ...data, outgoing: true };
-            this.$nextTick(() => {
-                if (this.$refs.localVideo) {
-                    this.$refs.localVideo.srcObject = this.localStream;
+        const id = this.chat.id;
+        return this.post(this.visitorUrl(`/assist/${action}`), {})
+            .then((res) => (res.ok ? res.json() : this.readError(res)))
+            .then((data) => {
+                if (this.chat?.id === id) {
+                    this.chatData.assist = data.data;
                 }
             });
-            const callId = data.id;
-            setTimeout(() => {
-                if (this.call?.id === callId && this.call.status === 'ringing') {
-                    this.callNote = labels.call_missed || 'No answer.';
-                    this.hangUp();
-                }
-            }, (data.ring_seconds || 45) * 1000);
-        } catch (e) {
-            this.callNote = e.message || String(e);
-            this.cleanupCall();
-        }
-    },
-    async acceptIncoming(visitor) {
-        'use strict';
-        if (!this.chat || this.chat.id !== visitor.id) {
-            this.startChat(visitor);
-        }
-        const incoming = visitor.incoming_call;
-        if (!incoming || this.call) {
-            return;
-        }
-        this.callNote = '';
-        try {
-            await this.openMedia(incoming.media);
-        } catch (e) {
-            this.callNote = this.mediaError(e);
-            this.cleanupCall();
-            return;
-        }
-        try {
-            this.call = { ...incoming, outgoing: false };
-            this.$nextTick(() => {
-                if (this.$refs.localVideo) {
-                    this.$refs.localVideo.srcObject = this.localStream;
-                }
-            });
-            const res = await this.post(this.visitorUrl(`/calls/${incoming.id}/accept`), {});
-            if (!res.ok) {
-                await this.readError(res);
-            }
-            const { data } = await res.json();
-            this.call = { ...this.call, ...data };
-            await this.connectPeer();
-        } catch (e) {
-            this.callNote = e.message || String(e);
-            this.cleanupCall();
-        }
-    },
-    mediaError(e) {
-        if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') {
-            return labels.mediaDenied || 'Allow microphone access in the browser to call.';
-        }
-        if (e?.name === 'NotFoundError') {
-            return labels.mediaMissing || 'No microphone or camera was found.';
-        }
-        return e?.message || String(e);
-    },
-    async openMedia(media) {
-        if (!navigator.mediaDevices?.getUserMedia) {
-            throw new Error(labels.noMedia || 'This browser cannot make calls.');
-        }
-        this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: media === 'video' });
-        this.$nextTick(() => {
-            if (this.$refs.localVideo) {
-                this.$refs.localVideo.srcObject = this.localStream;
-            }
-        });
-    },
-    async connectPeer() {
-        'use strict';
-        const pc = new RTCPeerConnection({ iceServers: this.call.ice_servers || [] });
-        this.pc = pc;
-        this.localStream?.getTracks().forEach((track) => pc.addTrack(track, this.localStream));
-        pc.ontrack = (event) => {
-            const el = this.$refs.remoteVideo;
-            if (el && el.srcObject !== event.streams[0]) {
-                el.srcObject = event.streams[0];
-                el.play?.().catch(() => {});
-            }
-        };
-        pc.onicecandidate = (event) => {
-            if (event.candidate && this.call) {
-                this.post(this.visitorUrl(`/calls/${this.call.id}/signal`), { type: 'candidate', payload: event.candidate.toJSON() }).catch(() => {});
-            }
-        };
-        pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'connected' && !this.callTimer) {
-                this.callSeconds = 0;
-                this.callTimer = setInterval(() => {
-                    this.callSeconds += 1;
-                }, 1000);
-            }
-            if (pc.connectionState === 'failed') {
-                this.callNote = labels.callFailed || 'The connection failed.';
-            }
-        };
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await this.post(this.visitorUrl(`/calls/${this.call.id}/signal`), { type: 'offer', payload: { type: offer.type, sdp: offer.sdp } });
-    },
-    async onCallState(state) {
-        'use strict';
-        const wasRinging = this.call?.status === 'ringing';
-        this.call = { ...this.call, ...state };
-        if (state.status === 'accepted' && wasRinging && this.call.outgoing && !this.pc) {
-            try {
-                await this.connectPeer();
-            } catch (e) {
-                this.callNote = e.message || String(e);
-            }
-        } else if (['declined', 'missed', 'ended'].includes(state.status)) {
-            this.callNote = labels[`call_${state.status}`] || state.status;
-            this.cleanupCall();
-            this.loadChat();
-        }
-    },
-    async onSignal(type, payload) {
-        'use strict';
-        if (!this.pc) {
-            return;
-        }
-        try {
-            if (type === 'answer') {
-                await this.pc.setRemoteDescription(payload);
-                for (const c of this.pendingCandidates.splice(0)) {
-                    await this.pc.addIceCandidate(c);
-                }
-            } else if (type === 'candidate') {
-                if (this.pc.remoteDescription) {
-                    await this.pc.addIceCandidate(payload);
-                } else {
-                    this.pendingCandidates.push(payload);
-                }
-            }
-        } catch {
-            // A bad candidate must not end the call.
-        }
-    },
-    hangUp() {
-        'use strict';
-        if (this.call) {
-            this.post(this.visitorUrl(`/calls/${this.call.id}/end`), {}).catch(() => {});
-        }
-        this.cleanupCall();
-    },
-    toggleMute() {
-        this.muted = !this.muted;
-        this.localStream?.getAudioTracks().forEach((t) => {
-            t.enabled = !this.muted;
-        });
-    },
-    toggleCamera() {
-        this.cameraOff = !this.cameraOff;
-        this.localStream?.getVideoTracks().forEach((t) => {
-            t.enabled = !this.cameraOff;
-        });
-    },
-    cleanupCall() {
-        this.pc?.close();
-        this.pc = null;
-        this.localStream?.getTracks().forEach((t) => t.stop());
-        this.localStream = null;
-        this.pendingCandidates = [];
-        clearInterval(this.callTimer);
-        this.callTimer = null;
-        this.call = null;
-        this.muted = false;
-        this.cameraOff = false;
     },
     visitorUrl(suffix = '') {
         return `${journeyUrl}/${this.chat.id}${suffix}`;
@@ -432,10 +268,6 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
                 }
                 const grew = data.thread.messages.length !== this.chatData.thread.messages.length;
                 this.chatData = data;
-                // Polling backs up the socket: catch an answer, decline or hang-up we did not hear.
-                if (this.call && data.call && data.call.id === this.call.id && data.call.status !== this.call.status) {
-                    this.onCallState(data.call);
-                }
                 if (grew) {
                     this.scrollChat();
                 }
@@ -487,7 +319,7 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     // Offer / assisted order builder.
     resetOffer() {
-        this.offer = { kind: 'cart', items: [], coupon_code: '', note: '', shipping_address: { name: '', phone: '', address: '', city: '', postal_code: '', country: '' } };
+        this.offer = emptyOffer();
         this.offerError = '';
         this.offerPrice = null;
         this.pickProduct = null;
@@ -496,8 +328,25 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     offerFromCart() {
         'use strict';
-        const items = (this.chatData.cart?.items || []).filter((i) => i.variant_id && i.mode !== 'wholesale');
-        this.offer.items = items.map((i) => ({ variant_id: i.variant_id, quantity: i.quantity, name: i.name, color: i.color, size: i.size, image: i.image, price: i.price, label: [i.name, i.color, i.size].filter(Boolean).join(' · ') }));
+        const cart = this.chatData.cart;
+        const packs = {};
+        (cart?.packs || []).forEach((pack) => {
+            // The same product can be in the cart twice; an offer has one line for it.
+            const line = (packs[pack.product_id] ||= { ...pack, key: `p${pack.product_id}`, colors: [] });
+            pack.colors.forEach((color) => {
+                const same = line.colors.find((c) => c.color_id === color.color_id);
+                if (same) {
+                    same.box_count += color.box_count;
+                } else {
+                    line.colors.push({ ...color });
+                }
+            });
+        });
+        const retail = (cart?.items || []).filter((i) => i.variant_id && i.mode !== 'wholesale');
+        this.offer.items = [
+            ...retail.map((i) => ({ key: `v${i.variant_id}`, variant_id: i.variant_id, quantity: i.quantity, name: i.name, color: i.color, size: i.size, image: i.image, price: i.price })),
+            ...Object.values(packs),
+        ];
         this.offerPrice = null;
     },
     searchProducts() {
@@ -514,8 +363,27 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     choose(product) {
         this.pickProduct = product;
+        this.pickMode = product.variants.length ? 'retail' : 'packs';
         this.pickVariant = String(product.variants.find((v) => v.available > 0)?.id || product.variants[0]?.id || '');
         this.pickQty = 1;
+        this.pickPacks = {};
+    },
+    hasPickedPacks() {
+        return Object.values(this.pickPacks).some((count) => Number(count) > 0);
+    },
+    addPacks() {
+        'use strict';
+        const product = this.pickProduct;
+        const colors = (product?.wholesale?.colors || [])
+            .map((c) => ({ color_id: c.id, name: c.name, pieces: c.pieces, box_count: Math.floor(Number(this.pickPacks[c.id]) || 0) }))
+            .filter((c) => c.box_count > 0);
+        if (!colors.length) {
+            return;
+        }
+        const line = { key: `p${product.id}`, product_id: product.id, name: product.name, image: product.image_url, colors };
+        this.offer.items = [...this.offer.items.filter((i) => i.key !== line.key), line];
+        this.pickProduct = null;
+        this.offerPrice = null;
     },
     addLine() {
         'use strict';
@@ -529,6 +397,7 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
             existing.quantity += qty;
         } else {
             this.offer.items.push({
+                key: `v${variant.id}`,
                 variant_id: variant.id,
                 quantity: qty,
                 name: this.pickProduct.name,
@@ -536,7 +405,6 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
                 size: variant.size,
                 image: variant.image_url || this.pickProduct.image_url,
                 price: variant.price,
-                label: `${this.pickProduct.name} · ${variant.label}`,
             });
         }
         this.pickProduct = null;
@@ -592,14 +460,38 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
         this.offer.items.splice(index, 1);
         this.offerPrice = null;
     },
+    // A choice is 5, 10 or 15 percent, another percentage, or a fixed amount.
+    setDiscount(choice) {
+        this.offer.discount = this.offer.discount === choice ? '' : choice;
+        this.offer.discount_value = '';
+        this.offerPrice = null;
+    },
+    offerDiscount() {
+        'use strict';
+        const { discount, discount_value: value, discount_minutes: minutes } = this.offer;
+        if (!discount) {
+            return {};
+        }
+        const typed = discount === 'percentage' || discount === 'fixed';
+        return { discount_type: discount === 'fixed' ? 'fixed' : 'percentage', discount_value: typed ? value : discount, discount_minutes: Number(minutes) };
+    },
+    offerEnds(proposal) {
+        return new Date(proposal.expires_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    },
     offerPayload() {
         return {
             kind: this.offer.kind,
-            items: this.offer.items.map((i) => ({ variant_id: i.variant_id, quantity: Number(i.quantity) })),
-            coupon_code: this.offer.coupon_code || null,
+            items: this.offer.items.map((i) => (i.product_id
+                ? { product_id: i.product_id, colors: i.colors.map((c) => ({ color_id: c.color_id, box_count: Number(c.box_count) })) }
+                : { variant_id: i.variant_id, quantity: Number(i.quantity) })),
+            coupon_code: this.offer.discount ? null : this.offer.coupon_code || null,
+            ...this.offerDiscount(),
             note: this.offer.note || null,
             shipping_address: this.offer.kind === 'order' ? this.offer.shipping_address : null,
         };
+    },
+    fileSize(bytes) {
+        return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`;
     },
     readError(res) {
         return res.json().then((data) => {
@@ -609,15 +501,20 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     },
     priceOffer() {
         'use strict';
+        const id = this.chat.id;
         this.offerError = '';
         this.post(this.visitorUrl('/proposals/preview'), this.offerPayload())
             .then((res) => (res.ok ? res.json() : this.readError(res)))
             .then((data) => {
-                this.offerPrice = data.data;
+                if (this.chat?.id === id) {
+                    this.offerPrice = data.data;
+                }
             })
             .catch((e) => {
-                this.offerPrice = null;
-                this.offerError = e.message;
+                if (this.chat?.id === id) {
+                    this.offerPrice = null;
+                    this.offerError = e.message;
+                }
             });
     },
     sendOffer() {
@@ -625,22 +522,30 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
         if (this.sending || !this.offer.items.length) {
             return;
         }
+        const chat = this.chat;
         this.sending = true;
         this.offerError = '';
         this.post(this.visitorUrl('/proposals'), this.offerPayload())
             .then((res) => (res.ok ? res.json() : this.readError(res)))
-            .then(() => {
-                this.resetOffer();
-                this.tab = 'chat';
-                this.scrollChat();
-                this.loadChat();
-            })
+            .then(() => this.offerSent(chat))
             .catch((e) => {
-                this.offerError = e.message;
+                if (this.chat?.id === chat.id) {
+                    this.offerError = e.message;
+                }
             })
             .finally(() => {
                 this.sending = false;
             });
+    },
+    // The agent may have moved to another customer while the offer was being sent.
+    offerSent(chat) {
+        if (this.chat?.id !== chat.id) {
+            return;
+        }
+        this.resetOffer();
+        this.tab = 'chat';
+        this.scrollChat();
+        this.loadChat();
     },
     sendHelp(type) {
         'use strict';
@@ -677,9 +582,13 @@ Alpine.data('visitorLive', (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
         clearInterval(this.chatTimer);
         this.cleanupCall();
         this.unsubscribe?.();
+        this.ringSocket?.();
+        this.stopTone?.();
     },
     ...visitorJourney(journeyUrl),
-}));
+});
+
+Alpine.data('visitorLive', visitorLive);
 
 // Visitor list page: only the journey modal.
 Alpine.data('visitorJourneyModal', (journeyUrl) => visitorJourney(journeyUrl));

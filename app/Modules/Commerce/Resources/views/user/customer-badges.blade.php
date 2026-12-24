@@ -8,6 +8,7 @@
     $form = $editing;
     $value = fn (string $key, mixed $default = null) => old($key, $form ? $form->{$key} : $default);
     $amount = fn (mixed $v): string => $v === null ? '' : rtrim(rtrim(number_format((float) $v, 4, '.', ''), '0'), '.');
+    $iconLabel = fn (string $name): string => $name === 'sketch-logo' ? __('Diamond') : __(str($name)->headline()->toString());
     $targets = function ($b) use ($currency): array {
         $list = [];
         if ($b->min_orders !== null) {
@@ -43,7 +44,7 @@
     };
 @endphp
 <x-layouts.user :title="__('Customer Badges')">
-    <div class="space-y-6" x-data="{ discountType: {{ Js::from((string) $value('discount_type', 'none')) }}, freeShipping: {{ Js::from((bool) $value('free_shipping', false)) }}, color: {{ Js::from((string) $value('color', '#9CA3AF')) }} }">
+    <div class="space-y-6" x-data="{ discountType: {{ Js::from((string) $value('discount_type', 'none')) }}, freeShipping: {{ Js::from((bool) $value('free_shipping', false)) }}, color: {{ Js::from((string) $value('color', '#9CA3AF')) }}, icon: {{ Js::from((string) $value('icon', $nextIcon)) }} }">
         <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-center gap-3">
                 <span class="grid size-11 place-items-center rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/20">
@@ -69,7 +70,7 @@
             @forelse($badges as $b)
                 <div class="{{ $card }} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div class="flex items-start gap-3">
-                        <span class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-full text-white shadow-xs" x-data :style="{ backgroundColor: '{{ $b->color }}' }"><i class="ph ph-medal text-xl"></i></span>
+                        <span class="mt-0.5 grid size-10 shrink-0 place-items-center rounded-full text-white shadow-xs" x-data :style="{ backgroundColor: '{{ $b->color }}' }"><i class="ph ph-{{ $b->icon }} text-xl"></i></span>
                         <div>
                             <p class="text-sm font-bold text-slate-900 dark:text-white">
                                 {{ $b->name }}
@@ -119,6 +120,18 @@
                     <div><label class="{{ $label }}" for="badge-color">{{ __('Colour') }}</label><input id="badge-color" type="color" name="color" x-model="color" class="h-10 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-950"></div>
                     <div class="sm:col-span-2"><label class="{{ $label }}" for="badge-description">{{ __('Short description (shown to customers)') }}</label><input id="badge-description" name="description" maxlength="500" value="{{ $value('description') }}" class="{{ $input }}"></div>
                 </div>
+
+                <fieldset>
+                    <legend class="{{ $label }}">{{ __('Icon (shown on the customer\'s profile picture)') }}</legend>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach($icons as $iconName)
+                            <label class="cursor-pointer" title="{{ $iconLabel($iconName) }}">
+                                <input type="radio" name="icon" value="{{ $iconName }}" x-model="icon" class="peer sr-only" aria-label="{{ $iconLabel($iconName) }}">
+                                <span class="grid size-10 place-items-center rounded-full border border-slate-200 text-slate-500 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 dark:border-slate-700 dark:text-slate-300" :class="icon === '{{ $iconName }}' && 'text-white! border-transparent!'" :style="icon === '{{ $iconName }}' ? { backgroundColor: color } : {}"><i class="ph ph-{{ $iconName }} text-xl"></i></span>
+                            </label>
+                        @endforeach
+                    </div>
+                </fieldset>
 
                 <fieldset class="space-y-3">
                     <legend class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ __('Targets to earn this badge') }}</legend>

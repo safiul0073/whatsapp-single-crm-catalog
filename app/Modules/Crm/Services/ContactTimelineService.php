@@ -35,19 +35,12 @@ class ContactTimelineService
             ->latest('updated_at')
             ->get();
         $currentLead = $leads->first(fn (CrmLead $lead): bool => $lead->status === CrmLeadStatus::Open);
-        $tasks = CrmTask::query()
-            ->with('assignee')
-            ->where('workspace_id', $workspaceId)
-            ->where('contact_id', $contact->id)
-            ->where('status', CrmTaskStatus::Pending->value)
-            ->orderBy('due_at')
-            ->get();
 
         return [
             'contact' => $this->contactPayload($contact),
             'current_lead' => $currentLead ? $this->leadPayload($currentLead) : null,
             'leads' => $leads->map(fn (CrmLead $lead): array => $this->leadPayload($lead))->values()->all(),
-            'tasks' => $tasks->map(fn (CrmTask $task): array => $this->taskPayload($task))->values()->all(),
+            'tasks' => $this->openTasks($workspaceId, $contact->id),
             'timeline' => $this->timeline($workspaceId, $contact->id),
             'campaign_history' => $this->campaignHistory($workspaceId, $contact->id),
             'pipelines' => $this->pipelines->pipelinesForWorkspace($workspaceId)->map(fn ($pipeline): array => [
@@ -60,7 +53,23 @@ class ContactTimelineService
         ];
     }
 
-    protected function timeline(int $workspaceId, int $contactId): array
+    /** Open follow-ups for one contact, soonest first. */
+    public function openTasks(int $workspaceId, int $contactId): array
+    {
+        return CrmTask::query()
+            ->with('assignee')
+            ->where('workspace_id', $workspaceId)
+            ->where('contact_id', $contactId)
+            ->where('status', CrmTaskStatus::Pending->value)
+            ->orderBy('due_at')
+            ->get()
+            ->map(fn (CrmTask $task): array => $this->taskPayload($task))
+            ->values()
+            ->all();
+    }
+
+    /** CRM activity and inbox messages (WhatsApp and other channels) for one contact, newest first. */
+    public function timeline(int $workspaceId, int $contactId): array
     {
         $activities = CrmActivity::query()
             ->with('creator')

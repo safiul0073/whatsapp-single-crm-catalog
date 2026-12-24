@@ -7,12 +7,12 @@ use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderEvent;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Models\WhatsAppCustomerRegistration;
+use App\Modules\Commerce\Services\FollowUpService;
 use App\Modules\Commerce\Services\OrderInventoryService;
 use App\Modules\Commerce\Services\OrderWhatsAppTemplateFallbackService;
-use App\Modules\Commerce\Storefront\Models\StorefrontPageView;
-use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
 use App\Modules\Commerce\Storefront\Services\LiveSalesAlertService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
+use App\Modules\Commerce\Storefront\Services\VisitorTrackingService;
 use App\Modules\Currencies\Services\CurrenciesService;
 use App\Modules\MarketingChannels\Services\ChannelReadiness\ChannelReadinessService;
 use App\Modules\MetaSocial\Services\MetaPagePostService;
@@ -49,10 +49,14 @@ Schedule::call(function (): void {
         });
 })->name('commerce-recover-review-requests')->hourly()->withoutOverlapping();
 
+Schedule::call(fn () => app(FollowUpService::class)->queueDue())->name('commerce-follow-ups')->hourlyAt(20)->withoutOverlapping();
+
 Schedule::call(function (): void {
     WhatsAppCustomerRegistration::query()->where('welcome_status', 'processing')->where('updated_at', '<', now()->subMinutes(10))->update(['welcome_status' => 'uncertain']);
     WhatsAppCustomerRegistration::query()->whereIn('welcome_status', ['pending', 'failed'])->where('welcome_attempts', '<', 3)->each(fn ($registration) => SendCustomerWhatsAppWelcome::dispatch($registration->id));
 })->name('commerce-recover-customer-welcome')->everyFiveMinutes()->withoutOverlapping();
+
+Schedule::call(fn () => app(LiveSalesAlertService::class)->stuckCheckouts())->name('commerce-stuck-checkouts')->everyMinute()->withoutOverlapping();
 
 Schedule::call(fn () => app(LiveSalesAlertService::class)->sweep())->name('commerce-live-sales-alerts')->everyFiveMinutes()->withoutOverlapping();
 
@@ -65,8 +69,7 @@ Schedule::call(fn () => app(ChannelReadinessService::class)->checkConnected())->
 
 Schedule::call(function (): void {
     $cutoff = now()->subDays(config('commerce.visit_retention_days'));
-    StorefrontPageView::query()->where('viewed_at', '<', $cutoff)->delete();
-    StorefrontVisitor::query()->where('last_seen_at', '<', $cutoff)->delete();
+    app(VisitorTrackingService::class)->prune($cutoff);
 })->name('commerce-prune-storefront-visits')->dailyAt('02:45')->withoutOverlapping();
 
 // Courier tracking for booked shipments; only reads tracking, never books or pays.

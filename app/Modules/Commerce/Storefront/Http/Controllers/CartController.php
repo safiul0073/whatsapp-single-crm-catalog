@@ -10,6 +10,7 @@ use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Services\CartService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesProposalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -138,8 +139,10 @@ class CartController extends Controller
         return DB::transaction(function () use ($r): JsonResponse {
             $cart = $this->carts->resolve($r, true);
             $cart->update(['coupon_code' => strtoupper($r->validated('code'))]);
+            $summary = $this->carts->summary($cart);
+            abort_if($summary['coupon_code'] === null, 422, 'Coupon is unavailable.');
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $summary]);
         });
     }
 
@@ -165,6 +168,7 @@ class CartController extends Controller
                     $group->update(['cart_id' => $target->id, 'request_key' => $duplicate ? null : $group->request_key]);
                 }
                 CartItem::query()->where('cart_id', $guest->id)->update(['cart_id' => $target->id]);
+                app(LiveSalesProposalService::class)->cartMerged($guest, $target);
                 $guest->delete();
             } else {
                 $target = $guest;

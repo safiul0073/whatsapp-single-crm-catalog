@@ -127,12 +127,26 @@
                                 <i class="ph ph-copy"></i> {{ __('Duplicate') }}
                             </button>
                         </form>
+                        <form method="POST" action="{{ route('user.commerce.products.duplicate', $product) }}">
+                            @csrf
+                            <input type="hidden" name="as_new_color" value="1">
+                            <button type="submit" class="btn btn-outline btn-sm whitespace-nowrap" data-duplicate-new-color>
+                                <i class="ph ph-palette"></i> {{ __('Duplicate as new color') }}
+                            </button>
+                        </form>
                     @endcan
                     @include('commerce::user.partials.product-catalog')
                     @include('commerce::user.partials.product-showcase')
                 </div>
             @endif
         </header>
+
+        @foreach($readinessWarnings ?? [] as $warning)
+            <div class="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800" data-readiness-warning="{{ $warning['code'] }}">
+                <i class="ph ph-scales text-base"></i>
+                <span>{{ $warning['message'] }}</span>
+            </div>
+        @endforeach
 
         {{-- Screenshot-Matched Tab Navigation --}}
         <div class="overflow-x-auto no-scrollbar -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-4 border-b border-neutral-200 bg-white mb-8">
@@ -922,9 +936,22 @@
                             <h2 class="text-lg font-bold text-neutral-900">{{ __('Colors') }}</h2>
                             <p class="text-xs text-neutral-500 mt-0.5">{{ __('Add unlimited colors with hex codes and assign dedicated photos for each color variation.') }}</p>
                         </div>
-                        <button type="button" class="btn btn-sm btn-primary text-xs shadow-2xs flex items-center gap-1.5" @click="addColor()">
-                            <i class="ph-bold ph-plus"></i> {{ __('Add Color') }}
-                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline text-xs flex items-center gap-1.5" @click="bulkColorsOpen = !bulkColorsOpen" data-bulk-colors-toggle>
+                                <i class="ph-bold ph-stack"></i> {{ __('Add many colors') }}
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary text-xs shadow-2xs flex items-center gap-1.5" @click="addColor()">
+                                <i class="ph-bold ph-plus"></i> {{ __('Add Color') }}
+                            </button>
+                        </div>
+                    </div>
+                    <div x-show="bulkColorsOpen" x-cloak class="mt-4 rounded-md border border-neutral-200 bg-neutral-50 p-4">
+                        <label for="bulk-colors" class="text-xs font-semibold text-neutral-700">{{ __('One color per line. Add a hex code after the name if you like, for example: Navy Blue #1A2033') }}</label>
+                        <textarea id="bulk-colors" rows="6" class="form-input text-sm min-h-40 mt-2" x-model="bulkColorsText" placeholder="Black&#10;Navy Blue #1A2033&#10;Olive #556B2F"></textarea>
+                        <div class="mt-2 flex justify-end gap-2">
+                            <button type="button" class="btn btn-sm btn-outline text-xs" @click="bulkColorsOpen = false">{{ __('Cancel') }}</button>
+                            <button type="button" class="btn btn-sm btn-primary text-xs" @click="addManyColors(bulkColorsText)">{{ __('Add colors') }}</button>
+                        </div>
                     </div>
 
                     {{-- Colors Table matching Step 4 --}}

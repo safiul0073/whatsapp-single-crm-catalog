@@ -51,7 +51,7 @@
                     <div class="font-medium text-title truncate flex items-center gap-1.5" title="{{ $name }}">
                         <span class="truncate">{{ $name }}</span>
                         @if($customer->currentBadgeAward?->badge?->active)
-                            <span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-neutral-200 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-700"><span class="size-2 rounded-full" x-data :style="{ backgroundColor: '{{ $customer->currentBadgeAward->badge->color }}' }"></span>{{ $customer->currentBadgeAward->badge->name }}</span>
+                            <span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-neutral-200 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-700"><i class="ph-fill ph-{{ $customer->currentBadgeAward->badge->icon }}" x-data :style="{ color: '{{ $customer->currentBadgeAward->badge->color }}' }"></i>{{ $customer->currentBadgeAward->badge->name }}</span>
                         @endif
                     </div>
                     <div class="text-xs text-neutral-500 font-mono flex items-center gap-1.5 mt-0.5">
@@ -114,6 +114,18 @@
                     <span class="text-neutral-400">{{ __('No orders yet') }}</span>
                 @endif
             </div>
+        </td>
+
+        {{-- Open Cart --}}
+        <td class="py-3 px-4 text-xs">
+            @if($cartPieces->get($customer->id))
+                <a href="{{ route('user.commerce.customers.show', $customer) }}#cart" class="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                    <i class="ph ph-shopping-cart text-sm"></i>
+                    {{ trans_choice(':count piece|:count pieces', $cartPieces[$customer->id], ['count' => number_format($cartPieces[$customer->id])]) }}
+                </a>
+            @else
+                <span class="text-neutral-400">{{ __('Empty') }}</span>
+            @endif
         </td>
 
         {{-- Default Address --}}
@@ -217,7 +229,7 @@
     </tr>
 @empty
     <tr>
-        <td colspan="7" class="p-12 text-center">
+        <td colspan="8" class="p-12 text-center">
             <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-neutral-100 text-neutral-400 mb-3">
                 <i class="ph ph-users text-2xl"></i>
             </div>

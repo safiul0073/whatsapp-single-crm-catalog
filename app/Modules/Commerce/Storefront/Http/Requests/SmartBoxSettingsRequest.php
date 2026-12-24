@@ -2,6 +2,8 @@
 
 namespace App\Modules\Commerce\Storefront\Http\Requests;
 
+use App\Modules\Commerce\Models\StoreOrderSetting;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SmartBoxSettingsRequest extends FormRequest
@@ -21,6 +23,11 @@ class SmartBoxSettingsRequest extends FormRequest
             'headline' => ['nullable', 'string', 'max:120'],
             'subline' => ['nullable', 'string', 'max:160'],
             'messages' => ['nullable', 'string', 'max:2000'],
+            'video_url' => ['nullable', 'url:https', 'max:500', function (string $attribute, mixed $value, Closure $fail): void {
+                if (StoreOrderSetting::videoEmbedUrl($value) === null) {
+                    $fail(__('Use a link to one YouTube or Vimeo video.'));
+                }
+            }],
         ];
     }
 

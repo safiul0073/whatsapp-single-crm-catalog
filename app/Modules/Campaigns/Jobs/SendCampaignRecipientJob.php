@@ -7,6 +7,7 @@ use App\Modules\Campaigns\Enums\CampaignStatus;
 use App\Modules\Campaigns\Models\CampaignRecipient;
 use App\Modules\Campaigns\Services\CampaignRecipientService;
 use App\Modules\Campaigns\Services\CampaignReportService;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Inbox\Enums\ConversationStatus;
 use App\Modules\Inbox\Enums\MessageStatus;
 use App\Modules\Inbox\Models\Conversation;
@@ -49,6 +50,14 @@ class SendCampaignRecipientJob implements ShouldQueue
 
         if (! $subscriptions->canUseServices((int) $campaign->workspace_id)) {
             $service->markFailed($recipient, 'subscription_expired', __(SubscriptionAccessService::EXPIRED_MESSAGE));
+            $reports->refresh($campaign);
+
+            return;
+        }
+
+        // The contact may have said stop after the campaign was prepared.
+        if ($recipient->contact && ! app(ContactConsentService::class)->allows($recipient->contact, (string) $recipient->provider, marketing: false)) {
+            $service->transition($recipient, CampaignRecipientStatus::SkippedOptOut);
             $reports->refresh($campaign);
 
             return;

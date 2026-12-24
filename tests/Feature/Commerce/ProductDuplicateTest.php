@@ -114,3 +114,30 @@ it('does not duplicate another store product', function (): void {
 
     expect(Product::query()->count())->toBe(1);
 });
+
+it('duplicates a product as a new color, keeping details and prices but no colors, photos or sizes', function (): void {
+    $product = productToDuplicate($this->workspace->id);
+
+    $this->get(route('user.commerce.products.edit', $product))->assertOk()->assertSee('data-duplicate-new-color', false);
+    $this->post(route('user.commerce.products.duplicate', $product), ['as_new_color' => 1])->assertRedirect()->assertSessionHasNoErrors();
+
+    $copy = Product::query()->whereKeyNot($product->id)->sole();
+    expect($copy->status)->toBe('draft')
+        ->and((float) $copy->wholesale_price)->toBe(8.0)
+        ->and((float) $copy->tierPrices()->sole()->unit_price)->toBe(7.0)
+        ->and($copy->primary_media_id)->toBeNull()
+        ->and($copy->colors()->count())->toBe(0)
+        ->and($copy->variants()->count())->toBe(0)
+        ->and($copy->gallery()->count())->toBe(0)
+        ->and($product->colors()->count())->toBe(1);
+});
+
+it('warns on the edit page when an in-stock retail size has no weight for SmartBox', function (): void {
+    $product = productToDuplicate($this->workspace->id);
+    $product->update(['selling_mode' => 'both']);
+
+    $this->get(route('user.commerce.products.edit', $product))->assertOk()->assertSee('data-readiness-warning="missing_weight"', false)->assertSee('POLO-S');
+
+    $product->variants()->update(['weight_kg' => 0.4]);
+    $this->get(route('user.commerce.products.edit', $product))->assertOk()->assertDontSee('data-readiness-warning', false);
+});

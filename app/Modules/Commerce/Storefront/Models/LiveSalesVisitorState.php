@@ -14,7 +14,7 @@ class LiveSalesVisitorState extends Model
 
     protected function casts(): array
     {
-        return ['session_started_at' => 'datetime', 'abandoned_alerted_at' => 'datetime', 'payment_alerted_at' => 'datetime'];
+        return ['session_started_at' => 'datetime', 'checkout_started_at' => 'datetime', 'stuck_alerted_at' => 'datetime', 'abandoned_alerted_at' => 'datetime', 'payment_alerted_at' => 'datetime'];
     }
 
     public function cart(): BelongsTo

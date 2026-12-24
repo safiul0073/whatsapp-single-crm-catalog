@@ -13,6 +13,7 @@ return new class extends Migration
             $t->foreignId('workspace_id')->constrained('workspaces')->cascadeOnDelete();
             $t->string('name', 60);
             $t->string('color', 7)->default('#9CA3AF');
+            $t->string('icon', 30)->default('medal');
             $t->string('description', 500)->nullable();
             $t->unsignedInteger('rank');
             $t->string('match', 3)->default('any');

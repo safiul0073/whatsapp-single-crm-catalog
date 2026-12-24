@@ -7,26 +7,32 @@ use App\Modules\Commerce\Http\Requests\LiveSalesCallRequest;
 use App\Modules\Commerce\Http\Requests\LiveSalesHelpRequest;
 use App\Modules\Commerce\Http\Requests\LiveSalesMessageRequest;
 use App\Modules\Commerce\Http\Requests\LiveSalesProposalRequest;
+use App\Modules\Commerce\Http\Requests\ProductPerformanceRequest;
 use App\Modules\Commerce\Http\Requests\VisitorAnalyticsRequest;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\StorefrontUrl;
+use App\Modules\Commerce\Storefront\Events\LiveSalesRingEvent;
 use App\Modules\Commerce\Storefront\Models\LiveSalesCall;
 use App\Modules\Commerce\Storefront\Models\LiveSalesMessage;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\LiveSalesVisitorState;
 use App\Modules\Commerce\Storefront\Models\StorefrontPageView;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
+use App\Modules\Commerce\Storefront\Services\LiveChatInboxService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesAssistService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesCallService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesDashboardService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesProposalService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesService;
 use App\Modules\Commerce\Storefront\Services\LiveStreamService;
+use App\Modules\Commerce\Storefront\Services\ProductFunnelService;
 use App\Modules\Commerce\Storefront\Services\UserAgentParser;
 use App\Modules\Commerce\Storefront\Services\VisitorAnalyticsService;
 use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 class VisitorController extends Controller
@@ -69,6 +75,26 @@ class VisitorController extends Controller
             'from' => $from,
             'to' => $to,
             'report' => $dashboard->report($this->workspaceId($request), $from, $to),
+        ]);
+    }
+
+    /** How far each product gets: shown, opened, put in a cart, taken to checkout and ordered. */
+    public function products(ProductPerformanceRequest $request, ProductFunnelService $funnel): View
+    {
+        [$from, $to] = $request->period();
+        $report = $funnel->report($this->workspaceId($request), $from, $to);
+        $show = $request->validated('show') ?? 'all';
+        $rows = $show === 'all' ? $report['rows'] : $report['rows']->where($show, true)->values();
+        $page = LengthAwarePaginator::resolveCurrentPage();
+
+        return view('commerce::user.visitors.products', [
+            'tab' => 'products',
+            'range' => $request->rangeKey(),
+            'from' => $from,
+            'to' => $to,
+            'report' => $report,
+            'show' => $show,
+            'rows' => (new LengthAwarePaginator($rows->forPage($page, 25), $rows->count(), 25, $page, ['path' => $request->url()]))->withQueryString(),
         ]);
     }
 
@@ -133,9 +159,11 @@ class VisitorController extends Controller
 
         return response()->json([
             'count' => $visitors->count(),
+            'ring_channel' => LiveSalesRingEvent::channelName($this->workspaceId($request)),
             'cities' => $visitors->groupBy(fn (StorefrontVisitor $v): string => $v->city ?: __('Unknown'))->map->count()->sortDesc()->map(fn (int $total, string $city): array => ['city' => $city, 'count' => $total])->values(),
             'visitors' => $visitors->map(fn (StorefrontVisitor $v): array => [
                 'id' => $v->id,
+                'key' => LiveChatInboxService::key($v->customer_id, $v->id),
                 'ip' => $v->ip,
                 'country' => $v->country_name ?: $v->country_code,
                 'city' => $v->city,
@@ -173,11 +201,11 @@ class VisitorController extends Controller
     }
 
     /** The live sales panel for one visitor: their cart and the chat thread. */
-    public function chat(Request $request, StorefrontVisitor $visitor): JsonResponse
+    public function chat(Request $request, StorefrontVisitor $visitor, LiveSalesAssistService $assists): JsonResponse
     {
         abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
 
-        $proposals = LiveSalesProposal::query()->with('order')->where('visitor_id', $visitor->id)->latest('id')->limit(10)->get();
+        $proposals = LiveSalesProposal::query()->with('order')->whereIn('visitor_id', $this->sales->visitorIds($visitor))->latest('id')->limit(10)->get();
 
         return response()->json([
             'cart' => $this->sales->cartSnapshot($visitor),
@@ -185,6 +213,7 @@ class VisitorController extends Controller
             'bot' => $this->sales->botTranscript($visitor),
             'proposals' => $proposals->map(fn (LiveSalesProposal $p): array => $this->proposals->present($p, true))->values(),
             'call' => ($call = $this->calls->current($visitor)) ? $this->calls->present($call) : null,
+            'assist' => $assists->present($assists->current($visitor), true),
             'payment_methods' => collect(StoreOrderSetting::paymentMethods($visitor->workspace_id, true))
                 ->map(fn (array $m): array => ['id' => (string) $m['id'], 'name' => (string) ($m['name'] ?? $m['id']), 'has_help' => ! empty($m['video_url']) || ! empty($m['help_url'])])
                 ->values(),
@@ -199,7 +228,16 @@ class VisitorController extends Controller
         return response()->json(['data' => $this->calls->present($call) + ['ice_servers' => $this->calls->iceServers($visitor->workspace_id, $visitor->id)]], 201);
     }
 
-    /** Accept, decline or end a call, or relay one WebRTC signal to the visitor. */
+    /** Ask the visitor to order together, or stop doing so. */
+    public function assist(Request $request, StorefrontVisitor $visitor, LiveSalesAssistService $assists, string $action): JsonResponse
+    {
+        abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
+        $assist = $action === 'invite' ? $assists->invite($visitor, $request->user()) : $assists->stop($visitor, 'agent');
+
+        return response()->json(['data' => $assists->present($assist, true)]);
+    }
+
+    /** Accept, decline, end or rejoin a call, or relay one WebRTC signal to the visitor. */
     public function updateCall(LiveSalesCallRequest $request, StorefrontVisitor $visitor, LiveSalesCall $call, string $action): JsonResponse
     {
         abort_unless($visitor->workspace_id === $this->workspaceId($request) && $call->visitor_id === $visitor->id, 404);
@@ -209,20 +247,28 @@ class VisitorController extends Controller
 
             return response()->json(['data' => ['ok' => true]]);
         }
+        // Only the agent who is talking can come back into a call.
+        abort_if($action === 'rejoin' && $call->agent_user_id !== $request->user()->id, 403);
         $call = match ($action) {
+            'ping' => $this->calls->ping($call),
+            'rejoin' => $this->calls->rejoin($call, 'agent'),
             'accept' => $this->calls->accept($call, $request->user()),
             'decline' => $this->calls->decline($call),
             default => $this->calls->end($call),
         };
 
-        return response()->json(['data' => $this->calls->present($call) + ($action === 'accept' ? ['ice_servers' => $this->calls->iceServers($visitor->workspace_id, $visitor->id)] : [])]);
+        return response()->json(['data' => $this->calls->present($call) + match ($action) {
+            'accept', 'rejoin' => ['ice_servers' => $this->calls->iceServers($visitor->workspace_id, $visitor->id), 'after' => $this->calls->lastSignal($call, 'customer')],
+            'ping' => ['signals' => $this->calls->signals($call, 'customer', $request->integer('after'))],
+            default => [],
+        }]);
     }
 
     /** Prices a draft offer with the real cart engine before the agent sends it. */
     public function previewProposal(LiveSalesProposalRequest $request, StorefrontVisitor $visitor): JsonResponse
     {
         abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
-        $summary = $this->proposals->priceForVisitor($visitor, $request->validated('items'), $request->validated('coupon_code'), $request->validated('shipping_address')['country'] ?? null);
+        $summary = $this->proposals->priceForVisitor($visitor, $request->validated('items'), $request->validated('coupon_code'), $request->validated('shipping_address')['country'] ?? null, LiveSalesProposalService::discountFrom($request->validated()));
 
         return response()->json(['data' => [
             'currency' => $summary['currency'],
@@ -262,7 +308,7 @@ class VisitorController extends Controller
     public function sendChat(LiveSalesMessageRequest $request, StorefrontVisitor $visitor): JsonResponse
     {
         abort_unless($visitor->workspace_id === $this->workspaceId($request), 404);
-        $message = $this->sales->agentSend($visitor, $request->user(), (string) $request->validated('body'));
+        $message = $this->sales->agentSend($visitor, $request->user(), (string) $request->validated('body'), $request->file('file'), $request->boolean('voice'), $request->validated('seconds') === null ? null : $request->integer('seconds'));
 
         return response()->json(['message' => $this->sales->present($message)], 201);
     }

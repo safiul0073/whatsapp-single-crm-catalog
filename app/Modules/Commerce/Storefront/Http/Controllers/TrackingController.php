@@ -3,14 +3,17 @@
 namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Commerce\Http\Requests\TrackImpressionsRequest;
 use App\Modules\Commerce\Http\Requests\TrackPageViewRequest;
 use App\Modules\Commerce\Http\Requests\TrackViewContentRequest;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\MetaConversionsService;
+use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesService;
+use App\Modules\Commerce\Storefront\Services\ProductFunnelService;
 use App\Modules\Commerce\Storefront\Services\VisitorTrackingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -25,6 +28,18 @@ class TrackingController extends Controller
         $visitor = $tracking->record($request, $workspace, $request->validated());
         $sales->touch($visitor, $request, $request->validated('path'));
         $this->conversions->queue($workspace, 'PageView', $this->conversions->clientContext($request));
+
+        return response()->noContent();
+    }
+
+    /** Products that came into view in a list, for the product performance report. */
+    public function impressions(TrackImpressionsRequest $request, ProductFunnelService $funnel): Response
+    {
+        $workspaceId = $request->attributes->get('store_workspace')->id;
+        $visitor = StorefrontVisitor::query()->where('workspace_id', $workspaceId)->where('visitor_key', $request->validated('visitor_key'))->first();
+        if ($visitor) {
+            $funnel->record($visitor, ProductFunnelService::SHOWN, Product::query()->where('workspace_id', $workspaceId)->whereKey($request->validated('product_ids'))->pluck('id'));
+        }
 
         return response()->noContent();
     }

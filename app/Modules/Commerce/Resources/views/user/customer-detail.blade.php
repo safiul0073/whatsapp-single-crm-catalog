@@ -94,6 +94,30 @@
                     </div>
                 </div>
 
+                {{-- Message Choices Card --}}
+                @if($customer->contact)
+                    @php
+                        $choices = app(\App\Modules\Contacts\Services\ContactConsentService::class)->marketing($customer->contact);
+                        $choiceSource = ['customer' => __('Chosen by the customer'), 'checkout' => __('Agreed at checkout'), 'email_link' => __('Stopped from an email'), 'whatsapp_reply' => __('Changed by a WhatsApp reply'), 'staff' => __('Changed by your team')][$customer->contact->preference?->source] ?? null;
+                    @endphp
+                    <form method="POST" action="{{ route('user.commerce.customers.preferences', $customer) }}" class="card p-5 space-y-3">
+                        @csrf
+                        @method('PUT')
+                        <h2 class="text-sm font-semibold text-title border-b border-border-soft pb-3">{{ __('Offers and follow-ups') }}</h2>
+                        @foreach(['email' => __('Email'), 'whatsapp' => __('WhatsApp'), 'app' => __('Mobile app')] as $channel => $label)
+                            <div class="flex items-center justify-between gap-3 text-sm text-title">
+                                <span>{{ $label }}</span>
+                                <x-forms.switch :name="$channel" :checked="$choices[$channel]" unchecked-value="0" :label="$label" />
+                            </div>
+                        @endforeach
+                        <p class="text-xs text-body">{{ $choiceSource ? $choiceSource.' · '.$customer->contact->preference->updated_at->format('M j, Y') : __('This customer has not chosen yet.') }}</p>
+                        @can('commerce.customers.manage')
+                            <p class="text-xs text-body">{{ __('Turn a channel on only if the customer said yes.') }}</p>
+                            <button type="submit" class="btn btn-sm btn-soft-primary">{{ __('Save choices') }}</button>
+                        @endcan
+                    </form>
+                @endif
+
                 {{-- Customer Badge Card --}}
                 @if($badgeProgress['levels'] !== [])
                     @php
@@ -104,7 +128,7 @@
                     <div class="card p-5 space-y-4">
                         <h2 class="text-sm font-semibold text-title border-b border-border-soft pb-3">{{ __('Customer Badge') }}</h2>
                         <div class="flex items-center gap-3">
-                            <span class="grid size-10 place-items-center rounded-full bg-neutral-200 text-white" @if($currentBadge) x-data :style="{ backgroundColor: '{{ $currentBadge['color'] }}' }" @endif><i class="ph ph-medal text-xl"></i></span>
+                            <span class="grid size-10 place-items-center rounded-full bg-neutral-200 text-white" @if($currentBadge) x-data :style="{ backgroundColor: '{{ $currentBadge['color'] }}' }" @endif><i class="ph ph-{{ $currentBadge['icon'] ?? 'medal' }} text-xl"></i></span>
                             <div class="text-xs">
                                 <p class="text-sm font-semibold text-title">{{ $currentBadge['name'] ?? __('No badge yet') }}</p>
                                 <p class="text-neutral-500">{{ trans_choice(':count delivered order|:count delivered orders', $badgeProgress['metrics']['orders']) }} · {{ $badgeProgress['currency'] }} {{ $badgeProgress['metrics']['spend'] }} {{ __('paid') }} · {{ trans_choice(':count referral|:count referrals', $badgeProgress['metrics']['referrals']) }}</p>
@@ -144,8 +168,10 @@
                 </div>
             </div>
 
-            {{-- Right Column: Order History --}}
-            <div class="lg:col-span-2">
+            {{-- Right Column: Current Cart & Order History --}}
+            <div class="space-y-6 lg:col-span-2">
+                @include('commerce::user.carts.partials.customer-carts')
+
                 <div class="card p-0 overflow-hidden">
                     <div class="border-b border-border-soft px-5 py-4 bg-neutral-50/50 flex items-center justify-between">
                         <div>

@@ -7,6 +7,8 @@ Alpine.data('commerceProductWizard', (config = {}) => ({
   variantPresets: config.variantPresets || [],
   presetStoreUrl: config.presetStoreUrl || '/dashboard/commerce/variants',
   featureIconPresets: config.featureIconPresets || [],
+  bulkColorsOpen: false,
+  bulkColorsText: '',
   colors: (config.colors || []).map((col, idx) => ({
     id: col.id || '',
     name: col.name || '',
@@ -490,6 +492,26 @@ Alpine.data('commerceProductWizard', (config = {}) => ({
         }
       });
     }
+  },
+
+  /** Adds one color per line ("Name" or "Name #hex"), skipping names already on the product. Returns how many were added. */
+  addManyColors(text) {
+    const taken = new Set(this.colors.map((col) => String(col.name || '').trim().toLowerCase()));
+    const added = [];
+    String(text || '').split(/\r?\n|,/).forEach((raw) => {
+      const match = raw.trim().match(/^(.*?)\s*(#?[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})?$/);
+      const name = (match ? match[1] : raw).trim().slice(0, 100);
+      if (!name || taken.has(name.toLowerCase())) return;
+      taken.add(name.toLowerCase());
+      added.push({ id: '', name, hex_code: this.normalizeHex(match && match[2] ? match[2] : ''), color_family: '', swatch_media_id: '', _uid: this.generateColorUid() });
+    });
+    if (added.length) {
+      this.colors.unshift(...added);
+      this.dirty = true;
+    }
+    this.bulkColorsText = '';
+    this.bulkColorsOpen = false;
+    return added.length;
   },
 
   removeColor(index) {

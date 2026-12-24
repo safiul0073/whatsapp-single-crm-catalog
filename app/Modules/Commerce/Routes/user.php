@@ -3,9 +3,11 @@
 use App\Modules\Commerce\Http\Controllers\User\CartController;
 use App\Modules\Commerce\Http\Controllers\User\CommerceController;
 use App\Modules\Commerce\Http\Controllers\User\CountryPriceController;
+use App\Modules\Commerce\Http\Controllers\User\CustomerRetentionController;
 use App\Modules\Commerce\Http\Controllers\User\CustomInvoiceController;
 use App\Modules\Commerce\Http\Controllers\User\FeatureIconController;
 use App\Modules\Commerce\Http\Controllers\User\InventoryController;
+use App\Modules\Commerce\Http\Controllers\User\LiveChatController;
 use App\Modules\Commerce\Http\Controllers\User\OrderManagementController;
 use App\Modules\Commerce\Http\Controllers\User\PaymentReceiverController;
 use App\Modules\Commerce\Http\Controllers\User\PosController;
@@ -15,6 +17,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\CustomerBadgeAdminControlle
 use App\Modules\Commerce\Storefront\Http\Controllers\PackTemplateAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundAdminController;
+use App\Modules\Commerce\Storefront\Http\Controllers\TrendLabAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalAdminController;
 use Illuminate\Support\Facades\Route;
 
@@ -126,25 +129,51 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
             Route::get('{customInvoice}', 'show')->name('show');
         });
     });
+    Route::prefix('live-chat')->name('live-chat.')->controller(LiveChatController::class)->group(function (): void {
+        Route::middleware('permission:commerce.live-sales.view')->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('conversations', 'conversations')->name('conversations');
+            Route::get('files/{message}', 'file')->whereNumber('message')->name('file');
+            Route::get('discounts', 'discounts')->name('discounts');
+            Route::get('{visitor}/profile', 'profile')->whereNumber('visitor')->name('profile');
+        });
+        Route::get('ringing', 'ringing')->middleware('permission:commerce.live-sales.manage')->name('ringing');
+        Route::middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,live-chat'])->group(function (): void {
+            Route::post('{visitor}/contact', 'saveContact')->whereNumber('visitor')->name('contact');
+            Route::post('{visitor}/categories', 'setCategory')->whereNumber('visitor')->name('categories');
+            Route::get('products', 'products')->name('products');
+            Route::post('{visitor}/products', 'sendProducts')->whereNumber('visitor')->name('products.send');
+            Route::post('{visitor}/email', 'sendEmail')->whereNumber('visitor')->middleware('throttle:10,1,live-chat-email')->name('email');
+            Route::post('quick-replies', 'saveQuickReply')->name('quick-replies.store');
+            Route::delete('quick-replies/{quickReply}', 'deleteQuickReply')->whereNumber('quickReply')->name('quick-replies.destroy');
+        });
+    });
     Route::get('visitors', [VisitorController::class, 'index'])->middleware('permission:commerce.customers.view')->name('visitors.index');
     Route::get('visitors/live', [VisitorController::class, 'live'])->middleware('permission:commerce.customers.view|commerce.live-sales.view')->name('visitors.live');
     Route::get('visitors/now', [VisitorController::class, 'livePage'])->middleware('permission:commerce.customers.view|commerce.live-sales.view')->name('visitors.live-page');
+    Route::get('visitors/products', [VisitorController::class, 'products'])->middleware('permission:commerce.customers.view')->name('visitors.products');
     Route::get('visitors/sales', [VisitorController::class, 'sales'])->middleware('permission:commerce.live-sales.view')->name('visitors.sales');
     Route::get('visitors/all', [VisitorController::class, 'list'])->middleware('permission:commerce.customers.view')->name('visitors.list');
     Route::get('visitors/{visitor}', [VisitorController::class, 'show'])->whereNumber('visitor')->middleware('permission:commerce.customers.view|commerce.live-sales.view')->name('visitors.show');
     Route::get('visitors/{visitor}/chat', [VisitorController::class, 'chat'])->whereNumber('visitor')->middleware('permission:commerce.live-sales.view')->name('visitors.chat');
-    Route::post('visitors/{visitor}/chat', [VisitorController::class, 'sendChat'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:60,1'])->name('visitors.chat.send');
-    Route::post('visitors/{visitor}/chat/typing', [VisitorController::class, 'chatTyping'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1'])->name('visitors.chat.typing');
-    Route::post('visitors/{visitor}/proposals/preview', [VisitorController::class, 'previewProposal'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1'])->name('visitors.proposals.preview');
-    Route::post('visitors/{visitor}/proposals', [VisitorController::class, 'sendProposal'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:30,1'])->name('visitors.proposals.store');
-    Route::post('visitors/{visitor}/help', [VisitorController::class, 'sendHelp'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:30,1'])->name('visitors.help');
-    Route::post('visitors/{visitor}/calls', [VisitorController::class, 'startCall'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:20,1'])->name('visitors.calls.store');
-    Route::post('visitors/{visitor}/calls/{call}/{action}', [VisitorController::class, 'updateCall'])->whereNumber(['visitor', 'call'])->whereIn('action', ['accept', 'decline', 'end', 'signal'])->middleware(['permission:commerce.live-sales.manage', 'throttle:300,1'])->name('visitors.calls.action');
+    Route::post('visitors/{visitor}/chat', [VisitorController::class, 'sendChat'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:60,1,visitors.chat.send'])->name('visitors.chat.send');
+    Route::post('visitors/{visitor}/chat/typing', [VisitorController::class, 'chatTyping'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,visitors.chat.typing'])->name('visitors.chat.typing');
+    Route::post('visitors/{visitor}/proposals/preview', [VisitorController::class, 'previewProposal'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,visitors.proposals.preview'])->name('visitors.proposals.preview');
+    Route::post('visitors/{visitor}/proposals', [VisitorController::class, 'sendProposal'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:30,1,visitors.proposals.store'])->name('visitors.proposals.store');
+    Route::post('visitors/{visitor}/help', [VisitorController::class, 'sendHelp'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:30,1,visitors.help'])->name('visitors.help');
+    Route::post('visitors/{visitor}/assist/{action}', [VisitorController::class, 'assist'])->whereNumber('visitor')->whereIn('action', ['invite', 'stop'])->middleware(['permission:commerce.live-sales.manage', 'throttle:20,1,visitors.assist'])->name('visitors.assist');
+    Route::post('visitors/{visitor}/calls', [VisitorController::class, 'startCall'])->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:20,1,visitors.calls.store'])->name('visitors.calls.store');
+    Route::post('visitors/{visitor}/calls/{call}/{action}', [VisitorController::class, 'updateCall'])->whereNumber(['visitor', 'call'])->whereIn('action', ['accept', 'decline', 'end', 'signal', 'ping', 'rejoin'])->middleware(['permission:commerce.live-sales.manage', 'throttle:300,1,visitors.calls.action'])->name('visitors.calls.action');
     Route::prefix('carts')->name('carts.')->controller(CartController::class)->group(function (): void {
         Route::get('products', 'products')->middleware('permission:commerce.customers.view|commerce.live-sales.manage')->name('products');
         Route::middleware('permission:commerce.customers.view')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::get('{cart}', 'show')->whereNumber('cart')->name('show');
+        });
+        Route::middleware(['permission:commerce.customers.view', 'permission:commerce.orders.create'])->group(function (): void {
+            Route::get('{cart}/order', 'order')->whereNumber('cart')->name('order');
+            Route::post('{cart}/order/preview', 'previewOrder')->whereNumber('cart')->middleware('throttle:120,1,carts.order.preview')->name('order.preview');
+            Route::post('{cart}/order', 'storeOrder')->whereNumber('cart')->middleware('throttle:20,1,carts.order.store')->name('order.store');
         });
         Route::middleware('permission:commerce.customers.manage')->group(function (): void {
             Route::post('{cart}/items', 'addItem')->whereNumber('cart')->name('items.store');
@@ -155,6 +184,17 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
         });
     });
     Route::get('customers', [CommerceController::class, 'customers'])->middleware('permission:commerce.customers.view')->name('customers.index');
+    Route::controller(CustomerRetentionController::class)->prefix('customers')->name('customers.')->group(function (): void {
+        Route::middleware('permission:commerce.customers.view')->group(function (): void {
+            Route::get('retention', 'index')->name('retention');
+            Route::get('follow-ups', 'followUps')->name('follow-ups');
+        });
+        Route::middleware('permission:commerce.customers.manage')->group(function (): void {
+            Route::post('retention/category', 'saveCategory')->middleware('throttle:20,1')->name('retention.category');
+            Route::put('follow-ups', 'updateFollowUps')->name('follow-ups.update');
+            Route::put('{customer}/preferences', 'updatePreferences')->whereNumber('customer')->name('preferences');
+        });
+    });
     Route::get('customers/{customer}', [CommerceController::class, 'customer'])->middleware('permission:commerce.customers.view')->name('customers.show');
     Route::post('customers/{customer}/login', [CommerceController::class, 'loginAsCustomer'])->middleware(['permission:commerce.customers.login', 'throttle:20,1'])->name('customers.login');
     Route::middleware('permission:commerce.customers.manage')->group(function (): void {
@@ -303,6 +343,22 @@ Route::prefix('commerce/badges')->name('commerce.badges.')->group(function (): v
         Route::put('{id}', [$c, 'save'])->whereNumber('id')->name('update');
         Route::post('{id}/toggle', [$c, 'toggle'])->whereNumber('id')->name('toggle');
         Route::delete('{id}', [$c, 'destroy'])->whereNumber('id')->name('destroy');
+    });
+});
+
+Route::prefix('commerce/trend-lab')->name('commerce.trend-lab.')->controller(TrendLabAdminController::class)->group(function (): void {
+    Route::middleware('permission:commerce.trend-lab.view')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::get('{id}', 'show')->whereNumber('id')->name('show');
+    });
+    Route::middleware('permission:commerce.trend-lab.manage')->group(function (): void {
+        Route::put('settings', 'settings')->name('settings');
+        Route::get('create', 'create')->name('create');
+        Route::post('/', 'store')->name('store');
+        Route::put('{id}', 'update')->whereNumber('id')->name('update');
+        Route::put('{id}/status', 'status')->whereNumber('id')->name('status');
+        Route::post('{id}/updates', 'advance')->whereNumber('id')->middleware('throttle:30,1')->name('advance');
+        Route::delete('{id}', 'destroy')->whereNumber('id')->name('destroy');
     });
 });
 

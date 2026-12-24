@@ -31,8 +31,8 @@ use App\Modules\MarketingChannels\Jobs\ProcessChannelWebhookJob;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Models\ChannelWebhookEvent;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\NotificationTemplates\Services\OwnerAlertService;
 use App\Modules\SystemNotifications\Models\SystemNotification;
-use App\Modules\SystemNotifications\Services\SystemNotificationService;
 use App\Modules\Workspaces\Enums\WorkspaceMemberStatus;
 use App\Modules\Workspaces\Models\WorkspaceRole;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -512,8 +512,8 @@ it('sends one in-app reminder for each due pending task', function (): void {
     CrmTask::query()->create(['workspace_id' => $otherWorkspace->id, 'lead_id' => $otherLead->id, 'contact_id' => $otherContact->id, 'assigned_to' => $otherUser->id, 'title' => 'Other workspace task', 'status' => 'pending', 'priority' => 'normal', 'due_at' => now()->subMinute()]);
 
     $job = new SendCrmTaskRemindersJob;
-    $job->handle(app(SystemNotificationService::class));
-    $job->handle(app(SystemNotificationService::class));
+    $job->handle(app(OwnerAlertService::class));
+    $job->handle(app(OwnerAlertService::class));
 
     expect($due->fresh()->reminded_at)->not->toBeNull()
         ->and($alreadyReminded->fresh()->reminded_at)->not->toBeNull()

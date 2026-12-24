@@ -146,6 +146,10 @@
                 <p class="mt-1 text-sm text-body">{{ __('Customers registered and authenticated through Storefront and Mobile App.') }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
+                <x-ui.button variant="outline" size="sm" href="{{ route('user.commerce.customers.retention') }}" class="shadow-xs hover:border-primary hover:text-primary">
+                    <i class="ph ph-arrows-clockwise text-base"></i>
+                    <span>{{ __('Keep customers') }}</span>
+                </x-ui.button>
                 @can('commerce.customers.manage')
                     <button type="button" @click="openForm()" class="btn btn-sm btn-primary inline-flex items-center gap-1.5 shadow-xs">
                         <i class="ph ph-user-plus text-base"></i>
@@ -245,13 +249,14 @@
                             <th class="py-3 px-4">{{ __('Channel') }}</th>
                             <th class="py-3 px-4">{{ __('Status') }}</th>
                             <th class="py-3 px-4">{{ __('Orders & Lifetime spend') }}</th>
+                            <th class="py-3 px-4">{{ __('Cart now') }}</th>
                             <th class="py-3 px-4">{{ __('Default shipping address') }}</th>
                             <th class="py-3 px-4">{{ __('Registered') }}</th>
                             <th class="py-3 px-4 text-right">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border-soft transition-opacity" x-ref="rows" :class="loadingList && 'opacity-50'">
-                        @include('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending])
+                        @include('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending, 'cartPieces' => $cartPieces])
                     </tbody>
                 </table>
             </div>

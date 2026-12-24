@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class CommerceServiceProvider extends BasePanelModuleProvider
 {
@@ -45,6 +46,11 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         Route::middleware('api')->group(__DIR__.'/../Routes/storefront.php');
         RateLimiter::for('storefront', fn ($r) => self::storefrontLimit($r, 240));
         RateLimiter::for('storefront-auth', fn ($r) => Limit::perMinute(20)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-tools', fn ($r) => Limit::perMinute(120)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-live', fn ($r) => Limit::perMinute(120)->by(self::storefrontVisitorKey($r)));
+        RateLimiter::for('storefront-calls', fn ($r) => Limit::perMinute(240)->by(self::storefrontVisitorKey($r)));
+        RateLimiter::for('storefront-proposals', fn ($r) => Limit::perMinute(60)->by(self::storefrontClientKey($r)));
+        RateLimiter::for('storefront-trend-lab', fn ($r) => Limit::perMinute(60)->by(self::storefrontClientKey($r)));
         Workspace::created(function ($workspace): void {
             if (Schema::hasTable('commerce_store_domains')) {
                 app(ProvisionStoreService::class)->provision($workspace);
@@ -115,6 +121,16 @@ class CommerceServiceProvider extends BasePanelModuleProvider
         }
 
         return Limit::perMinute($default)->by(hash('sha256', $host.':'.$r->ip()));
+    }
+
+    /** Shoppers behind one mobile network share an IP, so live chat counts each browser. The `storefront` limit still covers the IP. */
+    public static function storefrontVisitorKey(Request $r): string
+    {
+        $visitor = $r->input('visitor_key');
+
+        return is_string($visitor) && Str::isUuid($visitor)
+            ? hash('sha256', $r->header('X-Store-Host', '').':visitor:'.strtolower($visitor))
+            : self::storefrontClientKey($r);
     }
 
     public static function storefrontClientKey(Request $r): string

@@ -21,6 +21,7 @@ class CustomerBadgeAdminRequest extends FormRequest
         $this->merge([
             'active' => $this->boolean('active'),
             'free_shipping' => $this->boolean('free_shipping'),
+            'icon' => $this->input('icon', 'medal'),
             'color' => strtoupper((string) $this->input('color', '#9CA3AF')),
             'discount_value' => $this->input('discount_type') === 'none' ? 0 : $this->input('discount_value'),
             ...collect(['min_orders', 'min_spend', 'min_referrals', 'discount_min_order', 'free_shipping_min_order', 'description'])->mapWithKeys(fn (string $k): array => [$k => $blank($k)])->all(),
@@ -37,6 +38,7 @@ class CustomerBadgeAdminRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:60'],
             'color' => ['required', 'regex:/^#[0-9A-F]{6}$/'],
+            'icon' => ['required', Rule::in(CustomerBadge::ICONS)],
             'description' => ['nullable', 'string', 'max:500'],
             'rank' => ['required', 'integer', 'min:1', 'max:1000', Rule::unique('commerce_customer_badges', 'rank')->where('workspace_id', $workspace)->ignore($this->route('id'))],
             'match' => ['required', 'in:all,any'],

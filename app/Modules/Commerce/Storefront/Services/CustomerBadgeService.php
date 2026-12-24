@@ -232,11 +232,11 @@ class CustomerBadgeService
     }
 
     /**
-     * @return array{id: int, name: string, color: string}|null
+     * @return array{id: int, name: string, color: string, icon: string}|null
      */
     public function summary(?CustomerBadge $badge): ?array
     {
-        return $badge ? ['id' => $badge->id, 'name' => $badge->name, 'color' => $badge->color] : null;
+        return $badge ? ['id' => $badge->id, 'name' => $badge->name, 'color' => $badge->color, 'icon' => $badge->icon] : null;
     }
 
     /**

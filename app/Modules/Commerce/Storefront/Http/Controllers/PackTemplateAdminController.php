@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\PackTemplateRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\SmartBoxSettingsRequest;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
@@ -57,7 +58,7 @@ class PackTemplateAdminController extends Controller
     }
 
     /**
-     * SmartBox bar copy on Open Deals: headline, subline and promotional messages, one per line.
+     * SmartBox bar copy on Open Deals: headline, subline, promotional messages (one per line) and the how-it-works video.
      */
     public function saveSmartBox(SmartBoxSettingsRequest $r): RedirectResponse
     {
@@ -69,8 +70,10 @@ class PackTemplateAdminController extends Controller
             'headline' => trim((string) $r->validated('headline')),
             'subline' => trim((string) $r->validated('subline')),
             'messages' => array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $r->validated('messages')) ?: []))),
+            'video_url' => trim((string) $r->validated('video_url')),
         ];
         $workspace->forceFill(['settings' => $settings])->save();
+        RevalidateStorefront::dispatch($workspace->id, ['pack-templates']);
 
         return redirect()->route('user.commerce.pack-templates.index')->with('success', __('SmartBox settings saved.'));
     }

@@ -27,6 +27,7 @@ class CatalogRequest extends FormRequest
             'option' => ['nullable', 'array', 'max:10'],
             'option.*' => ['nullable', 'string', 'max:120'],
             'in_stock' => ['nullable', 'boolean'],
+            'with_gallery' => ['nullable', 'boolean'],
             'selling_mode' => ['nullable', 'in:retail,wholesale,all'],
             'sort' => ['nullable', 'in:newest,price_asc,price_desc,name_asc'],
             'page' => ['nullable', 'integer', 'min:1'],

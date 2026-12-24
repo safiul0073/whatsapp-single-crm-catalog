@@ -11,6 +11,7 @@ Route::prefix('crm')->name('crm.')->group(function (): void {
     Route::patch('leads/{lead}/stage', [CrmController::class, 'moveLead'])->name('leads.stage');
     Route::patch('leads/{lead}/assign', [CrmController::class, 'assignLead'])->name('leads.assign');
     Route::post('leads/{lead}/notes', [CrmController::class, 'addNote'])->name('leads.notes.store');
+    Route::post('contacts/{contact}/notes', [CrmController::class, 'addContactNote'])->whereNumber('contact')->name('contacts.notes.store');
     Route::post('leads/{lead}/won', [CrmController::class, 'markWon'])->name('leads.won');
     Route::post('leads/{lead}/lost', [CrmController::class, 'markLost'])->name('leads.lost');
     Route::post('tasks', [CrmController::class, 'storeTask'])->name('tasks.store');

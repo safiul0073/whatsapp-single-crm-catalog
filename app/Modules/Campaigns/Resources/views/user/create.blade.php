@@ -13,7 +13,7 @@
         $isEdit = $campaign !== null;
         $initialChannel = old('channel_account_id', $campaign?->channel_account_id ?? (request()->integer('channel_account_id') ?: null));
         $initialMode = old('message_type', $campaign?->message_type ?? ($campaign?->message_template_id ? 'template' : 'custom'));
-        $initialAudience = old('audience_type', in_array($campaign?->audience_type, ['contacts', 'groups', 'tags', 'badges'], true) ? $campaign?->audience_type : (request('audience_type') === 'badges' ? 'badges' : 'groups'));
+        $initialAudience = old('audience_type', in_array($campaign?->audience_type, ['contacts', 'groups', 'tags', 'badges'], true) ? $campaign?->audience_type : (in_array(request('audience_type'), ['badges', 'tags'], true) ? request('audience_type') : 'groups'));
         $badgePlaceholder = '{'.'{badge}'.'}';
         $customerBadges = $customerBadges ?? collect();
         $initialAudienceIds = array_map('intval', (array) old('audience_ids', $campaign?->audience_ids ?? (array) request('audience_ids', [])));

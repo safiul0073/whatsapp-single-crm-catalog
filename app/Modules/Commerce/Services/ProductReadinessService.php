@@ -61,6 +61,29 @@ class ProductReadinessService
         return $issues;
     }
 
+    /**
+     * Non-blocking gaps: sizes sold one by one (Open Deals boxes, retail) need a weight so SmartBox can fill boxes and estimate shipping.
+     *
+     * @return list<array{code: string, message: string}>
+     */
+    public function warnings(Product $product): array
+    {
+        if (! $product->isRetailEnabled()) {
+            return [];
+        }
+        $product->loadMissing('variants');
+        $missing = $product->variants
+            ->filter(fn ($variant): bool => $variant->status === 'active' && (int) $variant->stock_quantity > 0 && (float) $variant->weight_kg <= 0)
+            ->pluck('sku')
+            ->filter()
+            ->values();
+
+        return $missing->isEmpty() ? [] : [[
+            'code' => 'missing_weight',
+            'message' => __('Add a weight to :count in-stock size(s) (:skus). Without it SmartBox cannot fit them into boxes or estimate shipping.', ['count' => $missing->count(), 'skus' => $missing->take(5)->implode(', ')]),
+        ]];
+    }
+
     public function isReady(Product $product): bool
     {
         return $this->issues($product) === [];

@@ -9,6 +9,7 @@ use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
 use App\Modules\Contacts\Enums\ContactOptInStatus;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Inbox\Enums\ConversationStatus;
 use App\Modules\Inbox\Enums\MessageStatus;
 use App\Modules\Inbox\Models\Conversation;
@@ -621,7 +622,7 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
 
         $body = $this->inboundMessageBody($message);
 
-        Message::query()->updateOrCreate(
+        $stored = Message::query()->updateOrCreate(
             ['provider_message_id' => $message['id'] ?? Str::uuid()->toString()],
             [
                 'workspace_id' => $account->workspace_id,
@@ -643,6 +644,11 @@ class WhatsAppCloudDriver implements MarketingChannelDriver
             'last_message_at' => now(),
             'session_expires_at' => now()->addHours(24),
         ]);
+
+        // A "STOP" or "START" reply changes which offers and follow-ups the customer gets.
+        if ($stored->wasRecentlyCreated) {
+            app(ContactConsentService::class)->applyReply($contact, 'whatsapp', $body);
+        }
 
         if (($message['type'] ?? null) === 'order') {
             app(OrderIntakeService::class)->intake($account, $contact, $conversation, $message);

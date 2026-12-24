@@ -8,6 +8,7 @@ use App\Modules\Campaigns\Models\CampaignRecipient;
 use App\Modules\Commerce\Services\CommerceTemplatePayloadService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Contacts\Models\ContactProviderIdentity;
+use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\Media\Models\Media;
 use App\Modules\MessageTemplates\Enums\MessageTemplateStatus;
@@ -104,7 +105,7 @@ class CampaignRecipientService
             return CampaignRecipientStatus::SkippedBlocked;
         }
 
-        if ($contact->isOptedOut()) {
+        if (! app(ContactConsentService::class)->allows($contact, $campaign->provider, marketing: false)) {
             return CampaignRecipientStatus::SkippedOptOut;
         }
 

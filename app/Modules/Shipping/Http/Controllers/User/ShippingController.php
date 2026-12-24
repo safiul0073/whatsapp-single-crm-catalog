@@ -9,6 +9,7 @@ use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingSetting;
 use App\Modules\Shipping\Models\ShippingZone;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -202,6 +203,19 @@ class ShippingController extends Controller
         ]);
 
         return back()->with('success', __('Shipping rate added successfully.'));
+    }
+
+    /**
+     * Turns a zone's sample rates into real ones, so checkout charges them.
+     */
+    public function activateSampleRates(Request $request, ShippingZone $zone): RedirectResponse
+    {
+        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+        abort_if($zone->workspace_id !== $workspaceId, 403);
+
+        $count = $zone->rates()->where('is_sample', true)->update(['is_sample' => false]);
+
+        return redirect()->route('user.shipping.zones.edit', $zone)->with('success', __(':count rate(s) are now used at checkout.', ['count' => $count]));
     }
 
     public function destroyRate(Request $request, ShippingRate $rate)

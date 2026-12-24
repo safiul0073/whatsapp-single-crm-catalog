@@ -15,10 +15,15 @@
                 <a href="{{ route('user.commerce.carts.index') }}" class="text-xs font-semibold text-primary hover:underline"><i class="ph ph-arrow-left"></i> {{ __('All carts') }}</a>
                 <h1 class="heading-3 font-bold text-title">{{ __('Cart #:id', ['id' => $cart->id]) }}</h1>
                 <p class="mt-1 text-sm text-body">
-                    {{ __('Last activity') }}: {{ $lastActivity ? \Illuminate\Support\Carbon::parse($lastActivity)->diffForHumans() : '—' }}
+                    {{ __('Last changed') }}: {{ $lastChanged?->diffForHumans() ?? '—' }}
                     · {{ __('Expires') }} {{ $cart->expires_at->format('M j, Y') }}
                 </p>
+                @include('commerce::user.carts.partials.presence')
             </div>
+            <div class="flex flex-wrap items-center gap-2">
+            @if($summary['items'] !== [] && auth()->user()->can('commerce.orders.create'))
+                <a href="{{ route('user.commerce.carts.order', $cart) }}" class="btn btn-sm btn-primary"><i class="ph ph-shopping-bag"></i> {{ __('Place order') }}</a>
+            @endif
             @if($canManage && $summary['items'] !== [])
                 <form method="POST" action="{{ route('user.commerce.carts.clear', $cart) }}">
                     @csrf
@@ -28,6 +33,7 @@
                     </button>
                 </form>
             @endif
+            </div>
         </header>
 
         <section class="card">
@@ -62,33 +68,16 @@
             <div class="divide-y divide-border-soft">
                 @foreach($summary['groups'] as $group)
                     @continue($group['items'] === [])
-                    @if($group['mode'] === 'wholesale')
+                    @if($group['type'] !== 'retail')
                         <div class="space-y-2 px-4 py-3">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{{ __('Wholesale pack') }}</span>
-                                    <span class="ml-1 font-medium text-title">{{ $group['name'] }}</span>
-                                    <span class="block text-xs text-body">{{ trans_choice(':count piece|:count pieces', $group['total_pieces'], ['count' => $group['total_pieces']]) }} · {{ $money($group['total']) }}</span>
-                                </div>
-                                @if($canManage)
-                                    <form method="POST" action="{{ route('user.commerce.carts.groups.destroy', [$cart, $group['id']]) }}">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-outline text-error hover:border-error hover:text-error" data-confirm data-confirm-title="{{ __('Remove this pack?') }}" data-confirm-message="{{ __('The whole pack is removed from the shopper\'s cart.') }}" data-confirm-button="{{ __('Remove pack') }}" data-confirm-variant="danger">{{ __('Remove pack') }}</button>
-                                    </form>
-                                @endif
-                            </div>
-                            @foreach($group['violations'] as $violation)
-                                <p class="text-xs text-error">{{ $violation }}</p>
-                            @endforeach
-                            <ul class="space-y-1 text-sm">
-                                @foreach($group['items'] as $item)
-                                    <li class="flex justify-between gap-3 text-body">
-                                        <span>{{ $item['name'] }} · {{ collect([$item['color_name'], $item['size']])->filter()->implode(' / ') }}</span>
-                                        <span class="tabular-nums">× {{ $item['quantity'] }}</span>
-                                    </li>
-                                @endforeach
-                            </ul>
+                            @include('commerce::user.carts.partials.box')
+                            @if($canManage)
+                                <form method="POST" action="{{ route('user.commerce.carts.groups.destroy', [$cart, $group['id']]) }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-outline text-error hover:border-error hover:text-error" data-confirm data-confirm-title="{{ __('Remove this pack?') }}" data-confirm-message="{{ __('The whole pack is removed from the shopper\'s cart.') }}" data-confirm-button="{{ __('Remove pack') }}" data-confirm-variant="danger">{{ __('Remove pack') }}</button>
+                                </form>
+                            @endif
                         </div>
                     @else
                         @foreach($group['items'] as $item)
@@ -102,13 +91,7 @@
             </div>
 
             @if($summary['items'] !== [])
-                <dl class="space-y-1 border-t border-border-soft px-4 py-3 text-sm">
-                    <div class="flex justify-between"><dt class="text-body">{{ __('Subtotal') }}</dt><dd class="tabular-nums">{{ $money($summary['subtotal']) }}</dd></div>
-                    @if((float) $summary['discount'] > 0)
-                        <div class="flex justify-between"><dt class="text-body">{{ __('Discount') }}</dt><dd class="tabular-nums">− {{ $money($summary['discount']) }}</dd></div>
-                    @endif
-                    <div class="flex justify-between font-semibold text-title"><dt>{{ __('Total') }}</dt><dd class="tabular-nums">{{ $money($summary['total']) }}</dd></div>
-                </dl>
+                @include('commerce::user.carts.partials.totals')
             @endif
         </section>
 

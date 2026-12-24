@@ -102,7 +102,7 @@ it('gives every customer the starting badge, including new sign-ups', function (
     $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.badge', null);
 
     $silver = makeBadge($this->store->id);
-    $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.badge.name', 'Silver')->assertJsonPath('data.badge.color', '#C0C0C0');
+    $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.badge.name', 'Silver')->assertJsonPath('data.badge.color', '#C0C0C0')->assertJsonPath('data.badge.icon', 'medal');
 
     [$newcomer] = badgeCustomer($this, 'Newcomer', '+8801700000001');
     expect(CustomerBadgeAward::query()->where('customer_id', $newcomer->id)->where('current', true)->value('badge_id'))->toBe($silver->id)
@@ -242,6 +242,13 @@ it('lets the owner create, edit, turn off and delete badges', function (): void 
         ->assertSessionHasNoErrors();
     $gold = CustomerBadge::query()->where('name', 'Gold')->firstOrFail();
     expect($gold->max_discount)->toBeNull()->and($gold->free_shipping)->toBeTrue();
+
+    // Each badge has its own icon from the list; anything else is refused.
+    $platinum = ['name' => 'Platinum', 'color' => '#E5E4E2', 'rank' => 3, 'match' => 'any', 'min_orders' => 9, 'discount_type' => 'none', 'applies_to' => 'all', 'active' => 1];
+    $this->actingAs($this->owner)->post(route('user.commerce.badges.store'), [...$platinum, 'icon' => 'x" onclick="'])->assertSessionHasErrors('icon');
+    $this->actingAs($this->owner)->post(route('user.commerce.badges.store'), [...$platinum, 'icon' => 'crown'])->assertSessionHasNoErrors();
+    $this->actingAs($this->owner)->get(route('user.commerce.badges.index'))->assertOk()->assertSee('ph ph-crown text-xl', false);
+    expect(CustomerBadge::query()->where('name', 'Platinum')->value('icon'))->toBe('crown');
 
     $this->actingAs($this->owner)->get(route('user.commerce.badges.index', ['edit' => $gold->id]))->assertOk()->assertSee('Edit Gold');
     $this->actingAs($this->owner)->put(route('user.commerce.badges.update', $gold->id), ['name' => 'Gold+', 'color' => '#FFD700', 'rank' => 2, 'match' => 'all', 'min_orders' => 2, 'discount_type' => 'fixed', 'discount_value' => 7, 'max_discount' => 3, 'applies_to' => 'all', 'active' => 1])

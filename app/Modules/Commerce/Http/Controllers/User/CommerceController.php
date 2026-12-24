@@ -67,6 +67,7 @@ use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
 use App\Modules\Commerce\Storefront\Services\CustomerBadgeService;
 use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
+use App\Modules\Commerce\Storefront\Services\OpenCartService;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
 use App\Modules\Contacts\Models\Contact;
@@ -278,9 +279,12 @@ class CommerceController extends Controller
     public function duplicate(Request $request, Product $product): RedirectResponse
     {
         $this->assertWorkspace($request, $product->workspace_id);
-        $copy = $this->products->duplicate($product);
+        $asNewColor = $request->boolean('as_new_color');
+        $copy = $this->products->duplicate($product, $asNewColor);
 
-        return redirect()->route('user.commerce.products.edit', ['product' => $copy, 'step' => 1])->with('success', __('Product duplicated as a draft. Update what is different, set its stock, then publish it.'));
+        return redirect()->route('user.commerce.products.edit', ['product' => $copy, 'step' => 1])->with('success', $asNewColor
+            ? __('Copied as a draft for a new color. Add its photos, color, sizes, stock, weight and SKU, then publish it.')
+            : __('Product duplicated as a draft. Update what is different, set its stock, then publish it.'));
     }
 
     public function destroy(Request $request, Product $product): RedirectResponse
@@ -963,10 +967,11 @@ class CommerceController extends Controller
             ->groupBy('contact_id', 'currency')
             ->get()
             ->groupBy('contact_id');
+        $cartPieces = app(OpenCartService::class)->pieces($workspace->id, $customers->pluck('id'));
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
-                'html' => view('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending])->render(),
+                'html' => view('commerce::user.partials.customers.rows', ['customers' => $customers, 'spending' => $spending, 'cartPieces' => $cartPieces])->render(),
                 'pagination' => $customers->hasPages() ? $customers->links()->toHtml() : '',
                 'total' => $customers->total(),
                 'first' => $customers->firstItem(),
@@ -977,6 +982,7 @@ class CommerceController extends Controller
         return view('commerce::user.customers', [
             'customers' => $customers,
             'spending' => $spending,
+            'cartPieces' => $cartPieces,
             'badges' => CustomerBadge::query()->where('workspace_id', $workspace->id)->orderBy('rank')->get(['id', 'name']),
         ]);
     }
@@ -1122,6 +1128,7 @@ class CommerceController extends Controller
             'customer' => $customer,
             'orders' => $orders,
             'badgeProgress' => app(CustomerBadgeService::class)->progress($customer),
+            'openCarts' => app(OpenCartService::class)->forCustomer($customer),
         ]);
     }
 
@@ -1382,6 +1389,7 @@ class CommerceController extends Controller
             'variantPresets' => VariantPreset::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),
             'variantPreview' => $product ? $this->products->variantPreview($product) : [],
             'readinessIssues' => $product ? app(ProductReadinessService::class)->issues($product) : [],
+            'readinessWarnings' => $product ? app(ProductReadinessService::class)->warnings($product) : [],
             'featureIcons' => app(FeatureIconCatalog::class)->presets($workspace->id),
         ]);
     }

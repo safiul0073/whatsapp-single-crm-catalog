@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Modules\Automations\Services\AutomationDispatcher;
 use App\Modules\AutoReplies\Services\AutoReplyService;
+use App\Modules\Campaigns\Services\AudienceResolver;
 use App\Modules\Inbox\Models\Conversation;
 use App\Modules\Inbox\Models\Message;
 use App\Modules\Inbox\Services\InboxService;
@@ -149,3 +150,23 @@ it('applies stored event rows to their originals and is idempotent', function ()
     expect(Message::query()->count())->toBe(1)
         ->and(Message::query()->sole()->payload['reactions'])->toBe([EVENT_CUSTOMER => '🔥']);
 });
+
+it('stops offers when the customer replies STOP, whichever way the webhook arrives', function (bool $queued) {
+    $account = eventAccount();
+    $payload = ['entry' => [['id' => 'waba-1', 'changes' => [['field' => 'messages', 'value' => [
+        'messaging_product' => 'whatsapp',
+        'metadata' => ['phone_number_id' => 'phone-1'],
+        'messages' => [['from' => EVENT_CUSTOMER, 'id' => 'wamid.stop', 'type' => 'text', 'text' => ['body' => 'Stop']]],
+    ]]]]]];
+    if ($queued) {
+        $event = ChannelWebhookEvent::query()->create(['provider' => 'whatsapp', 'provider_event_id' => 'stop-1', 'channel_account_id' => $account->id, 'workspace_id' => $account->workspace_id, 'event_type' => 'messages', 'payload' => $payload, 'status' => 'pending']);
+        (new ProcessChannelWebhookJob($event->id))->handle(app(ChannelManager::class), app(AutomationDispatcher::class), silentAutoReplies());
+        expect($event->fresh()->error)->toBeNull();
+    } else {
+        app(WhatsAppCloudDriver::class)->handleWebhook(Request::create('/webhook', 'POST', $payload), $account);
+    }
+
+    $contact = Message::query()->where('provider_message_id', 'wamid.stop')->sole()->conversation->contact;
+    expect($contact->preference?->only(['whatsapp', 'email', 'source']))->toBe(['whatsapp' => false, 'email' => null, 'source' => 'whatsapp_reply'])
+        ->and(app(AudienceResolver::class)->sendability($contact, 'whatsapp'))->toBe('opt_out');
+})->with(['straight from Meta' => false, 'through the queue' => true]);

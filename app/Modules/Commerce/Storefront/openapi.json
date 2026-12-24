@@ -4978,7 +4978,8 @@
         "required": [
           "id",
           "name",
-          "color"
+          "color",
+          "icon"
         ],
         "properties": {
           "id": {
@@ -4990,6 +4991,10 @@
           "color": {
             "type": "string",
             "description": "Hex colour, e.g. #C0C0C0"
+          },
+          "icon": {
+            "type": "string",
+            "description": "Icon name, e.g. medal or crown"
           }
         }
       },

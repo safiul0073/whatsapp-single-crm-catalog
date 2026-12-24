@@ -48,6 +48,7 @@ class GuestCheckoutRequest extends FormRequest
             'shipping_address.country' => ['required', new CountryCode],
             'shipping_method_id' => ['nullable', 'integer'],
             'hold' => ['sometimes', 'boolean'],
+            'marketing_consent' => ['sometimes', 'boolean'],
             'payment_method_id' => [$this->route()->getActionMethod() === 'guestStore' && ! $this->boolean('hold') ? 'required' : 'nullable', 'string', 'max:60'],
         ];
     }

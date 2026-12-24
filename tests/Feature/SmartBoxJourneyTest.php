@@ -1,10 +1,13 @@
 <?php
 
 use App\Modules\Commerce\Models\Product;
+use App\Modules\Commerce\Models\ProductColor;
+use App\Modules\Commerce\Models\ProductMedia;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
+use App\Modules\Media\Models\Media;
 use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingZone;
@@ -119,6 +122,24 @@ it('recommends in-stock products that fit the room left in the box', function ()
         ->and(collect($journey['recommendations'])->firstWhere('name', 'Cap')['fits_pieces'])->toBe(2);
 });
 
+it('marks a suggestion as same shipping only when its billed weight keeps the price', function () {
+    $hoodie = smartBoxProduct($this, 'Hoodie', 10, 0.5);
+    smartBoxProduct($this, 'Cap', 4, 0.4);
+    // 0.4 kg on the scale, but 30 x 30 x 30 cm bills as 5.4 kg by air.
+    smartBoxProduct($this, 'Pillow', 4, 0.4)->update(['package_dimensions' => ['length_cm' => 30, 'width_cm' => 30, 'height_cm' => 30]]);
+    $flat = smartBoxRate($this, 20, 0);
+    $flat->update(['max_weight_kg' => 5]);
+    smartBoxRate($this, 35, 0)->update(['min_weight_kg' => 5.001]);
+    $items = [['variant_id' => $hoodie->id, 'quantity' => 2]];
+    $same = fn (): array => collect(smartBoxJourney($this, 2, $items)['recommendations'])->pluck('same_shipping', 'name')->only(['Cap', 'Pillow'])->all();
+
+    expect($same())->toEqual(['Cap' => true, 'Pillow' => false]);
+    $flat->update(['price_per_kg' => 2]);
+    expect($same())->toEqual(['Cap' => false, 'Pillow' => false]);
+    $flat->update(['price_per_kg' => 0, 'is_sample' => true]);
+    expect($same())->toEqual(['Cap' => false, 'Pillow' => false]);
+});
+
 it('lists every product light enough to fill the weight left, beyond the recommendation cap', function () {
     $hoodie = smartBoxProduct($this, 'Hoodie', 10, 0.5);
     foreach (range(1, 10) as $i) {
@@ -192,4 +213,26 @@ it('imports a rate sheet into zones by country or zone name and reports what did
         ->and(ShippingRate::query()->where('shipping_zone_id', $this->zone->id)->where('is_sample', true)->count())->toBe(2)
         ->and(ShippingRate::query()->where('shipping_zone_id', $europe->id)->value('price'))->toEqual('24.0000');
     @unlink($path);
+});
+
+it('sends every color photo in the product list only when asked', function () {
+    $variant = smartBoxProduct($this, 'Hoodie', 10, 0.5);
+    $color = ProductColor::query()->create(['workspace_id' => $this->store->id, 'product_id' => $variant->product_id, 'name' => 'Red', 'position' => 0]);
+    foreach (['front', 'back'] as $position => $angle) {
+        $media = Media::query()->create(['name' => $angle, 'file_name' => "{$angle}.jpg", 'original_name' => "{$angle}.jpg", 'extension' => 'jpg', 'disk' => 'public', 'path' => "https://example.test/{$angle}.jpg", 'mime_type' => 'image/jpeg', 'type' => 'image', 'size' => 10]);
+        ProductMedia::query()->create(['workspace_id' => $this->store->id, 'product_id' => $variant->product_id, 'media_id' => $media->id, 'color_id' => $color->id, 'media_type' => 'image', 'position' => $position, 'is_primary' => $position === 0]);
+    }
+
+    $gallery = $this->getJson('/api/storefront/v1/catalog/products?selling_mode=retail&with_gallery=1', $this->headers)->assertOk()->json('data.0.gallery');
+    expect($gallery)->toHaveCount(2)->and($gallery[1]['color_id'])->toBe($color->id)->and($gallery[1]['url'])->toContain('back.jpg');
+
+    expect($this->getJson('/api/storefront/v1/catalog/products?selling_mode=retail', $this->headers)->assertOk()->json('data.0'))->not->toHaveKey('gallery');
+});
+
+it('sends the how-it-works video as an embed link, or nothing', function () {
+    expect($this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()->json('meta.smartbox.video_embed_url'))->toBeNull();
+
+    $this->store->forceFill(['settings' => ['commerce' => ['smartbox' => ['video_url' => 'https://youtu.be/abcdefghijk']]]])->save();
+
+    expect($this->getJson('/api/storefront/v1/pack-templates', $this->headers)->assertOk()->json('meta.smartbox.video_embed_url'))->toBe('https://www.youtube-nocookie.com/embed/abcdefghijk');
 });

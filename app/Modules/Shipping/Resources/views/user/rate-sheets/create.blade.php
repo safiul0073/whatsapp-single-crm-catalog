@@ -45,10 +45,10 @@
                 </div>
 
                 <label class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3">
-                    <input type="checkbox" name="is_sample" value="1" class="form-checkbox mt-0.5" @checked(old('is_sample', $realRates === 0))>
+                    <input type="checkbox" name="is_sample" value="1" class="form-checkbox mt-0.5" @checked(old('is_sample'))>
                     <span class="text-sm text-amber-900">
                         <span class="font-semibold">{{ __('These are sample rates') }}</span><br>
-                        {{ __('Sample rates power Open Deals estimates only and never price a live checkout. Untick this when you upload the official price list.') }}
+                        {{ __('Sample rates power Open Deals estimates only and never price a live checkout. Leave this unticked for the prices customers really pay.') }}
                     </span>
                 </label>
 

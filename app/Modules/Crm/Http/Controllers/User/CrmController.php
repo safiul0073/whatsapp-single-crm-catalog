@@ -102,6 +102,14 @@ class CrmController extends Controller
         return $this->respond($request, ['activity' => $activity], __('Note added.'));
     }
 
+    public function addContactNote(StoreCrmNoteRequest $request, int $contact): JsonResponse|RedirectResponse
+    {
+        $workspace = $this->workspaces->current($request->user());
+        $activity = $this->leads->addContactNote($workspace->id, $contact, (string) $request->validated('description'), $request->user());
+
+        return $this->respond($request, ['activity' => $activity], __('Note added.'));
+    }
+
     public function markWon(ManageCrmRequest $request, int $lead): JsonResponse|RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());

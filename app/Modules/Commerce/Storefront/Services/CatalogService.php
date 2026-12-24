@@ -99,6 +99,8 @@ class CatalogService
                 'sold_count',
             )
             ->with(['primaryMedia', 'category', 'brandRecord', 'colors.swatchMedia', 'variants', 'options.values', 'tierPrices'])
+            // Every photo of every color, only for lists that show them (the Open Deals box builder).
+            ->when(! empty($filters['with_gallery']), fn (Builder $query): Builder => $query->with('gallery.media'))
             ->afterQuery(fn (Collection $rows) => app(CountryPricingService::class)->preload($workspace, $rows->whereInstanceOf(Product::class)->pluck('id')));
         $search = $filters['q'] ?? $filters['search'] ?? null;
         if (! empty($search)) {
