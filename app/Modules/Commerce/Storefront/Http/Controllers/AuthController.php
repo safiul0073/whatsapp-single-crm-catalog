@@ -11,6 +11,7 @@ use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Services\CustomerService;
 use App\Modules\Commerce\Storefront\Services\FacebookCustomerAuthService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
+use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
 use App\Modules\Contacts\Models\Contact;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
-    public function __construct(private WhatsAppCustomerAuthService $whatsapp, private CustomerService $customers, private ReferralService $referrals, private FacebookCustomerAuthService $facebook) {}
+    public function __construct(private WhatsAppCustomerAuthService $whatsapp, private CustomerService $customers, private ReferralService $referrals, private FacebookCustomerAuthService $facebook, private StaffCustomerLoginService $staffLogin) {}
 
     public function status(Request $r): JsonResponse
     {
@@ -109,6 +110,16 @@ class AuthController extends Controller
         }
 
         return response()->json(['data' => $this->customers->session($customer)]);
+    }
+
+    /**
+     * Signs store staff in as a customer with a one-time code from the dashboard. Web storefront only.
+     */
+    public function staffLogin(AuthRequest $r): JsonResponse
+    {
+        abort_unless($r->attributes->get('storefront_platform') === true, 404);
+
+        return response()->json(['data' => $this->staffLogin->exchange($r->attributes->get('store_workspace')->id, $r->validated('code'))]);
     }
 
     public function password(AuthRequest $r): JsonResponse

@@ -34,6 +34,7 @@ class Module extends BasePanelModule
             'commerce.pos.use' => 'Use POS',
             'commerce.customers.view' => 'View store customers',
             'commerce.customers.manage' => 'Manage store customers',
+            'commerce.customers.login' => 'Log in to the store as a customer',
             'commerce.live-sales.view' => 'View live visitors, their carts and the live sales dashboard',
             'commerce.live-sales.manage' => 'Chat with, call and send cart offers or order summaries to live visitors',
             'commerce.storefront.settings' => 'Manage storefront settings',

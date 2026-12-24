@@ -65,6 +65,7 @@ use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\OrderEditRequest;
 use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
+use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\Inbox\Models\Conversation;
 use App\Modules\Inbox\Models\Message;
@@ -1038,6 +1039,14 @@ class CommerceController extends Controller
         });
 
         return back()->with('success', __('Customer :name updated.', ['name' => $data['name']]));
+    }
+
+    public function loginAsCustomer(Request $request, Customer $customer, StaffCustomerLoginService $login): RedirectResponse
+    {
+        $this->assertWorkspace($request, $customer->workspace_id);
+        abort_if(! $customer->contact || $customer->contact->blocked_at, 422, __('This customer account is not available.'));
+
+        return redirect()->away($login->link($customer, $request->user()));
     }
 
     public function destroyCustomerAccount(Request $request, Customer $customer): RedirectResponse

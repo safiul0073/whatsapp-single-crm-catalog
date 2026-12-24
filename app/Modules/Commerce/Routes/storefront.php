@@ -27,6 +27,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalController;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticatePlatform;
 use App\Modules\Commerce\Storefront\Http\Middleware\AuthenticateReceiver;
+use App\Modules\Commerce\Storefront\Http\Middleware\BlockStaffSession;
 use App\Modules\Commerce\Storefront\Http\Middleware\OptionalCustomer;
 use App\Modules\Commerce\Storefront\Http\Middleware\ResolveStore;
 use App\Modules\Commerce\Storefront\Http\Middleware\SetStorefrontLocale;
@@ -85,7 +86,8 @@ $storefrontRoutes = function (): void {
         Route::post('auth/whatsapp/register', [AuthController::class, 'register']);
         Route::post('auth/password/login', [AuthController::class, 'passwordLogin']);
         Route::post('auth/facebook/redirect', [AuthController::class, 'facebookRedirect']);
-        Route::post('auth/facebook/callback', [AuthController::class, 'facebookCallback'])->middleware(OptionalCustomer::class);
+        Route::post('auth/facebook/callback', [AuthController::class, 'facebookCallback'])->middleware([OptionalCustomer::class, BlockStaffSession::class]);
+        Route::post('auth/staff/login', [AuthController::class, 'staffLogin']);
         Route::post('receiver/login', [ReceiverPortalController::class, 'login']);
         Route::get('orders/track', [OrderController::class, 'track']);
         Route::get('checkout/guest/payment-methods', [CheckoutController::class, 'methods']);
@@ -135,11 +137,11 @@ $storefrontRoutes = function (): void {
     });
     Route::middleware(AuthenticateCustomer::class)->group(function (): void {
         Route::post('auth/logout', [AuthController::class, 'logout']);
-        Route::put('auth/password', [AuthController::class, 'password']);
-        Route::post('auth/whatsapp/challenges/{id}/link', [AuthController::class, 'linkPhone'])->middleware('throttle:storefront-auth');
+        Route::put('auth/password', [AuthController::class, 'password'])->middleware(BlockStaffSession::class);
+        Route::post('auth/whatsapp/challenges/{id}/link', [AuthController::class, 'linkPhone'])->middleware([BlockStaffSession::class, 'throttle:storefront-auth']);
         Route::get('me', [ProfileController::class, 'show']);
         Route::put('me', [ProfileController::class, 'update']);
-        Route::delete('me', [ProfileController::class, 'destroy']);
+        Route::delete('me', [ProfileController::class, 'destroy'])->middleware(BlockStaffSession::class);
         Route::get('me/addresses', [ProfileController::class, 'addresses']);
         Route::post('me/addresses', [ProfileController::class, 'saveAddress']);
         Route::put('me/addresses/{id}', [ProfileController::class, 'saveAddress']);
@@ -163,12 +165,12 @@ $storefrontRoutes = function (): void {
         Route::get('me/invoices/{number}/pdf', [CustomInvoiceController::class, 'pdf']);
         Route::get('me/invoice-requests', [CustomInvoiceController::class, 'requests']);
         Route::post('me/invoice-requests', [CustomInvoiceController::class, 'storeRequest']);
-        Route::post('me/devices', [PushController::class, 'register']);
+        Route::post('me/devices', [PushController::class, 'register'])->middleware(BlockStaffSession::class);
         Route::delete('me/devices', [PushController::class, 'unregister']);
         Route::get('me/wishlist', [EngagementController::class, 'wishlist']);
         Route::post('me/wishlist/{id}', [EngagementController::class, 'saveWishlist']);
         Route::delete('me/wishlist/{id}', [EngagementController::class, 'deleteWishlist']);
-        Route::post('catalog/products/{slug}/reviews', [EngagementController::class, 'review']);
+        Route::post('catalog/products/{slug}/reviews', [EngagementController::class, 'review'])->middleware(BlockStaffSession::class);
         Route::get('catalog/products/{slug}/review-eligibility', [EngagementController::class, 'reviewEligibility']);
         Route::get('me/referral', [ReferralController::class, 'show']);
         Route::get('me/rewards', [ReferralController::class, 'rewards']);
@@ -178,10 +180,10 @@ $storefrontRoutes = function (): void {
         Route::get('me/orders/{ref}/refund-eligibility', [RefundRequestController::class, 'eligibility']);
         Route::get('me/referral/refund-requests', [RefundRequestController::class, 'review']);
         Route::get('me/referral/refund-requests/{ref}', [RefundRequestController::class, 'reviewShow']);
-        Route::post('me/referral/refund-requests/{ref}/decision', [RefundRequestController::class, 'decide']);
+        Route::post('me/referral/refund-requests/{ref}/decision', [RefundRequestController::class, 'decide'])->middleware(BlockStaffSession::class);
         Route::get('me/withdrawals', [WithdrawalController::class, 'index']);
-        Route::post('me/withdrawals', [WithdrawalController::class, 'store']);
-        Route::post('me/withdrawals/{id}/cancel', [WithdrawalController::class, 'cancel'])->whereNumber('id');
+        Route::post('me/withdrawals', [WithdrawalController::class, 'store'])->middleware(BlockStaffSession::class);
+        Route::post('me/withdrawals/{id}/cancel', [WithdrawalController::class, 'cancel'])->whereNumber('id')->middleware(BlockStaffSession::class);
     });
 };
 

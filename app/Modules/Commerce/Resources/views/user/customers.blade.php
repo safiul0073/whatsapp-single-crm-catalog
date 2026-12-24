@@ -393,13 +393,24 @@
                     </div>
 
                     {{-- Drawer Footer --}}
-                    <div class="border-t border-border-soft p-4 bg-neutral-50/50 flex items-center justify-end gap-2">
+                    <div class="border-t border-border-soft p-4 bg-neutral-50/50 flex flex-wrap items-center justify-end gap-2">
                         @can('commerce.customers.manage')
                             <template x-if="activeCustomer && activeCustomer.edit">
                                 <button type="button" @click="openForm(activeCustomer.edit)" class="btn btn-sm btn-outline inline-flex items-center gap-1.5">
                                     <i class="ph ph-pencil-simple"></i>
                                     <span>{{ __('Edit') }}</span>
                                 </button>
+                            </template>
+                        @endcan
+                        @can('commerce.customers.login')
+                            <template x-if="activeCustomer && activeCustomer.login_url">
+                                <form method="POST" :action="activeCustomer.login_url" target="_blank">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline inline-flex items-center gap-1.5" title="{{ __('Open the store logged in as this customer') }}">
+                                        <i class="ph ph-sign-in"></i>
+                                        <span>{{ __('Log in as customer') }}</span>
+                                    </button>
+                                </form>
                             </template>
                         @endcan
                         <template x-if="activeCustomer && activeCustomer.contact_id">

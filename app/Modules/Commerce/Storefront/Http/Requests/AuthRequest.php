@@ -29,6 +29,7 @@ class AuthRequest extends FormRequest
             'passwordLogin' => ['phone' => ['required', 'string', 'max:32', new InternationalPhone], 'password' => ['required', 'string', 'max:255']],
             'facebookRedirect' => ['state' => ['required', 'string', 'min:32', 'max:128'], 'redirect_uri' => ['required', 'url:https,http', 'max:500']],
             'facebookCallback' => ['code' => ['required', 'string', 'max:2048'], 'redirect_uri' => ['required', 'url:https,http', 'max:500'], 'referral_code' => ['nullable', 'string', 'max:32']],
+            'staffLogin' => ['code' => ['required', 'string', 'size:64', 'alpha_num:ascii']],
             'password' => ['password' => ['required', 'string', 'min:12', 'max:255', 'confirmed']],
             default => [],
         };

@@ -104,6 +104,10 @@ class VisitorTrackingService
         if (! $token || ! $token->can('storefront') || ($token->expires_at && $token->expires_at->isPast())) {
             return null;
         }
+        // Staff browsing as a customer must not count as that customer's visit.
+        if ($token->can(StaffCustomerLoginService::ABILITY)) {
+            return null;
+        }
         $customer = $token->tokenable;
 
         return $customer instanceof Customer && $customer->workspace_id === $workspaceId ? $customer->id : null;
