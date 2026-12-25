@@ -6,6 +6,13 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class ExtendOrderHoldRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('until')) {
+            $this->merge(['until' => utc_date($this->input('until'))]);
+        }
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->can('commerce.orders.update') ?? false;

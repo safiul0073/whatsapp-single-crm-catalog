@@ -188,7 +188,7 @@ class SubscriptionController extends Controller
 
         $manager->cancel($subscription, true, $request->user());
 
-        return back()->with('success', __('Your plan will end on :date and will not renew.', ['date' => $subscription->renews_at->format('M d, Y')]));
+        return back()->with('success', __('Your plan will end on :date and will not renew.', ['date' => $subscription->renews_at->local()->format('M d, Y')]));
     }
 
     public function resume(Request $request, SubscriptionManager $manager): RedirectResponse
@@ -211,7 +211,7 @@ class SubscriptionController extends Controller
 
             return back()->with('success', __('You will move to the :plan plan on :date.', [
                 'plan' => $plan->name,
-                'date' => $subscription->renews_at->format('M d, Y'),
+                'date' => $subscription->renews_at->local()->format('M d, Y'),
             ]));
         }
 
@@ -289,7 +289,7 @@ class SubscriptionController extends Controller
             ->limit(24)
             ->get()
             ->map(fn (Payment $payment): array => [
-                'date' => ($payment->paid_at ?? $payment->created_at)?->format('M d, Y') ?? __('Unknown'),
+                'date' => ($payment->paid_at ?? $payment->created_at)?->local()->format('M d, Y') ?? __('Unknown'),
                 'number' => data_get($payment->metadata, 'invoice_number'),
                 'description' => $payment->description ?: __('Subscription payment'),
                 'amount' => $payment->formatted_amount,

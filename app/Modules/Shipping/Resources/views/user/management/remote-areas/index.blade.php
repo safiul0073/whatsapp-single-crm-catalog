@@ -90,7 +90,7 @@
                                     <td>{{ $area->city ?: '—' }}</td>
                                     <td>@include('shipping::user.management.partials.status-badge', ['status' => $area->status, 'label' => __(\App\Modules\Shipping\Models\RemoteArea::statusLabel($area->status))])</td>
                                     @if($canViewCosts)<td class="text-right">{{ $area->currency }} {{ number_format((float) $area->fee, 2) }}</td>@endif
-                                    <td>@if($area->verified_at)<span class="badge badge-success">{{ $area->verified_at->format('d M Y') }}</span>@else<span class="badge badge-warning">{{ __('Unconfirmed — not used') }}</span>@endif</td>
+                                    <td>@if($area->verified_at)<span class="badge badge-success">{{ $area->verified_at->local()->format('d M Y') }}</span>@else<span class="badge badge-warning">{{ __('Unconfirmed — not used') }}</span>@endif</td>
                                     <td class="text-right">@if($canManage)<form method="POST" action="{{ route('user.shipping.remote-areas.destroy', $area) }}">@csrf @method('DELETE')<button class="btn btn-ghost btn-sm" type="submit">{{ __('Remove') }}</button></form>@endif</td>
                                 </tr>
                             @endforeach

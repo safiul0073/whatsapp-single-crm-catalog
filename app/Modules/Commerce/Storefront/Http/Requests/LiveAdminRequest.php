@@ -7,6 +7,13 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class LiveAdminRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('scheduled_at')) {
+            $this->merge(['scheduled_at' => utc_date($this->input('scheduled_at'))]);
+        }
+    }
+
     public function authorize(): bool
     {
         return $this->user() !== null;

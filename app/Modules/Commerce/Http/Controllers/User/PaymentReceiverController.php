@@ -45,8 +45,8 @@ class PaymentReceiverController extends Controller
                 ->when($receiverFilter, fn (Builder $q, int $id) => $q->where('receiver_id', $id))
                 ->when($request->query('status') === 'unassigned', fn (Builder $q) => $q->whereNull('receiver_id')->where('status', 'pending'))
                 ->when(in_array($request->query('status'), ReceiverEntry::STATUSES, true), fn (Builder $q) => $q->where('status', $request->query('status')))
-                ->when($request->date('from'), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()))
-                ->when($request->date('to'), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()))
+                ->when($request->date('from', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()->utc()))
+                ->when($request->date('to', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()->utc()))
                 ->latest('id')->paginate(25, ['*'], 'entries_page')->withQueryString(),
             'settlements' => ReceiverSettlement::query()->where('workspace_id', $workspaceId)->with('receiver:id,name')
                 ->when($receiverFilter, fn (Builder $q, int $id) => $q->where('receiver_id', $id))

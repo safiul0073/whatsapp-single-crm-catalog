@@ -20,7 +20,7 @@
         <div class="text-right leading-snug">
             <p class="text-lg font-semibold leading-tight tracking-wide">{{ __('INVOICE') }}</p>
             <p class="font-medium">{{ $order->invoice_number }}</p>
-            <p class="text-body">{{ $order->created_at->format('M j, Y') }}</p>
+            <p class="text-body">{{ $order->created_at->local()->format('M j, Y') }}</p>
             <p class="text-body">{{ __('Order') }} {{ $order->number }}</p>
         </div>
     </header>
@@ -73,7 +73,7 @@
                 <div class="space-y-0.5">
                     <p class="document-label">{{ __('Payments') }}</p>
                     @foreach($order->payments as $payment)
-                        <p class="flex justify-between gap-3 text-body"><span>{{ $payment->recorded_at->format('M j, Y') }} · {{ str($payment->method)->replace('_', ' ')->title() }}@if($payment->reference) · {{ $payment->reference }}@endif</span><span class="tabular-nums">{{ $money($payment->amount) }}</span></p>
+                        <p class="flex justify-between gap-3 text-body"><span>{{ $payment->recorded_at->local()->format('M j, Y') }} · {{ str($payment->method)->replace('_', ' ')->title() }}@if($payment->reference) · {{ $payment->reference }}@endif</span><span class="tabular-nums">{{ $money($payment->amount) }}</span></p>
                     @endforeach
                 </div>
             @endif

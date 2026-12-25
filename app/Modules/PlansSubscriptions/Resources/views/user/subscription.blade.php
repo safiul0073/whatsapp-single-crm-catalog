@@ -8,9 +8,9 @@
     $renewalText = match (true) {
         $currentPlan?->isFree() => __('Free forever'),
         $currentPlan?->isLifetime() => __('Lifetime access'),
-        (bool) $subscription?->renews_at && $subscription->cancel_at_period_end => __('Ends :date', ['date' => $subscription->renews_at->format('M d, Y')]),
-        (bool) $subscription?->renews_at && $isUsable => __('Paid until :date', ['date' => $subscription->renews_at->format('M d, Y')]),
-        (bool) $subscription?->renews_at => __('Expired :date', ['date' => $subscription->renews_at->format('M d, Y')]),
+        (bool) $subscription?->renews_at && $subscription->cancel_at_period_end => __('Ends :date', ['date' => $subscription->renews_at->local()->format('M d, Y')]),
+        (bool) $subscription?->renews_at && $isUsable => __('Paid until :date', ['date' => $subscription->renews_at->local()->format('M d, Y')]),
+        (bool) $subscription?->renews_at => __('Expired :date', ['date' => $subscription->renews_at->local()->format('M d, Y')]),
         default => __('No renewal date set'),
     };
     $price = currency_display($currentPlan?->price ?? 0, $currentPlan?->currency);
@@ -64,11 +64,11 @@
                     </div>
                 @elseif($subscription?->pendingPlan)
                     <div class="mt-5 rounded-md border border-warning/20 bg-warning/10 px-4 py-3 text-sm font-medium text-title">
-                        {{ __('You will move to the :plan plan on :date.', ['plan' => $subscription->pendingPlan->name, 'date' => $subscription->renews_at?->format('M d, Y')]) }}
+                        {{ __('You will move to the :plan plan on :date.', ['plan' => $subscription->pendingPlan->name, 'date' => $subscription->renews_at?->local()->format('M d, Y')]) }}
                     </div>
                 @elseif($subscription?->cancel_at_period_end)
                     <div class="mt-5 rounded-md border border-warning/20 bg-warning/10 px-4 py-3 text-sm font-medium text-title">
-                        {{ __('Your plan will not renew. Access continues until :date.', ['date' => $subscription->renews_at?->format('M d, Y')]) }}
+                        {{ __('Your plan will not renew. Access continues until :date.', ['date' => $subscription->renews_at?->local()->format('M d, Y')]) }}
                     </div>
                 @endif
 
@@ -104,7 +104,7 @@
                 <div class="f-between">
                     <h3 class="heading-4">{{ __('Usage this period') }}</h3>
                     <span class="badge badge-soft">
-                        {{ $usageResetsAt ? __('Monthly quotas reset :date', ['date' => $usageResetsAt->format('M d')]) : __('No reset date') }}
+                        {{ $usageResetsAt ? __('Monthly quotas reset :date', ['date' => $usageResetsAt->local()->format('M d')]) : __('No reset date') }}
                     </span>
                 </div>
 
@@ -338,7 +338,7 @@
                                     </span>
                                 @elseif($option['intent'] === 'downgrade' && $subscription?->renews_at)
                                     <span class="mt-1 block text-xs text-neutral-500">
-                                        {{ __('Starts :date', ['date' => $subscription->renews_at->format('M d, Y')]) }}
+                                        {{ __('Starts :date', ['date' => $subscription->renews_at->local()->format('M d, Y')]) }}
                                     </span>
                                 @endif
                             </label>

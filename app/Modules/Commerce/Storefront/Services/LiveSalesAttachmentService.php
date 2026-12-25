@@ -14,6 +14,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class LiveSalesAttachmentService
 {
+    /** The chat stops a recording at five minutes; the counter may run a moment longer. */
+    public const MAX_VOICE_SECONDS = 305;
+
     public const MAX_KB = 16384;
 
     private const DISK = 'local';
@@ -39,7 +42,7 @@ class LiveSalesAttachmentService
             'file' => ['nullable', 'file', 'max:'.self::MAX_KB, 'mimetypes:'.implode(',', [...self::IMAGES, ...self::VIDEOS, ...self::SOUNDS, ...self::DOCUMENTS])],
             // A recording made in the chat; browsers save these in video containers.
             'voice' => ['nullable', 'boolean'],
-            'seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
+            'seconds' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_VOICE_SECONDS],
         ];
     }
 

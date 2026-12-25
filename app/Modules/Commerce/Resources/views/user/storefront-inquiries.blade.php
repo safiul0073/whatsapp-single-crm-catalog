@@ -130,7 +130,7 @@
                                     @endif
 
                                     @if($repliedAt)
-                                        <span class="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" title="{{ $repliedAt->toDayDateTimeString() }}">
+                                        <span class="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" title="{{ $repliedAt->local()->toDayDateTimeString() }}">
                                             <i class="ph ph-check-circle"></i>
                                             {{ __('Replied') }} · {{ $repliedAt->diffForHumans() }}
                                         </span>
@@ -170,7 +170,7 @@
 
                                     <div class="flex items-center gap-1 text-[11px]">
                                         <i class="ph ph-clock text-neutral-400"></i>
-                                        <span title="{{ $inquiry->created_at?->toDayDateTimeString() }}">
+                                        <span title="{{ $inquiry->created_at?->local()->toDayDateTimeString() }}">
                                             {{ $inquiry->created_at?->diffForHumans() }}
                                         </span>
                                     </div>

@@ -20,7 +20,8 @@ class SetLocale
         $direction = 'ltr';
 
         App::setLocale($locale);
-        date_default_timezone_set($timezone);
+        // Times are always stored in UTC; this only decides how they are shown and how typed dates are read.
+        config(['app.display_timezone' => $timezone]);
 
         // Try to load languages from DB for switcher UI and direction
         try {

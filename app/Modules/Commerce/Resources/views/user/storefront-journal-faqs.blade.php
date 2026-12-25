@@ -402,7 +402,7 @@
                                     </span>
                                 @endif
                                 <span class="text-[11px] text-neutral-400">
-                                    {{ $blog->published_at ? $blog->published_at->format('M d, Y') : $blog->created_at->format('M d, Y') }}
+                                    {{ $blog->published_at ? $blog->published_at->local()->format('M d, Y') : $blog->created_at->local()->format('M d, Y') }}
                                 </span>
                             </div>
 

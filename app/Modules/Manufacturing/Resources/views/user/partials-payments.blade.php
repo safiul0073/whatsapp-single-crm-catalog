@@ -144,7 +144,7 @@
                             <span class="font-semibold text-title">{{ $money((int) $asked->amount_minor) }}</span>
                             <x-ui.badge :variant="$requestBadge[$item['state']][0]">{{ $requestBadge[$item['state']][1] }}</x-ui.badge>
                         </div>
-                        <p class="text-xs text-body">{{ $purposeLabel($asked->purpose) }} · {{ __('sent :date', ['date' => $asked->created_at->format('d M, H:i')]) }}@if ($asked->requester) · {{ $asked->requester->name }}@endif</p>
+                        <p class="text-xs text-body">{{ $purposeLabel($asked->purpose) }} · {{ __('sent :date', ['date' => $asked->created_at->local()->format('d M, H:i')]) }}@if ($asked->requester) · {{ $asked->requester->name }}@endif</p>
                         @if ($asked->note)<p class="mt-1 text-xs text-title">{{ $asked->note }}</p>@endif
                         @if ($item['state'] === 'open')
                             @if ($asked->due_date)
@@ -181,7 +181,7 @@
                     {{ $purposeLabel($payment->purpose) }}@if ($payment->sample) · {{ $payment->sample->number }}@endif
                     @if ($payment->method) · {{ $payment->method }}@endif
                     @if ($payment->reference) · {{ $payment->reference }}@endif
-                    · {{ $payment->created_at->format('d M, H:i') }}
+                    · {{ $payment->created_at->local()->format('d M, H:i') }}
                 </p>
                 @if ($payment->customer_note)<p class="mt-1 text-xs text-title">“{{ $payment->customer_note }}”</p>@endif
                 @if ($payment->staff_note)<p class="mt-1 text-xs text-body">{{ __('Staff: :note', ['note' => $payment->staff_note]) }}</p>@endif

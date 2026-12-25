@@ -75,7 +75,7 @@
                             <span class="text-neutral-400 block">{{ __('Verification status') }}</span>
                             @if($customer->verified_at)
                                 <span class="inline-flex items-center gap-1 text-emerald-600 font-semibold mt-0.5">
-                                    <i class="ph ph-check-circle text-sm"></i> {{ __('Verified on') }} {{ $customer->verified_at->format('M j, Y · g:i A') }}
+                                    <i class="ph ph-check-circle text-sm"></i> {{ __('Verified on') }} {{ $customer->verified_at->local()->format('M j, Y · g:i A') }}
                                 </span>
                             @else
                                 <span class="text-neutral-500">{{ __('Unverified') }}</span>
@@ -83,7 +83,7 @@
                         </div>
                         <div>
                             <span class="text-neutral-400 block">{{ __('Member since') }}</span>
-                            <span class="font-medium text-title">{{ ($customer->registered_at ?? $customer->created_at)->format('M j, Y · g:i A') }}</span>
+                            <span class="font-medium text-title">{{ ($customer->registered_at ?? $customer->created_at)->local()->format('M j, Y · g:i A') }}</span>
                         </div>
                         @if($customer->last_login_at)
                             <div>
@@ -110,7 +110,7 @@
                                 <x-forms.switch :name="$channel" :checked="$choices[$channel]" unchecked-value="0" :label="$label" />
                             </div>
                         @endforeach
-                        <p class="text-xs text-body">{{ $choiceSource ? $choiceSource.' · '.$customer->contact->preference->updated_at->format('M j, Y') : __('This customer has not chosen yet.') }}</p>
+                        <p class="text-xs text-body">{{ $choiceSource ? $choiceSource.' · '.$customer->contact->preference->updated_at->local()->format('M j, Y') : __('This customer has not chosen yet.') }}</p>
                         @can('commerce.customers.manage')
                             <p class="text-xs text-body">{{ __('Turn a channel on only if the customer said yes.') }}</p>
                             <button type="submit" class="btn btn-sm btn-soft-primary">{{ __('Save choices') }}</button>
@@ -213,7 +213,7 @@
                                             {{ ($ord->currency === 'USD' || !$ord->currency) ? '$' : ($ord->currency . ' ') }}{{ number_format((float) ($ord->total ?? $ord->subtotal ?? 0), 2) }}
                                         </td>
                                         <td class="py-3 px-4 text-neutral-500">
-                                            {{ $ord->created_at?->format('M j, Y') }}
+                                            {{ $ord->created_at?->local()->format('M j, Y') }}
                                         </td>
                                         <td class="py-3 px-4 text-right">
                                             <a href="{{ route('user.commerce.orders.show', $ord) }}" class="text-primary hover:underline font-semibold">

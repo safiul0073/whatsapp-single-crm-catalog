@@ -11,7 +11,7 @@
                         <tbody>
                             @foreach($entries as $entry)
                                 <tr>
-                                    <td class="whitespace-nowrap">{{ $entry->created_at?->format('d M Y H:i') }}</td>
+                                    <td class="whitespace-nowrap">{{ $entry->created_at?->local()->format('d M Y H:i') }}</td>
                                     <td>{{ $entry->user?->name ?? __('System') }}</td>
                                     <td><span class="badge badge-neutral">{{ $entry->action }}</span></td>
                                     <td>{{ $entry->summary }}</td>

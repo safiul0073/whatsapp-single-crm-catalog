@@ -763,7 +763,7 @@ class InboxService
             'error' => $this->messageError($message),
             'provider_message_id' => $message->provider_message_id,
             'created_at' => optional($message->created_at)->toIso8601String(),
-            'time' => optional($message->created_at)->format('H:i'),
+            'time' => $message->created_at?->local()->format('H:i'),
         ];
     }
 
@@ -1257,6 +1257,6 @@ class InboxService
             return null;
         }
 
-        return $date->isToday() ? $date->format('H:i') : $date->diffForHumans(null, true, true);
+        return $date->local()->isToday() ? $date->local()->format('H:i') : $date->diffForHumans(null, true, true);
     }
 }

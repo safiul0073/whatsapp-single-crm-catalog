@@ -158,8 +158,8 @@ class ReferralAdminController extends Controller
     {
         return ReferralTransaction::query()->where('workspace_id', $w)
             ->when(in_array($r->input('status'), ['pending', 'credited', 'cancelled'], true), fn (Builder $q) => $q->where('status', $r->input('status')))
-            ->when($r->date('from'), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()))
-            ->when($r->date('to'), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()))
+            ->when($r->date('from', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()->utc()))
+            ->when($r->date('to', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()->utc()))
             ->when($r->filled('search'), fn (Builder $q) => $q->whereHas('referral.referrer.contact', fn (Builder $c) => $c->where('name', 'like', '%'.$r->input('search').'%')->orWhere('phone', 'like', '%'.$r->input('search').'%')));
     }
 

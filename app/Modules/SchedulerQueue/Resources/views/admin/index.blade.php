@@ -127,7 +127,7 @@
                                 </td>
                                 <td data-th="{{ __('Last Run') }}">
                                     <div class="text-right lg:text-left">
-                                        <p class="text-sm text-neutral-700">{{ $entry->last_run_at?->format('M d, Y H:i') ?? __('Never') }}</p>
+                                        <p class="text-sm text-neutral-700">{{ $entry->last_run_at?->local()->format('M d, Y H:i') ?? __('Never') }}</p>
                                         @if ($entry->last_message)
                                             <p class="mt-1 max-w-xs text-xs text-neutral-500">{{ $entry->last_message }}</p>
                                         @endif

@@ -51,7 +51,7 @@
             <div class="section-container">
                 <div class="blog-detail__eyebrow">
                     <a href="{{ route('blog.index') }}">{{ __('Blog') }}</a>
-                    <span>{{ optional($blog->published_at)->format('M d, Y') }}</span>
+                    <span>{{ $blog->published_at?->local()->format('M d, Y') }}</span>
                     <span>{{ trans_choice(':count min read|:count min read', $blog->read_time_minutes, ['count' => $blog->read_time_minutes]) }}</span>
                 </div>
                 <h1 id="blog-detail-heading" class="blog-detail__title">{{ $blog->title }}</h1>

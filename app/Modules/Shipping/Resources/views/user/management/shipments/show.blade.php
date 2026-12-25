@@ -163,10 +163,10 @@
                                                     @if($quote->currency !== $shipment->currency)<span class="block text-xs font-normal text-body">≈ {{ $money($quote->total_store) }}</span>@endif
                                                 </td>
                                                 <td>{{ $quote->transit_days ?: '—' }}</td>
-                                                <td><span class="block">{{ __($quote->sourceLabel()) }}</span><span class="text-xs text-body">{{ $quote->quoted_at?->format('d M Y H:i') }}</span></td>
+                                                <td><span class="block">{{ __($quote->sourceLabel()) }}</span><span class="text-xs text-body">{{ $quote->quoted_at?->local()->format('d M Y H:i') }}</span></td>
                                                 <td>
                                                     @include('shipping::user.management.partials.status-badge', ['status' => $quote->status])
-                                                    @if($row['is_expired'])<span class="badge badge-error">{{ __('Expired') }}</span>@elseif($quote->valid_until)<span class="block text-xs text-body">{{ __('Valid to :date', ['date' => $quote->valid_until->format('d M')]) }}</span>@endif
+                                                    @if($row['is_expired'])<span class="badge badge-error">{{ __('Expired') }}</span>@elseif($quote->valid_until)<span class="block text-xs text-body">{{ __('Valid to :date', ['date' => $quote->valid_until->local()->format('d M')]) }}</span>@endif
                                                 </td>
                                                 <td class="space-y-1 text-right">
                                                     @if($quote->status !== 'approved')
@@ -278,11 +278,11 @@
                         @if($shipment->service)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Service') }}</dt><dd class="text-right text-title">{{ $shipment->service }}</dd></div>@endif
                         <div class="flex justify-between gap-3"><dt class="text-body">{{ __('Tracking number') }}</dt><dd class="text-title">@if($shipment->tracking_url)<a class="text-primary" href="{{ $shipment->tracking_url }}" target="_blank" rel="noopener">{{ $shipment->tracking_number }}</a>@else{{ $shipment->tracking_number ?: '—' }}@endif</dd></div>
                         @if(count($shipment->package_tracking_numbers ?? []) > 1)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Package numbers') }}</dt><dd class="text-right text-title">{{ implode(', ', $shipment->package_tracking_numbers) }}</dd></div>@endif
-                        @if($shipment->wasBookedThroughApi())<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Booked through API') }}</dt><dd class="text-right text-title">{{ $shipment->booker?->name ?? '—' }} · {{ $shipment->booked_at?->format('d M Y H:i') }}</dd></div>@endif
+                        @if($shipment->wasBookedThroughApi())<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Booked through API') }}</dt><dd class="text-right text-title">{{ $shipment->booker?->name ?? '—' }} · {{ $shipment->booked_at?->local()->format('d M Y H:i') }}</dd></div>@endif
                         @if($shipment->tracking_status)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Courier status') }}</dt><dd class="text-right text-title">{{ $shipment->tracking_status }}</dd></div>@endif
                         @if($shipment->tracking_synced_at)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Last checked') }}</dt><dd class="text-title">{{ $shipment->tracking_synced_at->diffForHumans() }}</dd></div>@endif
-                        @if($shipment->shipped_at)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Shipped') }}</dt><dd class="text-title">{{ $shipment->shipped_at->format('d M Y') }}</dd></div>@endif
-                        @if($shipment->delivered_at)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Delivered') }}</dt><dd class="text-title">{{ $shipment->delivered_at->format('d M Y') }}</dd></div>@endif
+                        @if($shipment->shipped_at)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Shipped') }}</dt><dd class="text-title">{{ $shipment->shipped_at->local()->format('d M Y') }}</dd></div>@endif
+                        @if($shipment->delivered_at)<div class="flex justify-between gap-3"><dt class="text-body">{{ __('Delivered') }}</dt><dd class="text-title">{{ $shipment->delivered_at->local()->format('d M Y') }}</dd></div>@endif
                     </dl>
                     @if($shipment->status === 'exception' && $shipment->exception_reason)
                         <p class="mt-3 text-sm text-error"><i class="ph ph-warning"></i> {{ $shipment->exception_reason }}</p>
@@ -383,7 +383,7 @@
                             @foreach($shipment->trackingEvents->take(40) as $event)
                                 <li @class(['border-s-2 ps-3', 'border-error' => $event->status === 'exception', 'border-success' => $event->status === 'delivered', 'border-border-soft' => ! in_array($event->status, ['exception', 'delivered'], true)])>
                                     <span class="block text-title">{{ $event->description }}</span>
-                                    <span class="block text-xs text-body">{{ $event->occurred_at?->format('d M Y H:i') ?? '—' }}@if($event->location) · {{ $event->location }}@endif</span>
+                                    <span class="block text-xs text-body">{{ $event->occurred_at?->local()->format('d M Y H:i') ?? '—' }}@if($event->location) · {{ $event->location }}@endif</span>
                                 </li>
                             @endforeach
                         </ol>
@@ -399,7 +399,7 @@
                         <ul class="mt-3 space-y-2 text-sm">
                             @foreach($shipment->documents as $document)
                                 <li class="flex items-center justify-between gap-2">
-                                    <a class="text-primary" href="{{ route('user.shipping.documents.download', $document) }}"><i class="ph ph-file-arrow-down"></i> {{ __($document->typeLabel()) }}<span class="block text-xs text-body">{{ $document->original_name }} · {{ $document->created_at?->format('d M Y') }}</span></a>
+                                    <a class="text-primary" href="{{ route('user.shipping.documents.download', $document) }}"><i class="ph ph-file-arrow-down"></i> {{ __($document->typeLabel()) }}<span class="block text-xs text-body">{{ $document->original_name }} · {{ $document->created_at?->local()->format('d M Y') }}</span></a>
                                     @if($canManage && $document->source === 'upload')
                                         <form method="POST" action="{{ route('user.shipping.documents.destroy', $document) }}">@csrf @method('DELETE')<button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ __('Remove') }}"><i class="ph ph-trash"></i></button></form>
                                     @endif
@@ -499,7 +499,7 @@
                         <h2 class="heading-5 text-title">{{ __('History') }}</h2>
                         <ul class="mt-3 space-y-2 text-sm">
                             @foreach($auditEntries as $entry)
-                                <li><span class="text-title">{{ $entry->summary }}</span><span class="block text-xs text-body">{{ $entry->user?->name ?? __('System') }} · {{ $entry->created_at?->format('d M Y H:i') }}</span></li>
+                                <li><span class="text-title">{{ $entry->summary }}</span><span class="block text-xs text-body">{{ $entry->user?->name ?? __('System') }} · {{ $entry->created_at?->local()->format('d M Y H:i') }}</span></li>
                             @endforeach
                         </ul>
                     </section>

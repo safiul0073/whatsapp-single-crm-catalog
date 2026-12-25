@@ -20,8 +20,10 @@ use App\Modules\Contacts\Models\ContactTag;
 use App\Modules\Contacts\Services\ContactService;
 use App\Modules\Crm\Enums\CrmTaskStatus;
 use App\Modules\Crm\Services\ContactTimelineService;
+use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -82,6 +84,7 @@ class LiveChatInboxService
         $seesContact = $agent->can('commerce.customers.view');
         $views = fn () => StorefrontPageView::query()->whereIn('visitor_id', $ids);
         $first = StorefrontVisitor::query()->whereIn('id', $ids)->orderBy('first_seen_at')->first();
+        $timezone = $this->timezone($visitor->workspace_id);
 
         return [
             'customer_id' => $customer?->id,
@@ -91,8 +94,9 @@ class LiveChatInboxService
             'email' => $seesContact ? $contact?->email : null,
             'badge' => $customer?->currentBadgeAward?->badge?->name,
             'location' => implode(', ', array_filter([$visitor->city, $visitor->region, $visitor->country_name ?: $visitor->country_code])),
-            'first_seen' => $first?->first_seen_at?->format('M j, Y'),
-            'days_visited' => (int) $views()->selectRaw('COUNT(DISTINCT DATE(viewed_at)) as days')->value('days'),
+            'first_seen' => $first?->first_seen_at ? Carbon::parse($first->getRawOriginal('first_seen_at'), 'UTC')->timezone($timezone)->format('M j, Y') : null,
+            'days_visited' => $views()->selectRaw('DISTINCT SUBSTR(viewed_at, 1, 16) as minute')->pluck('minute')
+                ->map(fn (string $minute): string => Carbon::parse($minute, 'UTC')->timezone($timezone)->toDateString())->unique()->count(),
             'source' => $this->trafficSource($visitor->workspace_id, $views()),
             'pages' => $views()->latest('viewed_at')->latest('id')->limit(15)->get(['path', 'viewed_at'])
                 ->map(fn (StorefrontPageView $view): array => ['path' => $view->path, 'at' => $view->viewed_at->diffForHumans()])->all(),
@@ -187,6 +191,12 @@ class LiveChatInboxService
         return $presets->merge(ContactTag::query()->where('workspace_id', $workspaceId)->whereNotIn('slug', $slugs)->orderBy('name')->pluck('name'))->values()->all();
     }
 
+    /** Days start and end where the store is. */
+    private function timezone(int $workspaceId): string
+    {
+        return Workspace::query()->whereKey($workspaceId)->value('timezone') ?: config('app.timezone');
+    }
+
     /**
      * @param  array<string, mixed>  $filters
      */
@@ -207,7 +217,7 @@ class LiveChatInboxService
                 ? $query->whereExists(fn (Builder $q) => $q->selectRaw('1')->from('commerce_customers as fc')
                     ->join('crm_tasks as t', 't.contact_id', '=', 'fc.contact_id')
                     ->whereColumn('fc.id', 'v.customer_id')->where('t.workspace_id', $workspaceId)
-                    ->where('t.status', CrmTaskStatus::Pending->value)->where('t.due_at', '<=', now()->endOfDay()))
+                    ->where('t.status', CrmTaskStatus::Pending->value)->where('t.due_at', '<=', now($this->timezone($workspaceId))->endOfDay()->utc()))
                 : $query->whereRaw('1 = 0'),
             // Searching also finds customers who never chatted.
             default => $search === '' ? $query->whereNotNull('c.last_message_at') : $query,
@@ -348,7 +358,7 @@ class LiveChatInboxService
                 'number' => $order->number,
                 'status' => Str::headline((string) $order->status),
                 'total' => $order->currency.' '.OrderMoney::decimal(OrderMoney::minor((string) $order->total)),
-                'at' => $order->created_at?->format('M j, Y'),
+                'at' => $order->created_at?->local()->format('M j, Y'),
                 'url' => route('user.commerce.orders.show', $order),
             ])->all(),
         ];

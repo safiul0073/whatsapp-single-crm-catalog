@@ -59,7 +59,7 @@
             </div>
 
             <div class="mt-1 flex items-center gap-1.5 {{ $isMe ? 'justify-end' : 'justify-start' }}">
-                <span class="font-mono text-[10px] text-text-muted" title="{{ $reply->created_at->format('M j, Y g:i A') }}">
+                <span class="font-mono text-[10px] text-text-muted" title="{{ $reply->created_at->local()->format('M j, Y g:i A') }}">
                     {{ $reply->created_at->diffForHumans() }}
                 </span>
             </div>

@@ -7,6 +7,7 @@ use App\Modules\Commerce\Http\Requests\AudienceRequest;
 use App\Modules\Commerce\Http\Requests\BrandRequest;
 use App\Modules\Commerce\Http\Requests\BulkDeleteCommerceRequest;
 use App\Modules\Commerce\Http\Requests\BulkProductKindRequest;
+use App\Modules\Commerce\Http\Requests\BulkTransitionOrdersRequest;
 use App\Modules\Commerce\Http\Requests\CatalogRequest;
 use App\Modules\Commerce\Http\Requests\CategoryHierarchyRequest;
 use App\Modules\Commerce\Http\Requests\CategoryRequest;
@@ -816,11 +817,11 @@ class CommerceController extends Controller
         }
 
         if ($request->filled('from')) {
-            $query->whereDate('created_at', '>=', $request->date('from'));
+            $query->where('created_at', '>=', $request->date('from', null, display_timezone())->startOfDay()->utc());
         }
 
         if ($request->filled('to')) {
-            $query->whereDate('created_at', '<=', $request->date('to'));
+            $query->where('created_at', '<=', $request->date('to', null, display_timezone())->endOfDay()->utc());
         }
 
         $statusCounts = Order::query()
@@ -874,6 +875,31 @@ class CommerceController extends Controller
         }
 
         return back()->with('success', trans_choice(':count order deleted.|:count orders deleted.', $orders->count(), ['count' => $orders->count()]));
+    }
+
+    public function bulkTransitionOrders(BulkTransitionOrdersRequest $request): RedirectResponse
+    {
+        $workspace = $this->workspaces->current($request->user());
+        $orders = $this->bulkRecords(Order::class, $workspace->id, $request->validated('ids'));
+        $status = $request->validated('status');
+        $skipped = [];
+
+        foreach ($orders as $order) {
+            try {
+                $this->orders->transition($order, $status);
+            } catch (ValidationException) {
+                $skipped[] = $order->number;
+            }
+        }
+
+        $updated = $orders->count() - count($skipped);
+        $response = back()->with('success', trans_choice(':count order updated.|:count orders updated.', $updated, ['count' => $updated]));
+
+        if ($skipped !== []) {
+            $response->with('warning', __(':count orders could not move to this status and were skipped: :numbers', ['count' => count($skipped), 'numbers' => implode(', ', $skipped)]));
+        }
+
+        return $response;
     }
 
     public function order(Request $request, Order $order, OrderMessageService $orderMessages): View
@@ -940,11 +966,11 @@ class CommerceController extends Controller
         }
 
         if ($request->filled('from')) {
-            $query->whereDate('registered_at', '>=', $request->date('from'));
+            $query->where('registered_at', '>=', $request->date('from', null, display_timezone())->startOfDay()->utc());
         }
 
         if ($request->filled('to')) {
-            $query->whereDate('registered_at', '<=', $request->date('to'));
+            $query->where('registered_at', '<=', $request->date('to', null, display_timezone())->endOfDay()->utc());
         }
 
         $soldStatuses = ['paid', 'processing', 'packed', 'shipped', 'completed'];
@@ -1250,7 +1276,7 @@ class CommerceController extends Controller
         $this->assertWorkspace($request, $order->workspace_id);
         $expiresAt = app(OrderInventoryService::class)->holdUntil($order, $request->filled('until') ? $request->date('until') : null, $request->integer('hours'));
 
-        return back()->with('success', __('Stock is now held until :time.', ['time' => $expiresAt->format('M j, Y · g:i A')]));
+        return back()->with('success', __('Stock is now held until :time.', ['time' => $expiresAt->local()->format('M j, Y · g:i A')]));
     }
 
     public function updateShipment(UpdateShipmentRequest $request, Order $order): RedirectResponse

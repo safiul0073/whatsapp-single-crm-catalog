@@ -2159,7 +2159,7 @@
                                 @endif
                             </div>
                             <p class="text-xs text-neutral-500">
-                                {{ __('Added on') }} {{ $domain->created_at?->format('M d, Y') }}
+                                {{ __('Added on') }} {{ $domain->created_at?->local()->format('M d, Y') }}
                             </p>
                             @if($domain->status !== 'active' && $domain->verification_error)
                                 <p class="text-xs text-red-600 dark:text-red-400">

@@ -101,7 +101,7 @@
                                 <td class="py-3 px-4"><x-ui.badge :variant="$statusVariant[$invoice->status] ?? 'secondary'">{{ __(ucfirst($invoice->status)) }}</x-ui.badge></td>
                                 <td class="py-3 px-4">{{ $invoice->items_count }}</td>
                                 <td class="py-3 px-4 text-right font-semibold">{{ $invoice->currency }} {{ \App\Modules\Commerce\Services\OrderMoney::decimal(\App\Modules\Commerce\Services\OrderMoney::minor($invoice->total, $invoice->moneyPrecision()), $invoice->moneyPrecision()) }}</td>
-                                <td class="py-3 px-4 text-body">{{ ($invoice->issued_at ?? $invoice->created_at)->format('d M Y') }}</td>
+                                <td class="py-3 px-4 text-body">{{ ($invoice->issued_at ?? $invoice->created_at)->local()->format('d M Y') }}</td>
                             </tr>
                         @empty
                             <tr>

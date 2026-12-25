@@ -39,7 +39,7 @@
             <section class="section-card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h2 class="font-semibold text-title">{{ $account->name }}</h2>
-                    <p class="text-sm text-body">{{ str($account->status->value)->title() }}@if ($account->connected_at) · {{ __('Connected :date', ['date' => $account->connected_at->toFormattedDateString()]) }}@endif</p>
+                    <p class="text-sm text-body">{{ str($account->status->value)->title() }}@if ($account->connected_at) · {{ __('Connected :date', ['date' => $account->connected_at->local()->toFormattedDateString()]) }}@endif</p>
                     @if (data_get($account->settings, 'last_error'))
                         <p class="mt-1 text-sm text-error">{{ data_get($account->settings, 'last_error') }}</p>
                     @endif

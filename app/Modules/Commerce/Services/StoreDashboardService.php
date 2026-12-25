@@ -6,11 +6,11 @@ use App\Models\User;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderItem;
-use App\Modules\Commerce\Models\OrderPayment;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\Customer;
+use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Models\LiveSalesChat;
 use App\Modules\Commerce\Storefront\Models\LiveSalesMessage;
 use App\Modules\Commerce\Storefront\Models\LiveSalesVisitorState;
@@ -78,7 +78,7 @@ class StoreDashboardService
         $this->unconverted = [];
 
         if (! $workspaceId || ! in_array(true, $can, true)) {
-            return ['can' => $can, 'attention' => [], 'stats' => [], 'orders' => null, 'products' => null, 'customers' => null, 'traffic' => null, 'currency' => null, 'precision' => 2, 'refunded' => null, 'unconverted' => 0];
+            return ['can' => $can, 'attention' => [], 'stats' => [], 'orders' => null, 'products' => null, 'customers' => null, 'cities' => null, 'traffic' => null, 'currency' => null, 'precision' => 2, 'refunded' => null, 'unconverted' => 0];
         }
 
         $settings = StoreOrderSetting::forWorkspace($workspaceId);
@@ -98,6 +98,7 @@ class StoreDashboardService
             'orders' => $orders,
             'products' => $products,
             'customers' => $customers,
+            'cities' => $can['customers'] ? $this->cities($workspaceId) : null,
             'traffic' => $can['customers'] ? $this->traffic($workspaceId, $can) : null,
             'currency' => $this->currency,
             'precision' => $this->precision,
@@ -242,7 +243,6 @@ class StoreDashboardService
             ->get()
             ->each(function (object $row): void {
                 $row->minor = $this->minor($row->amount ?? 0, $row->currency);
-                $row->priced = $this->convertible($row->currency);
             });
         [$current, $previous] = $rows->partition(fn (object $row): bool => $row->bucket >= $this->from->toDateString());
 
@@ -259,11 +259,6 @@ class StoreDashboardService
 
         return [
             'count' => (int) $current->sum('orders'),
-            'previous_count' => (int) $previous->sum('orders'),
-            'sales' => (int) $current->sum('minor'),
-            'previous_sales' => (int) $previous->sum('minor'),
-            'priced_count' => (int) $current->where('priced', true)->sum('orders'),
-            'previous_priced_count' => (int) $previous->where('priced', true)->sum('orders'),
             'series' => $series,
             'statuses' => $this->breakdown($current->groupBy('status')->map(fn (Collection $rows): int => (int) $rows->sum('orders')), fn (string $status): string => $this->statusLabel($status)),
             'sources' => $this->breakdown(
@@ -290,92 +285,39 @@ class StoreDashboardService
      * @param  array<string, bool>  $can
      * @param  array<string, mixed>|null  $orders
      * @param  array<string, mixed>|null  $customers
-     * @return array<int, array{label: string, value: string, icon: string, trend: array{text: string, tone: string}}>
+     * @return array<int, array{label: string, value: string, icon: string, trend: array{text: string, tone: string}, url: ?string}>
      */
     private function stats(int $workspaceId, array $can, ?array $orders, ?array $customers): array
     {
         $stats = [];
-        $add = function (string $label, string $value, string $icon, array $trend) use (&$stats): void {
-            $stats[] = compact('label', 'value', 'icon', 'trend');
+        $add = function (string $label, string $value, string $icon, array $trend, ?string $url = null) use (&$stats): void {
+            $stats[] = compact('label', 'value', 'icon', 'trend', 'url');
         };
+        $note = fn (string $text): array => ['text' => $text, 'tone' => 'neutral'];
 
-        if ($orders && $can['money']) {
-            $add(__('Sales'), $this->money($orders['sales']), 'ph-currency-circle-dollar', $this->trend($orders['sales'], $orders['previous_sales']));
-        }
-        if ($orders) {
-            $add(__('Orders'), number_format($orders['count']), 'ph-receipt', $this->trend($orders['count'], $orders['previous_count']));
-        }
-        if ($orders && $can['money']) {
-            $average = $orders['priced_count'] ? intdiv($orders['sales'], $orders['priced_count']) : 0;
-            $previousAverage = $orders['previous_priced_count'] ? intdiv($orders['previous_sales'], $orders['previous_priced_count']) : 0;
-            $add(__('Average order value'), $this->money($average), 'ph-chart-line-up', $this->trend($average, $previousAverage));
-        }
-        if ($orders && $can['payments']) {
-            $received = $this->received($workspaceId, $this->from, $this->to);
-            $add(__('Payments received'), $this->money($received), 'ph-hand-coins', $this->trend($received, $this->received($workspaceId, $this->previousFrom, $this->previousTo)));
-        }
-        if ($orders) {
-            foreach ($this->orderProgress($workspaceId, $can, $orders['count']) as $stat) {
-                $add(...$stat);
-            }
-            $pieces = fn (Carbon $from, Carbon $to): int => (int) OrderItem::query()->whereIn('order_id', $this->placed($workspaceId)->whereBetween('created_at', [$from, $to])->select('id'))->sum('quantity');
-            $sold = $pieces($this->from, $this->to);
-            $add(__('Pieces sold'), number_format($sold), 'ph-t-shirt', $this->trend($sold, $pieces($this->previousFrom, $this->previousTo)));
-        }
         if ($customers) {
-            $add(__('Active buyers'), number_format($customers['buyers']), 'ph-users', $this->trend($customers['buyers'], $customers['previous_buyers']));
+            $customerList = route('user.commerce.customers.index');
+            $add(__('Total customers'), number_format($customers['total']), 'ph-users', $note(__('registered')), $customerList);
+            $add(__('New customers'), number_format($customers['new']), 'ph-user-plus', $customers['new_trend']);
+            $add(__('Active buyers'), number_format($customers['buyers']), 'ph-shopping-bag', $this->trend($customers['buyers'], $customers['previous_buyers']));
+            $add(__('First-time buyers'), number_format($customers['buyers'] - $customers['returning']), 'ph-sparkle', $note(__(':rate% of buyers', ['rate' => $customers['buyers'] ? round(100 - $customers['returning_rate'], 1) : 0])));
+            $add(__('Returning buyers'), number_format($customers['returning']), 'ph-arrows-clockwise', $note(__(':rate% of buyers', ['rate' => $customers['returning_rate']])));
+            $add(__('Never ordered'), number_format($customers['never_ordered']), 'ph-user-minus', $note(__('registered')), $customerList);
+            $add(__('Open carts'), number_format($customers['open_carts']), 'ph-shopping-cart', $note(__('signed in')), route('user.commerce.carts.index', ['who' => 'customers']));
             $visitors = $this->visitors->views($workspaceId, $this->from, $this->to)->distinct()->count('visitor_id');
             $previousVisitors = $this->visitors->views($workspaceId, $this->previousFrom, $this->previousTo)->distinct()->count('visitor_id');
             $add(__('Store visitors'), number_format($visitors), 'ph-eye', $this->trend($visitors, $previousVisitors));
         }
+        if ($orders) {
+            $cancelled = $this->between(Order::query()->where('workspace_id', $workspaceId)->where('status', 'cancelled'), 'created_at')->count();
+            $total = $orders['count'] + $cancelled;
+            $add(__('Cancelled orders'), number_format($cancelled), 'ph-x-circle', $note(__(':percent of orders', ['percent' => ($total ? round($cancelled / $total * 100) : 0).'%'])));
+            $pieces = fn (Carbon $from, Carbon $to): int => (int) OrderItem::query()->whereIn('order_id', $this->placed($workspaceId)->whereBetween('created_at', [$from, $to])->select('id'))->sum('quantity');
+            $sold = $pieces($this->from, $this->to);
+            $add(__('Pieces sold'), number_format($sold), 'ph-t-shirt', $this->trend($sold, $pieces($this->previousFrom, $this->previousTo)));
+        }
 
         return $stats;
-    }
-
-    /**
-     * Where the period's orders stand now, each as a share of those orders. These are not compared with the
-     * previous period: older orders have had longer to be paid and delivered.
-     *
-     * @param  array<string, bool>  $can
-     * @return array<int, array{0: string, 1: string, 2: string, 3: array{text: string, tone: string}}>
-     */
-    private function orderProgress(int $workspaceId, array $can, int $placed): array
-    {
-        $rows = $this->between(Order::query()->where('workspace_id', $workspaceId)->where('status', '!=', 'draft'), 'created_at')->toBase()
-            ->selectRaw('status, payment_state, (shipped_at is not null) as shipped, count(*) as orders')
-            ->groupByRaw('status, payment_state, (shipped_at is not null)')->get();
-        [$cancelled, $active] = $rows->partition(fn (object $row): bool => $row->status === 'cancelled');
-        $cancelledCount = (int) $cancelled->sum('orders');
-        $stat = fn (string $label, int $count, string $icon, int $total): array => [
-            $label, number_format($count), $icon,
-            ['text' => __(':percent of orders', ['percent' => ($total ? round($count / $total * 100) : 0).'%']), 'tone' => 'neutral'],
-        ];
-
-        return [
-            ...($can['payments'] ? [
-                $stat(__('Paid orders'), (int) $active->where('payment_state', 'paid')->sum('orders'), 'ph-check-circle', $placed),
-                $stat(__('Not paid yet'), (int) $active->whereIn('payment_state', ['unpaid', 'partially_paid', 'submitted'])->sum('orders'), 'ph-hourglass-medium', $placed),
-            ] : []),
-            $stat(__('Shipped orders'), (int) $active->filter(fn (object $row): bool => $row->shipped || $row->status === 'shipped')->sum('orders'), 'ph-truck', $placed),
-            $stat(__('Completed orders'), (int) $active->whereIn('status', ['completed', 'delivered'])->sum('orders'), 'ph-flag-checkered', $placed),
-            $stat(__('Cancelled orders'), $cancelledCount, 'ph-x-circle', $placed + $cancelledCount),
-        ];
-    }
-
-    /**
-     * Recorded payments, plus whatever recorded payments do not cover on orders confirmed as paid in the period:
-     * confirming a storefront payment marks the order paid without adding a payment record.
-     */
-    private function received(int $workspaceId, Carbon $from, Carbon $to): int
-    {
-        $confirmed = (int) Order::query()->where('workspace_id', $workspaceId)->whereBetween('paid_at', [$from, $to])->whereNotNull('total')
-            ->withSum('payments as paid_sum', 'amount')->toBase()->get()
-            ->sum(fn (object $order): int => max(0, $this->minor($order->total, $order->currency) - $this->minor($order->paid_sum ?? 0, $order->currency)));
-
-        return $confirmed + (int) OrderPayment::query()->where('workspace_id', $workspaceId)->whereHas('order')
-            ->whereBetween('recorded_at', [$from, $to])
-            ->toBase()->selectRaw('currency, sum(amount) as amount')->groupBy('currency')->get()
-            ->sum(fn (object $row): int => $this->minor($row->amount, $row->currency));
     }
 
     private function refunded(int $workspaceId): int
@@ -673,6 +615,34 @@ class StoreDashboardService
                     'at' => $customer->registered_at ?? $customer->created_at,
                 ]),
         ];
+    }
+
+    /**
+     * The five cities with the most registered customers (all time) and the most store visitors (this period).
+     * A customer's city is the one on their default address, or else on their contact.
+     *
+     * @return array{customers: Collection<string, int>, visitors: Collection<string, int>}
+     */
+    private function cities(int $workspaceId): array
+    {
+        $clean = fn (?string $city): string => in_array($city = trim((string) $city), ['', 'null'], true) ? '' : $city;
+        $customers = Customer::query()->where('commerce_customers.workspace_id', $workspaceId)
+            ->leftJoin('contacts', 'contacts.id', '=', 'commerce_customers.contact_id')
+            ->select('contacts.city as contact_city')
+            ->addSelect(['address_city' => CustomerAddress::query()->select('address->city')
+                ->whereColumn('customer_id', 'commerce_customers.id')->orderByDesc('is_default')->orderBy('id')->limit(1)])
+            ->toBase()->get()
+            ->map(fn (object $row): string => $clean($row->address_city) ?: $clean($row->contact_city))
+            ->filter()
+            ->groupBy(fn (string $city): string => mb_strtolower($city))
+            ->mapWithKeys(fn (Collection $names): array => [$names->first() => $names->count()])
+            ->sortDesc()->take(5);
+        $visitors = $this->visitors->views($workspaceId, $this->from, $this->to)->whereNotNull('city')->where('city', '!=', '')
+            ->toBase()->selectRaw('city, country_code, count(distinct visitor_id) as visitors')
+            ->groupBy('city', 'country_code')->orderByDesc('visitors')->orderBy('city')->limit(5)->get()
+            ->mapWithKeys(fn (object $row): array => [implode(', ', array_filter([$row->city, $row->country_code])) => (int) $row->visitors]);
+
+        return compact('customers', 'visitors');
     }
 
     /**

@@ -46,7 +46,7 @@ class InvoicePresenter
 
         return [
             'number' => $this->numbers->assign($payment),
-            'date' => ($payment->paid_at ?? $payment->created_at)?->format('M j, Y'),
+            'date' => ($payment->paid_at ?? $payment->created_at)?->local()->format('M j, Y'),
             'status' => __(str($payment->status)->headline()->toString()),
             'reference' => $payment->gateway_payment_id ?: $payment->uuid,
             'gateway' => SubscriptionController::gatewayLabel((string) data_get($metadata, 'selected_gateway', $payment->gateway)),

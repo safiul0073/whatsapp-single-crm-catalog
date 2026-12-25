@@ -35,7 +35,7 @@
                   <span class="font-semibold text-title">{{ $import->created_rows ?? 0 }}</span>
                   <span class="font-semibold text-title">{{ $import->updated_rows ?? 0 }}</span>
                   <span class="font-semibold text-title">{{ $import->failed_rows ?? 0 }}</span>
-                  <span title="{{ $import->created_at }}">{{ $import->created_at->diffForHumans() }}</span>
+                  <span title="{{ $import->created_at->local()->format('Y-m-d H:i') }}">{{ $import->created_at->diffForHumans() }}</span>
                 </div>
                 @empty
                 <div class="flex flex-col items-center justify-center px-6 py-16 text-center">

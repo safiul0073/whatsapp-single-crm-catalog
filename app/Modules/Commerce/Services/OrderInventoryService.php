@@ -223,7 +223,7 @@ class OrderInventoryService
             $this->reserve($locked->load('items'));
             $expiresAt = $until ?? ($this->holdExpiresAt($locked) ?? now())->max(now())->addHours($hours);
             $locked->reservations()->where('state', 'reserved')->update(['expires_at' => $expiresAt]);
-            app(UnifiedOrderService::class)->event($locked, 'hold_extended_'.$expiresAt->timestamp, 'Stock held until '.$expiresAt->toDayDateTimeString());
+            app(UnifiedOrderService::class)->event($locked, 'hold_extended_'.$expiresAt->timestamp, 'Stock held until '.$expiresAt->local()->toDayDateTimeString());
 
             return $expiresAt;
         });

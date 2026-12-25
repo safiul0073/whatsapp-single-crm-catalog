@@ -11,6 +11,7 @@ use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\Shipping\Models\ShippingZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -20,17 +21,20 @@ use Illuminate\View\View;
  */
 class PackTemplateAdminController extends Controller
 {
-    public function __construct(private WorkspaceResolver $workspaces) {}
+    public function __construct(private WorkspaceResolver $workspaces, private SmartBoxJourneyService $smartBox) {}
 
     public function index(Request $r): View
     {
         $w = $this->workspace($r);
+        $workspace = $this->workspaces->current($r->user());
 
         return view('commerce::user.pack-templates', [
             'templates' => PackTemplate::query()->where('workspace_id', $w)->orderByRaw('max_weight_kg IS NULL')->orderBy('max_weight_kg')->orderBy('position')->get(),
             'retailProducts' => Product::query()->where('workspace_id', $w)->where('status', 'active')->whereIn('selling_mode', ['retail', 'both'])->count(),
             'retailCopies' => Product::query()->where('workspace_id', $w)->whereNotNull('retail_source_product_id')->count(),
-            'smartbox' => SmartBoxJourneyService::settings($this->workspaces->current($r->user())),
+            'smartbox' => SmartBoxJourneyService::settings($workspace),
+            'shippingGaps' => $this->smartBox->shippingGaps($workspace),
+            'shippingZones' => ShippingZone::query()->where('workspace_id', $w)->where('is_active', true)->whereHas('countries')->exists(),
         ]);
     }
 

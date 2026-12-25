@@ -8,8 +8,10 @@ use App\Modules\Frontend\Models\FrontendSection;
 use App\Modules\SystemNotifications\Services\SystemNotificationService;
 use App\Modules\Workspaces\Services\WorkspacePermissionResolver;
 use App\Services\WidgetRegistry;
+use Carbon\CarbonInterface;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -34,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureProductionUrl();
+
+        Carbon::macro('local', fn (): CarbonInterface => $this->copy()->setTimezone(display_timezone()));
 
         // Super admin bypasses all permission checks
         Gate::before(function ($user, $ability) {

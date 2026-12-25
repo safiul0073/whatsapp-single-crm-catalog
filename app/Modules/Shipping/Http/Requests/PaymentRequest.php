@@ -25,7 +25,7 @@ class PaymentRequest extends FormRequest
             'shipping_invoice_id' => ['nullable', 'integer'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
             'currency' => ['required', 'string', 'size:3', 'alpha'],
-            'paid_on' => ['required', 'date', 'before_or_equal:today'],
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now()->local()->toDateString()],
             'method' => ['required', Rule::in(array_keys(ShippingPayment::METHODS))],
             'reference' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:500'],

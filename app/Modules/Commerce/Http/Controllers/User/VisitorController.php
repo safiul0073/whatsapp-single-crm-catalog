@@ -195,7 +195,7 @@ class VisitorController extends Controller
                 'path' => $v->path,
                 'referrer' => $v->referrer,
                 'city' => $v->city,
-                'at' => $v->viewed_at->format('M j, H:i:s'),
+                'at' => $v->viewed_at->local()->format('M j, H:i:s'),
             ]),
         ]);
     }

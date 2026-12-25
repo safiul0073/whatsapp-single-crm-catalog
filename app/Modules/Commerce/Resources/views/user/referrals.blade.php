@@ -267,7 +267,7 @@
                                 <td class="px-4 py-3">{{ $currency }} {{ $money($t->order_amount_minor) }}</td>
                                 <td class="px-4 py-3 font-semibold">{{ $currency }} {{ $money($t->reward_minor) }}</td>
                                 <td class="px-4 py-3"><span class="rounded-full px-2 py-0.5 font-semibold {{ $badge($t->status) }}">{{ __(ucfirst($t->status)) }}</span></td>
-                                <td class="px-4 py-3 text-slate-500">{{ $t->created_at?->format('d M Y H:i') }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $t->created_at?->local()->format('d M Y H:i') }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">{{ __('No referral transactions found.') }}</td></tr>
@@ -291,7 +291,7 @@
                                 <td class="px-4 py-3">{{ $ledgerLabels[$bonus->type] ?? $bonus->type }}</td>
                                 <td class="px-4 py-3 text-slate-500">{{ $bonus->note }}</td>
                                 <td class="px-4 py-3 font-semibold">{{ $currency }} {{ $money($bonus->amount_minor) }}</td>
-                                <td class="px-4 py-3 text-slate-500">{{ $bonus->created_at?->format('d M Y H:i') }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $bonus->created_at?->local()->format('d M Y H:i') }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">{{ __('No bonuses paid yet.') }}</td></tr>
@@ -426,7 +426,7 @@
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
                             @forelse($history as $entry)
                                 <tr>
-                                    <td class="px-4 py-3 text-slate-500">{{ $entry->created_at?->format('d M Y H:i') }}</td>
+                                    <td class="px-4 py-3 text-slate-500">{{ $entry->created_at?->local()->format('d M Y H:i') }}</td>
                                     <td class="px-4 py-3">{{ $ledgerLabels[$entry->type] ?? $entry->type }}</td>
                                     <td class="px-4 py-3 text-slate-500">{{ $entry->note }}</td>
                                     <td class="px-4 py-3 font-semibold {{ $entry->amount_minor < 0 ? 'text-rose-600' : 'text-emerald-600' }}">{{ $entry->amount_minor < 0 ? '−' : '+' }}{{ $currency }} {{ $money(abs($entry->amount_minor)) }}</td>
@@ -460,7 +460,7 @@
                                 <td class="px-4 py-3">{{ $cashin->method }}</td>
                                 <td class="px-4 py-3 max-w-48 break-words">{{ $cashin->account_details }}</td>
                                 <td class="px-4 py-3"><span class="rounded-full px-2 py-0.5 font-semibold {{ $badge($cashin->status) }}">{{ __(ucfirst($cashin->status)) }}</span>@if($cashin->admin_note)<span class="block text-slate-400 mt-1">{{ $cashin->admin_note }}</span>@endif</td>
-                                <td class="px-4 py-3 text-slate-500">{{ $cashin->created_at?->format('d M Y H:i') }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $cashin->created_at?->local()->format('d M Y H:i') }}</td>
                                 <td class="px-4 py-3">
                                     @if(in_array($cashin->status, ['pending', 'approved'], true))
                                         <form method="POST" action="{{ route('user.commerce.referrals.cashins.update', $cashin->id) }}" class="flex flex-wrap gap-1.5">

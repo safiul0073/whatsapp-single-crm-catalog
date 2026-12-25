@@ -27,7 +27,7 @@
     </table>
 
     <p style="margin: 20px 0 0; font-size: 13px; line-height: 20px; color: #6b7280;">
-        {{ __('This invitation will expire on :date.', ['date' => $invitation->expires_at?->toFormattedDateString() ?? __('in 7 days')]) }}
+        {{ __('This invitation will expire on :date.', ['date' => $invitation->expires_at?->local()->toFormattedDateString() ?? __('in 7 days')]) }}
     </p>
 
     <p style="margin: 12px 0 0; font-size: 13px; line-height: 20px; color: #6b7280;">

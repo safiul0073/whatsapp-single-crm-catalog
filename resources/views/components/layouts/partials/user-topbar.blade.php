@@ -50,9 +50,11 @@
                         data-module-label="{{ $module['label'] }}"
                         data-module-icon="{{ $module['icon'] }}"
                         class="app-topnav__link {{ $module['is_active'] ? 'is-active' : '' }}"
+                        title="{{ $module['label'] }}"
+                        aria-label="{{ $module['label'] }}"
                         aria-current="{{ $module['is_active'] ? 'page' : 'false' }}">
                         <i class="ph {{ $module['icon'] }} app-topnav__icon"></i>
-                        <span>{{ $module['id'] === 'commerce' ? __('Ecommerce') : $module['short_label'] }}</span>
+                        <span class="app-topnav__label">{{ $module['id'] === 'commerce' ? __('Ecommerce') : $module['short_label'] }}</span>
                     </a>
                 @endforeach
 
@@ -65,7 +67,7 @@
                             aria-haspopup="true"
                             aria-label="{{ __('More modules') }}">
                             <i class="ph ph-dots-three-bold app-topnav__icon"></i>
-                            <span>{{ __('More') }}</span>
+                            <span class="app-topnav__label">{{ __('More') }}</span>
                             <i class="ph ph-caret-down text-[11px] opacity-70"></i>
                         </button>
 
@@ -90,7 +92,7 @@
         @endif
     </div>
 
-    <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+    <div class="flex shrink-0 items-center gap-1 sm:gap-2">
         <button type="button" class="app-topbar__search" data-modal-trigger="globalSearchModal"
             aria-label="{{ __('Search') }}">
             <i class="ph ph-magnifying-glass shrink-0 text-sm text-neutral-400"></i>

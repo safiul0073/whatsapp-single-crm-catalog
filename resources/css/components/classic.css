@@ -122,7 +122,11 @@
 }
 
 .app-topnav__link {
-  @apply relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-body transition-all hover:bg-neutral-0/60 hover:text-title focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none xl:px-3 xl:text-[13px];
+  @apply relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-body transition-all hover:bg-neutral-0/60 hover:text-title focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none 3xl:px-3 3xl:text-[13px];
+}
+
+.app-topnav__label {
+  @apply hidden xl:inline;
 }
 
 .app-topnav__icon {
@@ -143,7 +147,7 @@
 
 
 .app-topbar__search {
-  @apply hidden h-9 w-44 items-center gap-2 rounded-sm border border-neutral-200 bg-section/80 px-3 text-xs text-neutral-400 transition-all hover:border-primary/40 hover:bg-neutral-0 sm:flex xl:w-56;
+  @apply hidden h-9 w-44 items-center gap-2 rounded-sm border border-neutral-200 bg-section/80 px-3 text-xs text-neutral-400 transition-all hover:border-primary/40 hover:bg-neutral-0 3xl:flex 3xl:w-56;
 }
 
 .app-topbar__kbd {
@@ -170,9 +174,22 @@
   @apply grid h-10 w-10 shrink-0 place-items-center rounded-full border border-neutral-200 bg-neutral-0 text-title shadow-sm transition-colors hover:border-primary/40 hover:bg-section hover:text-primary;
 }
 
-@media (min-width: 576px) {
+/* The full search box only fits next to the modules on wide screens. */
+@media (min-width: 1600px) {
   .app-topbar__search-mobile {
     display: none;
+  }
+}
+
+/* The smallest phones have no room for full-size buttons. */
+@media (max-width: 359px) {
+  .app-topbar {
+    @apply gap-1 px-2;
+  }
+
+  .app-topbar__icon,
+  .app-topbar__search-mobile {
+    @apply h-8 w-8;
   }
 }
 

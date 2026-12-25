@@ -117,7 +117,7 @@
                                             @endforeach
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3.5 text-body whitespace-nowrap">{{ ($post->published_at ?? $post->scheduled_at ?? $post->created_at)?->toDayDateTimeString() }}</td>
+                                    <td class="px-4 py-3.5 text-body whitespace-nowrap">{{ ($post->published_at ?? $post->scheduled_at ?? $post->created_at)?->local()->toDayDateTimeString() }}</td>
                                     <td class="px-4 py-3.5 whitespace-nowrap"><span class="badge {{ $post->statusBadge() }}">{{ $post->statusLabel() }}</span></td>
                                     <td class="px-4 py-3.5">
                                         <div class="flex justify-end gap-1.5">

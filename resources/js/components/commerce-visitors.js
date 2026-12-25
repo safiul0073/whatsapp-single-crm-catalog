@@ -193,6 +193,7 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     pickMode: 'retail',
     pickPacks: {},
     helpMethod: '',
+    helpError: '',
     copied: null,
     draft: '',
     sending: false,
@@ -203,6 +204,7 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
         this.chat = visitor;
         this.chatData = { cart: null, thread: { messages: [], typing: false }, proposals: [], payment_methods: [], bot: null, assist: null };
         this.tab = 'chat';
+        this.helpError = '';
         this.scrollChat();
         this.resetOffer();
         this.loadChat();
@@ -553,9 +555,12 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
         if (type === 'payment' && !this.helpMethod) {
             return;
         }
+        this.helpError = '';
         this.post(this.visitorUrl('/help'), body)
-            .then(() => this.loadChat())
-            .catch(() => {});
+            .then((res) => (res.ok ? this.loadChat() : this.readError(res)))
+            .catch((e) => {
+                this.helpError = e instanceof TypeError ? labels.failed || 'It was not sent. Please try again.' : e.message;
+            });
     },
     paymentReminder(proposal) {
         this.tab = 'chat';

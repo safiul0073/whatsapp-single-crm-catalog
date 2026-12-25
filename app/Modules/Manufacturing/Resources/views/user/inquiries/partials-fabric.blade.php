@@ -48,7 +48,7 @@
             <p class="mt-1 text-sm text-body">{{ __('Already filled in from the inquiry. Check it, then use it in the costing.') }}</p>
         </div>
         @if ($fabricPlan->exists)
-            <x-ui.badge variant="success">{{ __('Saved :date', ['date' => $fabricPlan->updated_at->format('d M')]) }}@if ($fabricPlan->editor) · {{ $fabricPlan->editor->name }}@endif</x-ui.badge>
+            <x-ui.badge variant="success">{{ __('Saved :date', ['date' => $fabricPlan->updated_at->local()->format('d M')]) }}@if ($fabricPlan->editor) · {{ $fabricPlan->editor->name }}@endif</x-ui.badge>
         @else
             <x-ui.badge variant="info">{{ __('Automatic estimate') }}</x-ui.badge>
         @endif

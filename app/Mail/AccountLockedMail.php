@@ -41,7 +41,7 @@ class AccountLockedMail extends Mailable implements ShouldQueue
         return new Content(
             view: 'emails.account-locked',
             with: [
-                'lockedUntil' => now()->addMinutes($this->minutes)->format('M d, Y \a\t h:i A'),
+                'lockedUntil' => now()->addMinutes($this->minutes)->local()->format('M d, Y \a\t h:i A'),
                 'resetUrl' => route('password.request'),
             ],
         );

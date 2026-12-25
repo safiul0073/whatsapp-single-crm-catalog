@@ -16,7 +16,7 @@
                 <h1 class="heading-3 font-bold text-title">{{ __('Cart #:id', ['id' => $cart->id]) }}</h1>
                 <p class="mt-1 text-sm text-body">
                     {{ __('Last changed') }}: {{ $lastChanged?->diffForHumans() ?? '—' }}
-                    · {{ __('Expires') }} {{ $cart->expires_at->format('M j, Y') }}
+                    · {{ __('Expires') }} {{ $cart->expires_at->local()->format('M j, Y') }}
                 </p>
                 @include('commerce::user.carts.partials.presence')
             </div>

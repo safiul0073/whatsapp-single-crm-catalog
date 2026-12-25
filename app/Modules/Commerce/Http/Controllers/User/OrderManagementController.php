@@ -471,7 +471,7 @@ class OrderManagementController extends Controller
         return response()->json([
             'message' => $message,
             'status' => $order->status,
-            'packed_at' => $boxId ? $order->boxes()->find($boxId)?->packed_at?->format('M j, g:i A') : null,
+            'packed_at' => $boxId ? $order->boxes()->find($boxId)?->packed_at?->local()->format('M j, g:i A') : null,
             'packed' => $order->boxes()->whereNotNull('packed_at')->count(),
             'total' => $order->boxes()->count(),
         ]);

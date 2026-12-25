@@ -96,7 +96,7 @@
                                     <div>
                                         <p class="text-xs font-semibold text-neutral-700">{{ __('Email Verification') }}</p>
                                         @if($user->email_verified_at)
-                                            <p class="text-[10px] text-neutral-400 mt-0.5">{{ $user->email_verified_at->format('M d, Y H:i') }}</p>
+                                            <p class="text-[10px] text-neutral-400 mt-0.5">{{ $user->email_verified_at->local()->format('M d, Y H:i') }}</p>
                                         @else
                                             <p class="text-[10px] text-amber-500 mt-0.5">{{ __('Pending verification') }}</p>
                                         @endif
@@ -111,7 +111,7 @@
                                     <div>
                                         <p class="text-xs font-semibold text-neutral-700">{{ __('Phone Verification') }}</p>
                                         @if($user->phone_verified_at)
-                                            <p class="text-[10px] text-neutral-400 mt-0.5">{{ $user->phone_verified_at->format('M d, Y H:i') }}</p>
+                                            <p class="text-[10px] text-neutral-400 mt-0.5">{{ $user->phone_verified_at->local()->format('M d, Y H:i') }}</p>
                                         @else
                                             <p class="text-[10px] text-amber-500 mt-0.5">{{ __('Pending verification') }}</p>
                                         @endif

@@ -12,12 +12,12 @@
 {{-- "native" uses <details> so it works on pages without the dashboard dropdown JS (public site). --}}
 <{{ $nativeDropdown ? 'details' : 'div' }} class="{{ $nativeDropdown ? 'group' : 'dropdown-wrapper' }} relative">
     <{{ $nativeDropdown ? 'summary' : 'button type=button' }}
-            class="flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-2.5 py-2 text-sm text-neutral-500 transition-colors hover:bg-neutral-50"
+            class="flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1.5 py-2 text-sm sm:px-2.5 text-neutral-500 transition-colors hover:bg-neutral-50"
             @unless($nativeDropdown) data-action="toggle-dropdown" data-target="currencyDropdown" aria-haspopup="true" @endunless
             aria-label="{{ __('Switch currency') }}">
         <i class="ph ph-currency-circle-dollar text-lg"></i>
         <span>{{ $currentCurrency }}</span>
-        <i class="ph ph-caret-down text-xs text-neutral-400"></i>
+        <i class="ph ph-caret-down text-xs max-sm:hidden text-neutral-400"></i>
     </{{ $nativeDropdown ? 'summary' : 'button' }}>
 
     <div id="currencyDropdown"

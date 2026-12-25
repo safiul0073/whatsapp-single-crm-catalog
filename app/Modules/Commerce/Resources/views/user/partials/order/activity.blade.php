@@ -9,7 +9,7 @@
         @foreach($order->trackingTimeline() as $step)
             <li class="order-timeline-item {{ ($step['state'] ?? '') === 'complete' ? 'order-timeline-done' : '' }}">
                 <span class="font-medium text-title">{{ $step['label'] }}</span>
-                <span class="text-xs text-body">{{ ucfirst($step['state'] ?? '') }}@if(! empty($step['date'])) · {{ \Illuminate\Support\Carbon::parse($step['date'])->format('M j, Y · g:i A') }}@endif</span>
+                <span class="text-xs text-body">{{ ucfirst($step['state'] ?? '') }}@if(! empty($step['date'])) · {{ \Illuminate\Support\Carbon::parse($step['date'])->local()->format('M j, Y · g:i A') }}@endif</span>
             </li>
         @endforeach
     </ol>

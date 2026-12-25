@@ -118,7 +118,7 @@
                                 {{ __('Opened On') }}
                             </dt>
                             <dd class="text-sm text-neutral-700 font-medium">
-                                {{ $ticket->created_at->format('M j, Y g:i A') }}</dd>
+                                {{ $ticket->created_at->local()->format('M j, Y g:i A') }}</dd>
                             <dd class="s-body text-neutral-400 text-xs mt-0.5">
                                 ({{ $ticket->created_at->diffForHumans() }})</dd>
                         </div>
@@ -129,7 +129,7 @@
                                 {{ __('Last Updated') }}
                             </dt>
                             <dd class="text-sm text-neutral-700 font-medium">
-                                {{ $ticket->updated_at->format('M j, Y g:i A') }}</dd>
+                                {{ $ticket->updated_at->local()->format('M j, Y g:i A') }}</dd>
                             <dd class="s-body text-neutral-400 text-xs mt-0.5">
                                 ({{ $ticket->updated_at->diffForHumans() }})</dd>
                         </div>

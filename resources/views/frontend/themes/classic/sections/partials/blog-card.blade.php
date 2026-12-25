@@ -7,7 +7,7 @@
     @endif
     <div class="blog-card__body">
         <div class="blog-card__meta">
-            <span>{{ optional($post->published_at)->format('M d, Y') }}</span>
+            <span>{{ $post->published_at?->local()->format('M d, Y') }}</span>
             <span>{{ trans_choice(':count min read|:count min read', $post->read_time_minutes, ['count' => $post->read_time_minutes]) }}</span>
         </div>
         <h3>

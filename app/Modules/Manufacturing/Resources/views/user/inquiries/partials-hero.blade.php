@@ -36,7 +36,7 @@
                 </div>
                 <p class="mt-1 text-sm text-body">
                     <span class="font-semibold text-title">{{ $inquiry->contact?->name ?? __('Customer') }}</span>
-                    · <time datetime="{{ $inquiry->created_at->toIso8601String() }}" title="{{ $inquiry->created_at->format('d M Y, H:i') }}">{{ __('Received :date', ['date' => $inquiry->created_at->format('d M Y')]) }}</time>
+                    · <time datetime="{{ $inquiry->created_at->toIso8601String() }}" title="{{ $inquiry->created_at->local()->format('d M Y, H:i') }}">{{ __('Received :date', ['date' => $inquiry->created_at->local()->format('d M Y')]) }}</time>
                 </p>
             </div>
         </div>

@@ -72,7 +72,7 @@ class StoreQuoteRequest extends FormRequest
             'billable_weight_kg' => $data['billable_weight_kg'] ?? null,
             'transit_days' => $data['transit_days'] ?? null,
             'remote_status' => $data['remote_status'],
-            'valid_until' => filled($data['valid_until'] ?? null) ? Carbon::parse($data['valid_until'])->endOfDay() : now()->addDays((int) config('shipping_carriers.quote_validity_days', 7)),
+            'valid_until' => filled($data['valid_until'] ?? null) ? Carbon::parse($data['valid_until'], display_timezone())->endOfDay()->utc() : now()->addDays((int) config('shipping_carriers.quote_validity_days', 7)),
             'notes' => $data['notes'] ?? null,
             'charges' => $charges,
         ];

@@ -98,49 +98,51 @@ it('counts every placed order as sales and compares with the previous period', f
     dashboardOrder(app(WorkspaceResolver::class)->current(User::factory()->create()), ['total' => '5000.00']);
 
     $response = openDashboard($this->owner, $this->workspace);
-    $stats = dashboardStats($response);
 
-    expect($stats['Sales']['value'])->toBe('USD 300.50')
-        ->and($stats['Sales']['trend'])->toBe(['text' => '↑ 100.0%', 'tone' => 'up'])
-        ->and($stats['Orders']['value'])->toBe('2')
-        ->and($stats['Average order value']['value'])->toBe('USD 150.25')
-        ->and($stats['Average order value']['trend']['text'])->toBe('No change')
-        ->and($stats)->not->toHaveKey('Conversion rate')
+    expect($response->viewData('orders')['count'])->toBe(2)
         ->and(array_sum($response->viewData('orders')['series']['sales']))->toBe(300.5)
         ->and(array_sum($response->viewData('orders')['series']['previous']))->toBe(150.25)
         ->and($response->viewData('orders')['series']['labels'])->toHaveCount(30)
         ->and($response->viewData('orders')['sources']->pluck('value', 'label')->all())->toBe(['POS' => 'USD 200.50', 'Online store' => 'USD 100.00']);
 });
 
-it('shows where the orders of the period stand', function (): void {
-    dashboardOrder($this->workspace);
-    dashboardOrder($this->workspace, ['payment_state' => 'submitted']);
-    dashboardOrder($this->workspace, ['status' => 'packed', 'payment_state' => 'paid']);
-    dashboardOrder($this->workspace, ['status' => 'completed', 'payment_state' => 'paid', 'shipped_at' => now()]);
-    dashboardOrder($this->workspace, ['status' => 'cancelled']);
-    dashboardOrder($this->workspace, ['status' => 'draft']);
-    dashboardOrder($this->workspace, ['status' => 'packed', 'payment_state' => 'paid', 'created_at' => now()->subDays(40)]);
+it('shows customer cards instead of sales and order progress cards', function (): void {
+    $loyal = dashboardCustomer($this->workspace, 'Loyal Lee', now()->subDays(100));
+    $fresh = dashboardCustomer($this->workspace, 'Fresh Fay', now()->subDays(2));
+    dashboardCustomer($this->workspace, 'Quiet Quinn', now()->subDays(40));
+    dashboardOrder($this->workspace, ['contact_id' => $loyal->contact_id, 'created_at' => now()->subDays(35)]);
+    dashboardOrder($this->workspace, ['contact_id' => $loyal->contact_id, 'total' => '500.00']);
+    dashboardOrder($this->workspace, ['contact_id' => $fresh->contact_id]);
+    dashboardOrder($this->workspace, ['contact_id' => $fresh->contact_id]);
+    dashboardOrder($this->workspace, ['contact_id' => $fresh->contact_id, 'total' => '900.00', 'status' => 'cancelled']);
+    dashboardOrder($this->workspace, ['total' => '900.00']);
 
     $stats = array_map(fn (array $stat): array => [$stat['value'], $stat['trend']['text']], dashboardStats(openDashboard($this->owner, $this->workspace)));
 
-    expect($stats)->toMatchArray([
-        'Orders' => ['4', '↑ 300.0%'],
-        'Paid orders' => ['2', '50% of orders'],
-        'Not paid yet' => ['2', '50% of orders'],
-        'Shipped orders' => ['1', '25% of orders'],
-        'Completed orders' => ['1', '25% of orders'],
+    expect($stats)->toBe([
+        'Total customers' => ['3', 'registered'],
+        'New customers' => ['1', 'No change'],
+        'Active buyers' => ['2', '↑ 100.0%'],
+        'First-time buyers' => ['1', '50% of buyers'],
+        'Returning buyers' => ['1', '50% of buyers'],
+        'Never ordered' => ['1', 'registered'],
+        'Open carts' => ['0', 'signed in'],
+        'Store visitors' => ['0', 'No change'],
         'Cancelled orders' => ['1', '20% of orders'],
+        'Pieces sold' => ['0', 'No change'],
     ]);
 });
 
 it('compares today with yesterday up to the same time', function (): void {
-    dashboardOrder($this->workspace, ['created_at' => now()->subHour()]);
-    dashboardOrder($this->workspace, ['created_at' => now()->subDay()->subHour()]);
-    dashboardOrder($this->workspace, ['created_at' => now()->subDay()->addHours(3)]);
+    $buyer = dashboardCustomer($this->workspace, 'Loyal Lee', now()->subDays(100));
+    dashboardOrder($this->workspace, ['contact_id' => $buyer->contact_id, 'created_at' => now()->subHour()]);
+    dashboardOrder($this->workspace, ['contact_id' => $buyer->contact_id, 'created_at' => now()->subDay()->subHour()]);
+    dashboardOrder($this->workspace, ['contact_id' => $buyer->contact_id, 'created_at' => now()->subDay()->addHours(3)]);
 
     $response = openDashboard($this->owner, $this->workspace, 'today');
 
-    expect(dashboardStats($response)['Orders'])->toMatchArray(['value' => '1', 'trend' => ['text' => 'No change', 'tone' => 'neutral']])
+    expect($response->viewData('orders')['count'])->toBe(1)
+        ->and(dashboardStats($response)['Active buyers'])->toMatchArray(['value' => '1', 'trend' => ['text' => 'No change', 'tone' => 'neutral']])
         ->and($response->viewData('orders')['series']['labels'])->toHaveCount(13)
         ->and($response->viewData('orders')['series']['orders'][11])->toBe(1);
 });
@@ -148,16 +150,16 @@ it('compares today with yesterday up to the same time', function (): void {
 it('converts other currencies and reports orders without an exchange rate', function (): void {
     Currency::query()->updateOrCreate(['code' => 'USD'], ['name' => 'US Dollar', 'symbol' => '$', 'exchange_rate' => 1, 'is_active' => true]);
     Currency::query()->updateOrCreate(['code' => 'EUR'], ['name' => 'Euro', 'symbol' => '€', 'exchange_rate' => 0.5, 'is_active' => true]);
-    dashboardOrder($this->workspace, ['total' => '10.00']);
-    dashboardOrder($this->workspace, ['total' => '10.00', 'currency' => 'EUR']);
-    dashboardOrder($this->workspace, ['total' => '999.00', 'currency' => 'XXX']);
+    $buyer = dashboardCustomer($this->workspace, 'Loyal Lee', now());
+    $other = dashboardCustomer($this->workspace, 'Fresh Fay', now());
+    dashboardOrder($this->workspace, ['contact_id' => $buyer->contact_id, 'total' => '10.00']);
+    dashboardOrder($this->workspace, ['contact_id' => $buyer->contact_id, 'total' => '10.00', 'currency' => 'EUR']);
+    dashboardOrder($this->workspace, ['contact_id' => $other->contact_id, 'total' => '999.00', 'currency' => 'XXX']);
 
     $response = openDashboard($this->owner, $this->workspace)->assertSee('1 order has no exchange rate');
-    $stats = dashboardStats($response);
 
-    expect($stats['Sales']['value'])->toBe('USD 30.00')
-        ->and($stats['Orders']['value'])->toBe('3')
-        ->and($stats['Average order value']['value'])->toBe('USD 15.00');
+    expect(array_sum($response->viewData('orders')['series']['sales']))->toBe(30.0)
+        ->and($response->viewData('orders')['count'])->toBe(3);
 });
 
 it('lists the work waiting for the owner', function (): void {
@@ -173,16 +175,7 @@ it('lists the work waiting for the owner', function (): void {
 
     expect($attention->map->count->all())->toBe(['Payments to verify' => 1, 'Awaiting payment' => 1, 'Ready to ship' => 1])
         ->and($attention['Awaiting payment']['detail'])->toBe('USD 70.00 due')
-        ->and($attention['Awaiting payment']['url'])->toBe(route('user.commerce.orders.index', ['payment_state' => 'partially_paid']))
-        ->and(dashboardStats($response)['Payments received']['value'])->toBe('USD 30.00');
-});
-
-it('counts confirmed storefront payments that have no payment record once', function (): void {
-    dashboardOrder($this->workspace, ['total' => '80.00', 'status' => 'paid', 'payment_state' => 'paid', 'paid_at' => now()]);
-    $recorded = dashboardOrder($this->workspace, ['total' => '50.00', 'status' => 'completed', 'payment_state' => 'paid', 'paid_at' => now()]);
-    OrderPayment::factory()->forOrder($recorded, $this->owner)->create(['amount' => '50.00']);
-
-    expect(dashboardStats(openDashboard($this->owner, $this->workspace))['Payments received']['value'])->toBe('USD 130.00');
+        ->and($attention['Awaiting payment']['url'])->toBe(route('user.commerce.orders.index', ['payment_state' => 'partially_paid']));
 });
 
 it('groups low stock by product and tells retail from wholesale', function (): void {
@@ -294,6 +287,41 @@ it('shows how far store visitors get', function (): void {
         ->and(array_sum($traffic['series']['visitors']))->toBe(2)
         ->and($traffic['countries']->pluck('value', 'label')->all())->toBe(['United States' => '2'])
         ->and($traffic['viewed']->pluck('value')->all())->toBe(['2']);
+});
+
+it('ranks the top five cities by customers and by visitors', function (): void {
+    $other = app(WorkspaceResolver::class)->current(User::factory()->create());
+    $add = function (Workspace $workspace, ?string $contactCity, ?string $addressCity = null): void {
+        $customer = dashboardCustomer($workspace, 'City Customer', now()->subDays(200));
+        $customer->contact->update(['city' => $contactCity]);
+        if ($addressCity) {
+            $customer->addresses()->create(['workspace_id' => $workspace->id, 'address' => ['city' => 'Old Town'], 'is_default' => false]);
+            $customer->addresses()->create(['workspace_id' => $workspace->id, 'address' => ['city' => $addressCity], 'is_default' => true]);
+        }
+    };
+    $add($this->workspace, 'Dhaka');
+    $add($this->workspace, 'Sylhet', ' dhaka ');
+    $add($this->workspace, null, 'Dhaka');
+    $add($this->workspace, 'Khulna');
+    $add($this->workspace, 'Khulna');
+    $add($this->workspace, null);
+    foreach (['A', 'B', 'C', 'D'] as $city) {
+        $add($this->workspace, $city);
+    }
+    $add($other, 'Elsewhere');
+
+    foreach ([[$this->workspace, 'Paris', 'FR', 0], [$this->workspace, 'Paris', 'FR', 0], [$this->workspace, 'Paris', 'US', 0], [$this->workspace, null, 'US', 0], [$this->workspace, 'Rome', 'IT', 60], [$other, 'Oslo', 'NO', 0]] as [$workspace, $city, $country, $daysAgo]) {
+        $visitor = StorefrontVisitor::query()->create(['workspace_id' => $workspace->id, 'visitor_key' => (string) Str::uuid(), 'first_seen_at' => now(), 'last_seen_at' => now()]);
+        foreach (['/', '/products'] as $path) {
+            StorefrontPageView::query()->create(['workspace_id' => $workspace->id, 'visitor_id' => $visitor->id, 'path' => $path, 'city' => $city, 'country_code' => $country, 'viewed_at' => now()->subDays($daysAgo)]);
+        }
+    }
+
+    $cities = openDashboard($this->owner, $this->workspace)->assertSee('Top 5 cities by customers')->assertSee('Top 5 cities by visitors')->viewData('cities');
+
+    expect($cities['customers']->all())->toHaveCount(5)->toMatchArray(['Dhaka' => 3, 'Khulna' => 2])
+        ->and($cities['customers']->keys()->first())->toBe('Dhaka')
+        ->and($cities['visitors']->all())->toBe(['Paris, FR' => 2, 'Paris, US' => 1]);
 });
 
 it('falls back to 30 days for an unknown range', function (mixed $range): void {

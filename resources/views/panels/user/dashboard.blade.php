@@ -25,6 +25,7 @@
         @if ($hasReports)
             @include('panels.user.dashboard.attention')
             @include('panels.user.dashboard.stats')
+            @includeWhen($cities, 'panels.user.dashboard.cities')
             @includeWhen($orders, 'panels.user.dashboard.orders')
             @includeWhen($orders || $products, 'panels.user.dashboard.lists')
             @includeWhen($traffic, 'panels.user.dashboard.traffic')
