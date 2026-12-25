@@ -17,7 +17,7 @@
             ],
         ] : null;
     @endphp
-    <div class="space-y-6" x-data="{
+    <div class="space-y-3" x-data="{
         search: {{ Js::from((string) request('search', '')) }},
         from: {{ Js::from((string) request('from', '')) }},
         to: {{ Js::from((string) request('to', '')) }},
@@ -200,21 +200,21 @@
                         <i class="ph ph-x text-sm"></i>
                     </button>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <select name="sales" x-model="sales" @change="fetchList(searchUrl())" class="form-input !h-9 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Sales status') }}">
+                <div class="flex flex-wrap items-center gap-2 md:flex-nowrap">
+                    <select name="sales" x-model="sales" @change="fetchList(searchUrl())" class="form-input !h-9 !w-36 shrink-0 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Sales status') }}">
                         <option value="">{{ __('All customers') }}</option>
                         <option value="sold">{{ __('Sold') }}</option>
                         <option value="unsold">{{ __('Unsold') }}</option>
                     </select>
                     @if($badges->isNotEmpty())
-                        <select name="badge" x-model="badge" @change="fetchList(searchUrl())" class="form-input !h-9 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Badge') }}">
+                        <select name="badge" x-model="badge" @change="fetchList(searchUrl())" class="form-input !h-9 !w-36 shrink-0 !py-0 !text-xs rounded-lg border-neutral-200 bg-neutral-0" aria-label="{{ __('Badge') }}">
                             <option value="">{{ __('All badges') }}</option>
                             @foreach($badges as $badgeOption)
                                 <option value="{{ $badgeOption->id }}">{{ $badgeOption->name }}</option>
                             @endforeach
                         </select>
                     @endif
-                    <x-forms.filters.date-range class="basis-full sm:basis-auto" />
+                    <x-forms.filters.date-range class="shrink-0" />
                     <span class="hidden whitespace-nowrap text-[11px] text-neutral-500 lg:inline" x-show="search !== '' || from || to || sales || badge" x-cloak>
                         <span x-text="total"></span> {{ __('matches') }}
                     </span>

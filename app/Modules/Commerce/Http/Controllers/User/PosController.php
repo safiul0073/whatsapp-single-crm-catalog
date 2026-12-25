@@ -198,7 +198,7 @@ class PosController extends Controller
         $held = PosHeldSale::query()->create([
             'workspace_id' => $workspace->id,
             'user_id' => $request->user()->id,
-            'label' => filled($data['label'] ?? null) ? $data['label'] : __('Sale held at :time', ['time' => now()->format('H:i')]),
+            'label' => filled($data['label'] ?? null) ? $data['label'] : __('Sale held at :time', ['time' => now()->local()->format('H:i')]),
             'payload' => $data['payload'],
         ]);
 

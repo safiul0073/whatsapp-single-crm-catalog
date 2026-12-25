@@ -56,7 +56,7 @@ class SubscriptionBannerComposer
                 'tone' => 'warning',
                 'message' => __('Your :plan plan expires on :date. Renew to avoid interruptions.', [
                     'plan' => $subscription->plan?->name,
-                    'date' => $subscription->renews_at->format('M d, Y'),
+                    'date' => $subscription->renews_at->local()->format('M d, Y'),
                 ]),
                 'can_manage' => $canManage,
             ];

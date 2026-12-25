@@ -75,8 +75,8 @@
                         @forelse($visitors as $visitor)
                             @php
                                 $label = $visitor->customer?->contact?->name ?: __('Guest');
-                                $first = \Illuminate\Support\Carbon::parse($visitor->range_first);
-                                $last = \Illuminate\Support\Carbon::parse($visitor->range_last);
+                                $first = \Illuminate\Support\Carbon::parse($visitor->range_first)->local();
+                                $last = \Illuminate\Support\Carbon::parse($visitor->range_last)->local();
                             @endphp
                             <tr>
                                 <td class="px-4 py-2.5">

@@ -48,7 +48,7 @@
                         </select>
                         @error('shipping_invoice_id')<p class="form-hint text-error">{{ $message }}</p>@enderror
                     </div>
-                    <div><label class="form-label" for="paid_on">{{ __('Paid on') }}</label><input id="paid_on" class="form-input" type="date" name="paid_on" required value="{{ old('paid_on', today()->toDateString()) }}">@error('paid_on')<p class="form-hint text-error">{{ $message }}</p>@enderror</div>
+                    <div><label class="form-label" for="paid_on">{{ __('Paid on') }}</label><input id="paid_on" class="form-input" type="date" name="paid_on" required value="{{ old('paid_on', now()->local()->toDateString()) }}">@error('paid_on')<p class="form-hint text-error">{{ $message }}</p>@enderror</div>
                     <div><label class="form-label" for="amount">{{ __('Amount') }}</label><input id="amount" class="form-input" type="number" step="0.01" min="0.01" name="amount" required value="{{ old('amount', $defaults['amount']) }}">@error('amount')<p class="form-hint text-error">{{ $message }}</p>@enderror</div>
                     <div><label class="form-label" for="currency">{{ __('Currency') }}</label><input id="currency" class="form-input" name="currency" maxlength="3" required value="{{ old('currency', $defaults['currency']) }}">@error('currency')<p class="form-hint text-error">{{ $message }}</p>@enderror</div>
                     <div>

@@ -50,6 +50,28 @@
             </div>
         @endif
 
+        @if ($templates->where('published', true)->where('max_weight_kg', '>', 0)->isNotEmpty() && ($shippingGaps !== [] || ! $shippingZones))
+            <div class="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" data-shipping-gaps>
+                <i class="ph ph-warning shrink-0 text-lg"></i>
+                <div class="min-w-0 space-y-1.5">
+                    <p class="font-semibold">{{ __('Some boxes have no real shipping rate') }}</p>
+                    @if ($shippingZones)
+                        <p>{{ __('Customers in these countries cannot get a shipping price at checkout for part of these boxes\' weight range. This counts packaging and the package size of your bulkiest product. Sample rates are not counted.') }}</p>
+                        <ul class="space-y-1">
+                            @foreach ($shippingGaps as $gap)
+                                <li><strong>{{ $gap['zone'] }}</strong> ({{ implode(', ', $gap['countries']) }}): {{ implode(', ', $gap['boxes']) }}</li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p>{{ __('No active shipping zone has a country yet, so checkout cannot price shipping for any box.') }}</p>
+                    @endif
+                    @if (Route::has('user.shipping.index'))
+                        <a href="{{ route('user.shipping.index') }}" class="inline-block font-semibold underline">{{ __('Open shipping rates') }}</a>
+                    @endif
+                </div>
+            </div>
+        @endif
+
         <section class="space-y-3">
             @forelse ($templates as $template)
                 <article class="flex flex-col gap-4 rounded-2xl border border-black/5 bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">

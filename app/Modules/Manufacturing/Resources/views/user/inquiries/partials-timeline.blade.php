@@ -8,7 +8,7 @@
                 <div class="min-w-0">
                     <p class="text-title">{{ $event->label }}</p>
                     <p class="text-xs text-body">
-                        {{ $event->created_at->format('d M Y, H:i') }}
+                        {{ $event->created_at->local()->format('d M Y, H:i') }}
                         @if ($event->actor_type === 'staff') · {{ $staffNames[$event->actor_id] ?? __('Staff') }}@elseif ($event->actor_type === 'customer') · {{ __('Customer') }}@endif
                         @if ($event->visibility === 'internal') · {{ __('Staff only') }}@endif
                     </p>

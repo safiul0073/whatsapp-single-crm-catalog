@@ -88,7 +88,7 @@
         {{-- Status / Verification --}}
         <td class="py-3 px-4">
             @if($customer->verified_at)
-                <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700" title="{{ __('Verified at') }}: {{ $customer->verified_at->format('M j, Y') }}">
+                <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700" title="{{ __('Verified at') }}: {{ $customer->verified_at->local()->format('M j, Y') }}">
                     <i class="ph ph-check-circle text-sm text-emerald-600"></i>
                     <span>{{ __('Verified') }}</span>
                 </span>
@@ -146,11 +146,11 @@
 
         {{-- Registered Date --}}
         <td class="py-3 px-4">
-            <div class="text-xs font-medium text-title" title="{{ $customer->registered_at?->format('M j, Y · g:i A') ?? $customer->created_at->format('M j, Y · g:i A') }}">
+            <div class="text-xs font-medium text-title" title="{{ $customer->registered_at?->local()->format('M j, Y · g:i A') ?? $customer->created_at->local()->format('M j, Y · g:i A') }}">
                 {{ ($customer->registered_at ?? $customer->created_at)->diffForHumans() }}
             </div>
             <div class="text-[11px] text-neutral-400">
-                {{ ($customer->registered_at ?? $customer->created_at)->format('M j, Y') }}
+                {{ ($customer->registered_at ?? $customer->created_at)->local()->format('M j, Y') }}
             </div>
         </td>
 
@@ -173,8 +173,8 @@
                         'name' => $name,
                         'phone' => $phone,
                         'email' => $email,
-                        'verified_at' => $customer->verified_at?->format('M j, Y · g:i A'),
-                        'registered_at' => ($customer->registered_at ?? $customer->created_at)->format('M j, Y · g:i A'),
+                        'verified_at' => $customer->verified_at?->local()->format('M j, Y · g:i A'),
+                        'registered_at' => ($customer->registered_at ?? $customer->created_at)->local()->format('M j, Y · g:i A'),
                         'source' => $customer->source,
                         'channel_label' => $customer->channelLabel(),
                         'contact_id' => $customer->contact_id,

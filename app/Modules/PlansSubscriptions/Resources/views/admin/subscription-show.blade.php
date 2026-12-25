@@ -35,14 +35,14 @@
                         </div>
                         <div>
                             <dt class="text-neutral-400">{{ __('Paid until') }}</dt>
-                            <dd class="font-semibold text-neutral-950">{{ $subscription->renews_at?->format('M d, Y H:i') ?? __('Never expires') }}</dd>
+                            <dd class="font-semibold text-neutral-950">{{ $subscription->renews_at?->local()->format('M d, Y H:i') ?? __('Never expires') }}</dd>
                             @if ($subscription->ends_at)
-                                <dd class="text-neutral-600">{{ __('Ended') }}: {{ $subscription->ends_at->format('M d, Y') }}</dd>
+                                <dd class="text-neutral-600">{{ __('Ended') }}: {{ $subscription->ends_at->local()->format('M d, Y') }}</dd>
                             @endif
                         </div>
                         <div>
                             <dt class="text-neutral-400">{{ __('Period started') }}</dt>
-                            <dd class="text-neutral-950">{{ $subscription->starts_at?->format('M d, Y') ?? __('Not set') }}</dd>
+                            <dd class="text-neutral-950">{{ $subscription->starts_at?->local()->format('M d, Y') ?? __('Not set') }}</dd>
                         </div>
                         <div>
                             <dt class="text-neutral-400">{{ __('Scheduled change') }}</dt>
@@ -106,7 +106,7 @@
                                         @if (data_get($event->meta, 'note')) · {{ data_get($event->meta, 'note') }} @endif
                                     </p>
                                 </div>
-                                <span class="text-xs text-neutral-400">{{ $event->created_at->format('M d, Y H:i') }}</span>
+                                <span class="text-xs text-neutral-400">{{ $event->created_at->local()->format('M d, Y H:i') }}</span>
                             </li>
                         @empty
                             <li class="text-sm text-neutral-400">{{ __('No history yet.') }}</li>
@@ -129,7 +129,7 @@
                         <tbody>
                             @forelse ($payments as $payment)
                                 <tr>
-                                    <td data-th="{{ __('Date') }}" class="text-sm">{{ ($payment->paid_at ?? $payment->created_at)->format('M d, Y') }}</td>
+                                    <td data-th="{{ __('Date') }}" class="text-sm">{{ ($payment->paid_at ?? $payment->created_at)->local()->format('M d, Y') }}</td>
                                     <td data-th="{{ __('Description') }}" class="text-sm">
                                         <a href="{{ route('admin.payments.show', $payment) }}" class="text-primary hover:underline">{{ $payment->description ?: __('Payment') }}</a>
                                         @if (data_get($payment->metadata, 'invoice_number'))

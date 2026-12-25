@@ -54,7 +54,7 @@
                                 <td class="py-3 px-4 text-right">{{ number_format($inquiry->total_qty) }}</td>
                                 <td class="py-3 px-4">@include('manufacturing::user.partials-status-badge', ['status' => $inquiry->status, 'label' => $statusLabels[$inquiry->status]])</td>
                                 <td class="py-3 px-4">{{ $inquiry->assignee?->name ?? '—' }}</td>
-                                <td class="py-3 px-4 text-body">{{ $inquiry->created_at->format('d M Y') }}</td>
+                                <td class="py-3 px-4 text-body">{{ $inquiry->created_at->local()->format('d M Y') }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="7" class="py-10 text-center text-body">{{ __('No inquiries match these filters.') }}</td></tr>

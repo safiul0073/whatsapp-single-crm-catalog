@@ -376,6 +376,39 @@
     @apply hidden;
 }
 
+/* The agent's own camera is the big picture and the customer the small one. */
+.live-sales-call[data-self='true'] {
+    @apply sm:w-[36rem] sm:max-w-[calc(100vw-1rem)];
+}
+
+.live-sales-call[data-self='true'] .live-sales-call-local {
+    @apply static aspect-video h-full w-full rounded-none border-0 object-contain max-sm:aspect-auto;
+}
+
+.live-sales-call[data-self='true'] .live-sales-call-stage {
+    @apply max-sm:overflow-hidden sm:cursor-grab;
+}
+
+.live-sales-call[data-self='true'] .live-sales-call-remote {
+    @apply absolute right-2 top-2 aspect-auto h-24 w-20 rounded-md border border-white/40;
+}
+
+.live-sales-call-swap {
+    @apply absolute right-2 top-2 z-10 flex h-24 w-20 items-end justify-end rounded-md p-1 text-white;
+}
+
+.live-sales-call-swap i {
+    @apply rounded-full bg-black/60 p-1.5 text-sm;
+}
+
+.live-sales-call-zoom {
+    @apply absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 p-1;
+}
+
+.live-sales-call-zoom-level {
+    @apply h-10 min-w-12 rounded-full text-sm font-semibold tabular-nums text-white;
+}
+
 .live-sales-call-bar {
     @apply flex shrink-0 items-center justify-center gap-2 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))];
 }

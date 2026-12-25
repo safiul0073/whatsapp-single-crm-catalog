@@ -81,7 +81,7 @@
                             <li class="text-xs text-slate-700 dark:text-slate-200">
                                 <span class="font-semibold">{{ $actors[$event->actor_type] ?? $event->actor_type }}</span>
                                 → {{ $labels[$event->to_status] ?? $event->to_status }}
-                                <span class="text-slate-400">· {{ $event->created_at?->format('d M Y H:i') }}</span>
+                                <span class="text-slate-400">· {{ $event->created_at?->local()->format('d M Y H:i') }}</span>
                                 @if($event->comment)<p class="mt-0.5 text-slate-500">{{ $event->comment }}</p>@endif
                             </li>
                         @endforeach

@@ -55,8 +55,8 @@
                 <p class="text-xs text-body">
                     {{ __('Valid until :date', ['date' => $quotation->valid_until?->format('d M Y') ?? '—']) }}
                     @if ($quotation->lead_time_days) · {{ trans_choice('Lead time :count day|Lead time :count days', $quotation->lead_time_days) }}@endif
-                    @if ($quotation->sent_at) · {{ __('Sent :date', ['date' => $quotation->sent_at->format('d M Y, H:i')]) }}@endif
-                    @if ($quotation->responded_at) · {{ __('Answered :date', ['date' => $quotation->responded_at->format('d M Y, H:i')]) }}@endif
+                    @if ($quotation->sent_at) · {{ __('Sent :date', ['date' => $quotation->sent_at->local()->format('d M Y, H:i')]) }}@endif
+                    @if ($quotation->responded_at) · {{ __('Answered :date', ['date' => $quotation->responded_at->local()->format('d M Y, H:i')]) }}@endif
                 </p>
                 @if ($quotation->terms)<p class="whitespace-pre-line text-xs text-body">{{ $quotation->terms }}</p>@endif
                 <a class="inline-flex items-center gap-1 text-primary hover:underline" href="{{ route('user.manufacturing.inquiries.quotations.pdf', [$inquiry, $quotation]) }}" target="_blank" rel="noopener"><i class="ph ph-file-pdf"></i>{{ __('Open PDF') }}</a>

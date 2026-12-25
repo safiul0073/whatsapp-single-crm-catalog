@@ -10,8 +10,10 @@ use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Shipping\Models\ShippingRate;
+use App\Modules\Shipping\Models\ShippingZone;
 use App\Modules\Shipping\Services\ShippingCalculatorService;
 use App\Modules\Workspaces\Models\Workspace;
+use Closure;
 use Illuminate\Support\Collection;
 
 /**
@@ -102,6 +104,82 @@ class SmartBoxJourneyService
             'levels' => $levels,
             'recommendations' => $this->withSameShipping($workspace, $lines, $current, $country, $settings->currency, $precision, $now, $this->recommendations($workspace, $lines, $remaining, $precision)),
         ];
+    }
+
+    /**
+     * Published boxes that checkout cannot price shipping for, per zone: somewhere in the box's weight range
+     * (above the next smaller box, up to full, packaging included) no real rate in the store currency applies.
+     * Carriers bill bulky items by package size, so each box is also checked filled with the bulkiest product.
+     *
+     * @return list<array{zone: string, countries: list<string>, boxes: list<string>}>
+     */
+    public function shippingGaps(Workspace $workspace): array
+    {
+        $templates = PackTemplate::query()->where('workspace_id', $workspace->id)->where('published', true)->where('max_weight_kg', '>', 0)
+            ->orderBy('max_weight_kg')->orderBy('position')->orderBy('id')->get();
+        $currency = StoreOrderSetting::forWorkspace($workspace->id)->currency;
+        $zones = ShippingZone::query()->where('workspace_id', $workspace->id)->where('is_active', true)->whereHas('countries')
+            ->with(['countries', 'rates' => fn ($query) => $query->where('is_active', true)->where('is_sample', false)->where('currency', $currency)
+                ->whereHas('method', fn ($method) => $method->where('is_active', true))->with('method')])
+            ->orderBy('name')->get();
+        $defaultPackaging = (float) $this->shipping->calculateCartWeight($workspace, [])['packaging_weight_kg'];
+        $fillings = $templates->isEmpty() ? [] : [['air' => 1.0, 'sea' => 1.0], $this->bulkiest($workspace)];
+
+        $gaps = [];
+        foreach ($zones as $zone) {
+            $boxes = $templates->filter(function (PackTemplate $template) use ($templates, $zone, $defaultPackaging, $fillings): bool {
+                $packaging = $this->packaging($template) ?? $defaultPackaging;
+                $smaller = (float) $templates->where('max_weight_kg', '<', $template->max_weight_kg)->max('max_weight_kg');
+                $full = (float) $template->max_weight_kg;
+
+                return collect($fillings)->contains(function (array $billedPerKg) use ($zone, $packaging, $smaller, $full): bool {
+                    $factor = fn (ShippingRate $rate): float => $billedPerKg[strtolower((string) $rate->method?->type) === 'sea' ? 'sea' : 'air'];
+
+                    // A gap can only begin just above the smaller box or just above where a rate ends.
+                    return $zone->rates->whereNotNull('max_weight_kg')
+                        ->map(fn (ShippingRate $rate): float => ((float) $rate->max_weight_kg - $packaging) / $factor($rate))
+                        ->filter(fn (float $kg): bool => $kg > $smaller)->push($smaller)->map(fn (float $kg): float => $kg + 0.001)
+                        ->filter(fn (float $kg): bool => $kg <= $full)->push($full)
+                        ->contains(fn (float $kg): bool => ! $zone->rates->contains(fn (ShippingRate $rate): bool => $this->covers($rate, round($kg * $factor($rate) + $packaging, 3))));
+                });
+            });
+            if ($boxes->isNotEmpty()) {
+                $gaps[] = ['zone' => $zone->name, 'countries' => $zone->countries->pluck('country_code')->unique()->sort()->values()->all(), 'boxes' => $boxes->pluck('name')->values()->all()];
+            }
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * Billed kg per real kg of the store's bulkiest in-stock retail size, by air and by sea; 1 when none is bulky.
+     *
+     * @return array{air: float, sea: float}
+     */
+    private function bulkiest(Workspace $workspace): array
+    {
+        $billedPerKg = ['air' => 1.0, 'sea' => 1.0];
+        $variants = ProductVariant::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('stock_quantity', '>', 0)
+            ->whereHas('product', fn ($query) => $query->where('status', 'active')->where('visibility', 'published')->whereIn('selling_mode', ['retail', 'both']))
+            ->with('product:id,default_unit_weight_kg,default_package_dimensions')->lazyById(500);
+        foreach ($variants as $variant) {
+            $unit = $this->packs->unitWeight($variant);
+            $size = $variant->package_dimensions ?: ($variant->product->default_package_dimensions ?? []);
+            $cm3 = (float) ($size['length_cm'] ?? 0) * (float) ($size['width_cm'] ?? 0) * (float) ($size['height_cm'] ?? 0);
+            if ($unit > 0 && $cm3 > 0) {
+                $billedPerKg['air'] = max($billedPerKg['air'], $cm3 / 5000 / $unit);
+                $billedPerKg['sea'] = max($billedPerKg['sea'], $cm3 / 1000 / $unit);
+            }
+        }
+
+        return $billedPerKg;
+    }
+
+    private function covers(ShippingRate $rate, float $kg): bool
+    {
+        $billed = $this->shipping->roundUp($kg, $rate->method?->round_up_to_kg);
+
+        return $billed > (float) $rate->min_weight_kg && ($rate->max_weight_kg === null || $billed <= (float) $rate->max_weight_kg);
     }
 
     /**
@@ -289,8 +367,11 @@ class SmartBoxJourneyService
         $inBox = $lines->pluck('variant_id')->all();
         $productIds = $lines->pluck('product_id')->unique()->all();
         $categoryIds = $lines->pluck('category_id')->filter()->unique()->all();
+        $fits = $this->fits($remainingKg, $inBox);
         $products = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')
-            ->with(['primaryMedia', 'variants' => fn ($query) => $query->where('status', 'active')->where('stock_quantity', '>', 0)])
+            ->whereIn('selling_mode', ['retail', 'both'])
+            ->whereHas('variants', $fits)
+            ->with(['primaryMedia', 'variants' => $fits])
             ->orderByRaw($productIds !== [] ? 'CASE WHEN id IN ('.implode(',', array_map('intval', $productIds)).') THEN 0 ELSE 1 END' : '1')
             ->orderByRaw($categoryIds !== [] ? 'CASE WHEN category_id IN ('.implode(',', array_map('intval', $categoryIds)).') THEN 0 ELSE 1 END' : '1')
             ->orderByDesc('id')->limit(120)->get()
@@ -319,11 +400,7 @@ class SmartBoxJourneyService
     public function fillOptions(Workspace $workspace, float $remainingKg, array $excludeVariantIds, ?string $search, int $page, int $perPage = 24): array
     {
         $precision = StoreOrderSetting::forWorkspace($workspace->id)->precision();
-        $limit = $remainingKg + 0.0005;
-        $fits = fn ($query) => $query->where('status', 'active')->where('stock_quantity', '>', 0)
-            ->whereNotIn('id', $excludeVariantIds === [] ? [0] : $excludeVariantIds)
-            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 > 0')
-            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 <= CAST(? AS DECIMAL(10,4))', [$limit]);
+        $fits = $this->fits($remainingKg, $excludeVariantIds);
         $paginator = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')
             ->whereIn('selling_mode', ['retail', 'both'])
             ->when($search !== null && trim($search) !== '', fn ($query) => $query->where('name', 'like', '%'.addcslashes(trim((string) $search), '%_\\').'%'))
@@ -335,6 +412,19 @@ class SmartBoxJourneyService
         $items = $paginator->getCollection()->map(fn (Product $product): ?array => $this->pick($product, $remainingKg, $excludeVariantIds, $held, $precision))->filter()->values()->all();
 
         return ['data' => $items, 'meta' => ['current_page' => $paginator->currentPage(), 'last_page' => $paginator->lastPage(), 'per_page' => $paginator->perPage(), 'total' => $paginator->total()]];
+    }
+
+    /**
+     * Limits variants to in-stock sizes with a known weight that still fits, except the given ones.
+     *
+     * @param  list<int>  $excludeVariantIds
+     */
+    private function fits(float $remainingKg, array $excludeVariantIds): Closure
+    {
+        return fn ($query) => $query->where('status', 'active')->where('stock_quantity', '>', 0)
+            ->whereNotIn('id', $excludeVariantIds === [] ? [0] : $excludeVariantIds)
+            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 > 0')
+            ->whereRaw('COALESCE(weight_kg, (SELECT default_unit_weight_kg FROM commerce_products WHERE commerce_products.id = commerce_product_variants.product_id), 0) + 0 <= CAST(? AS DECIMAL(10,4))', [$remainingKg + 0.0005]);
     }
 
     /**

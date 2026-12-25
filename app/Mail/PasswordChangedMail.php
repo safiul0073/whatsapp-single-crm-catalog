@@ -40,7 +40,7 @@ class PasswordChangedMail extends Mailable implements ShouldQueue
         return new Content(
             view: 'emails.password-changed',
             with: [
-                'changedAt' => now()->format('M d, Y \a\t h:i A'),
+                'changedAt' => now()->local()->format('M d, Y \a\t h:i A'),
                 'resetUrl' => route('password.request'),
             ],
         );

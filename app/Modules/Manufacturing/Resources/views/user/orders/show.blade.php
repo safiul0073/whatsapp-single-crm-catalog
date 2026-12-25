@@ -173,7 +173,7 @@
                     @foreach ($order->shipments as $shipment)
                         <div class="rounded-xl border border-border-soft p-3 text-sm">
                             <p class="font-semibold text-title">{{ $shipment->carrier }} @if ($shipment->tracking_number) · {{ $shipment->tracking_number }} @endif</p>
-                            <p class="text-body">{{ __('Shipped :date', ['date' => $shipment->shipped_at->format('d M Y')]) }}@if ($shipment->cartons) · {{ trans_choice(':count carton|:count cartons', $shipment->cartons, ['count' => $shipment->cartons]) }}@endif @if ($shipment->delivered_at) · {{ __('Delivered :date', ['date' => $shipment->delivered_at->format('d M Y')]) }} @endif</p>
+                            <p class="text-body">{{ __('Shipped :date', ['date' => $shipment->shipped_at->local()->format('d M Y')]) }}@if ($shipment->cartons) · {{ trans_choice(':count carton|:count cartons', $shipment->cartons, ['count' => $shipment->cartons]) }}@endif @if ($shipment->delivered_at) · {{ __('Delivered :date', ['date' => $shipment->delivered_at->local()->format('d M Y')]) }} @endif</p>
                             @if ($shipment->tracking_url)
                                 <a href="{{ $shipment->tracking_url }}" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ __('Track shipment') }}</a>
                             @endif

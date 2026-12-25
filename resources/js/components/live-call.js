@@ -1,5 +1,9 @@
 const MARKER = 'live-call';
 const GIVE_UP_MS = 60000;
+const MAX_ZOOM = 4;
+// Enough detail to stay sharp when the agent zooms in.
+const SHARP = { width: { ideal: 1280 }, height: { ideal: 720 } };
+const fingers = new Map();
 
 // The call this tab was in, so another page or a reload can go back to it.
 export const savedCall = () => {
@@ -67,6 +71,11 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
     speakers: [],
     speaker: '',
     switching: false,
+    selfBig: false,
+    zoom: 1,
+    panX: 0.5,
+    panY: 0.5,
+    zoomed: null,
     pc: null,
     localStream: null,
     pendingCandidates: [],
@@ -284,7 +293,7 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
             throw new Error(labels.noMedia || 'This browser cannot make calls.');
         }
         try {
-            this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: media === 'video' ? { facingMode: 'user' } : false });
+            this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: media === 'video' ? { facingMode: 'user', ...SHARP } : false });
         } catch (e) {
             if (media !== 'video') {
                 throw e;
@@ -305,8 +314,147 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
     },
     showLocal() {
         if (this.$refs.localVideo) {
-            this.$refs.localVideo.srcObject = this.localStream;
+            const track = this.zoomed?.track;
+            this.$refs.localVideo.srcObject = track ? new MediaStream([track]) : this.localStream;
         }
+    },
+    // The agent's own picture big and the customer's small, or back. Only this screen changes.
+    swapViews() {
+        'use strict';
+        this.selfBig = !this.selfBig;
+        this.$refs.callWindow.style.translate = '';
+    },
+    // What the customer receives: the camera, or the zoomed part of it.
+    outgoingVideo() {
+        return this.zoomed?.track || this.localStream?.getVideoTracks()[0];
+    },
+    async sendVideo() {
+        'use strict';
+        this.showLocal();
+        await this.pc?.getSenders().find((s) => s.track?.kind === 'video')?.replaceTrack(this.outgoingVideo());
+    },
+    setZoom(value) {
+        'use strict';
+        this.zoom = Math.round(Math.min(Math.max(value, 1), MAX_ZOOM) * 100) / 100;
+        this.panZoom(0, 0);
+        if (this.zoom > 1 && !this.zoomed) {
+            this.startZoom();
+        } else if (this.zoom === 1 && this.zoomed) {
+            this.stopZoom();
+            this.sendVideo().catch(() => {});
+        }
+    },
+    // Moves the zoomed part by a share of the whole picture, never past its edge.
+    panZoom(x, y) {
+        'use strict';
+        const edge = 0.5 / this.zoom;
+        this.panX = Math.min(Math.max(this.panX + x, edge), 1 - edge);
+        this.panY = Math.min(Math.max(this.panY + y, edge), 1 - edge);
+    },
+    // Not every camera can zoom, so the chosen part is drawn on a canvas and that is sent.
+    startZoom() {
+        'use strict';
+        const camera = this.localStream?.getVideoTracks()[0];
+        if (!camera) {
+            this.zoom = 1;
+            return;
+        }
+        const video = document.createElement('video');
+        const canvas = document.createElement('canvas');
+        const pen = canvas.getContext('2d');
+        this.zoomed = { video, track: null, timer: null };
+        // Read back: Alpine hands out its own wrapper, and only that one compares equal later.
+        const job = this.zoomed;
+        const draw = () => {
+            const { videoWidth: width, videoHeight: height } = video;
+            if (!width) {
+                return;
+            }
+            // A phone that is turned changes the size of its picture.
+            if (canvas.width !== width || canvas.height !== height) {
+                canvas.width = width;
+                canvas.height = height;
+            }
+            const w = width / this.zoom;
+            const h = height / this.zoom;
+            pen.drawImage(video, this.panX * width - w / 2, this.panY * height - h / 2, w, h, 0, 0, width, height);
+        };
+        video.muted = true;
+        video.playsInline = true;
+        // The customer keeps the camera until the first zoomed picture is ready.
+        video.onloadeddata = () => {
+            if (this.zoomed !== job || job.track) {
+                return;
+            }
+            draw();
+            job.track = canvas.captureStream(30).getVideoTracks()[0];
+            job.timer = setInterval(draw, 33);
+            this.sendVideo().catch(() => {});
+        };
+        video.srcObject = new MediaStream([camera]);
+        video.play().catch(() => {});
+    },
+    stopZoom() {
+        'use strict';
+        const job = this.zoomed;
+        this.zoomed = null;
+        this.zoom = 1;
+        this.panX = 0.5;
+        this.panY = 0.5;
+        if (job) {
+            clearInterval(job.timer);
+            job.track?.stop();
+            job.video.srcObject = null;
+        }
+    },
+    wheelZoom(event) {
+        'use strict';
+        if (this.selfBig && this.callSize === 'open' && !this.switching) {
+            event.preventDefault();
+            this.setZoom(this.zoom * Math.exp(-event.deltaY / 300));
+        }
+    },
+    // One finger or the mouse moves the zoomed picture; two fingers zoom it.
+    zoomGesture(event) {
+        'use strict';
+        fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (fingers.size > 1) {
+            return;
+        }
+        const spread = () => {
+            const [a, b] = [...fingers.values()];
+            return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        };
+        const move = (e) => {
+            const last = fingers.get(e.pointerId);
+            if (!last) {
+                return;
+            }
+            const before = fingers.size === 2 ? spread() : 0;
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (before) {
+                if (!this.switching) {
+                    this.setZoom(this.zoom * (spread() / before));
+                }
+                return;
+            }
+            const { clientWidth, clientHeight, videoWidth, videoHeight } = this.$refs.localVideo;
+            if (videoWidth) {
+                const scale = Math.min(clientWidth / videoWidth, clientHeight / videoHeight) * this.zoom;
+                this.panZoom((last.x - e.clientX) / (videoWidth * scale), (last.y - e.clientY) / (videoHeight * scale));
+            }
+        };
+        const stop = (e) => {
+            fingers.delete(e.pointerId);
+            if (!fingers.size) {
+                window.removeEventListener('pointermove', move);
+                window.removeEventListener('pointerup', stop);
+                window.removeEventListener('pointercancel', stop);
+            }
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', stop);
+        window.addEventListener('pointercancel', stop);
     },
     playRemote() {
         'use strict';
@@ -328,7 +476,7 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
         this.pendingCandidates = [];
         this.offeredAt = Date.now();
         this.restartAsked = false;
-        this.localStream?.getTracks().forEach((track) => pc.addTrack(track, this.localStream));
+        [...(this.localStream?.getAudioTracks() || []), this.outgoingVideo()].filter(Boolean).forEach((track) => pc.addTrack(track, this.localStream));
         if (this.call.media === 'video' && !this.localStream?.getVideoTracks().length) {
             pc.addTransceiver('video', { direction: 'recvonly' });
         }
@@ -418,6 +566,10 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
         this.localStream?.getVideoTracks().forEach((t) => {
             t.enabled = !this.cameraOff;
         });
+        if (this.cameraOff) {
+            this.selfBig = false;
+            this.setZoom(1);
+        }
     },
     // Front to back on a phone; the next camera on a computer.
     async switchCamera() {
@@ -427,6 +579,7 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
             return;
         }
         this.switching = true;
+        this.setZoom(1);
         const { facingMode, deviceId } = old.getSettings();
         try {
             const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
@@ -434,7 +587,7 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
             // Most phones allow one open camera at a time.
             old.stop();
             const wanted = facingMode ? { facingMode: facingMode === 'user' ? 'environment' : 'user' } : { deviceId: { exact: next.deviceId } };
-            const stream = await navigator.mediaDevices.getUserMedia({ video: wanted })
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { ...wanted, ...SHARP } })
                 .catch(() => navigator.mediaDevices.getUserMedia({ video: { deviceId } }));
             const track = stream.getVideoTracks()[0];
             if (!this.localStream) {
@@ -444,8 +597,7 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
             track.enabled = !this.cameraOff;
             this.localStream = new MediaStream([...this.localStream.getAudioTracks(), track]);
             this.mirrored = track.getSettings().facingMode !== 'environment';
-            await this.pc?.getSenders().find((s) => s.track === old)?.replaceTrack(track);
-            this.showLocal();
+            await this.sendVideo();
         } catch (e) {
             this.callNote = this.mediaError(e);
         } finally {
@@ -472,6 +624,12 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
     dragCall(event) {
         'use strict';
         const box = this.$refs.callWindow;
+        if (this.selfBig && this.callSize === 'open' && event.currentTarget.contains(this.$refs.localVideo)) {
+            if (!event.target.closest('button')) {
+                this.zoomGesture(event);
+            }
+            return;
+        }
         if (event.target.closest('button') || (this.callSize === 'open' && this.call.media === 'video' && window.innerWidth < 640)) {
             return;
         }
@@ -495,6 +653,8 @@ export const liveCall = ({ url, reverb, labels, connect }) => ({
         'use strict';
         this.pc?.close();
         this.pc = null;
+        this.stopZoom();
+        this.selfBig = false;
         this.localStream?.getTracks().forEach((t) => t.stop());
         this.localStream = null;
         this.pendingCandidates = [];

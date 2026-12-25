@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
+use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
 use App\Modules\Media\Models\Media;
 use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingRate;
@@ -120,6 +121,66 @@ it('recommends in-stock products that fit the room left in the box', function ()
 
     expect($names)->toContain('Cap')->not->toContain('Coat')
         ->and(collect($journey['recommendations'])->firstWhere('name', 'Cap')['fits_pieces'])->toBe(2);
+});
+
+it('still suggests retail products when many newer wholesale products exist', function () {
+    $hoodie = smartBoxProduct($this, 'Hoodie', 10, 0.5);
+    smartBoxProduct($this, 'Cap', 4, 0.4);
+    foreach (range(1, 125) as $i) {
+        smartBoxProduct($this, "Bulk{$i}", 4, 0.4)->product->update(['selling_mode' => 'wholesale']);
+    }
+    smartBoxRate($this, 20, 5);
+
+    $journey = smartBoxJourney($this, 2, [['variant_id' => $hoodie->id, 'quantity' => 2]]);
+
+    expect(collect($journey['recommendations'])->pluck('name')->all())->toBe(['Cap']);
+});
+
+it('lists the boxes checkout cannot price, matching the rates checkout would use', function () {
+    $gaps = fn (): array => app(SmartBoxJourneyService::class)->shippingGaps($this->store);
+    $atCheckout = fn (float $kg): bool => app(ShippingCalculatorService::class)->getAvailableRates($this->store, 'US', ['total_physical_weight_kg' => $kg, 'total_volumetric_air_kg' => $kg, 'total_volumetric_sea_kg' => $kg])->isNotEmpty();
+    $all = [['zone' => 'North America', 'countries' => ['US'], 'boxes' => ['2 kg box', '5 kg box', '10 kg box']]];
+    expect($gaps())->toBe($all);
+
+    $rate = smartBoxRate($this, 20, 5, sample: true);
+    expect($gaps())->toBe($all);
+
+    $rate->update(['is_sample' => false, 'currency' => 'EUR']);
+    expect($gaps())->toBe($all);
+
+    // Exactly the biggest box: covered, until packaging pushes a full one past the last bracket.
+    $rate->update(['currency' => 'USD', 'max_weight_kg' => 10]);
+    expect($gaps())->toBe([])->and($atCheckout(10))->toBeTrue();
+    $this->boxes[10]->update(['packaging_weight_kg' => 0.4]);
+    expect(array_column($gaps(), 'boxes'))->toBe([['10 kg box']])->and($atCheckout(10.4))->toBeFalse();
+
+    // The carrier's billing step counts too, and so does a hole between two brackets.
+    $rate->update(['max_weight_kg' => 10.4]);
+    expect($gaps())->toBe([]);
+    $this->method->update(['round_up_to_kg' => 0.5]);
+    expect(array_column($gaps(), 'boxes'))->toBe([['10 kg box']])->and($atCheckout(10.4))->toBeFalse();
+    $rate->update(['max_weight_kg' => 3]);
+    smartBoxRate($this, 30, 5)->update(['min_weight_kg' => 4]);
+    expect(array_column($gaps(), 'boxes'))->toBe([['5 kg box']])->and($atCheckout(3.2))->toBeFalse()->and($atCheckout(4.2))->toBeTrue();
+
+    $this->method->update(['is_active' => false]);
+    expect($gaps())->toBe($all);
+});
+
+it('counts the billed weight of the bulkiest product when it looks for missing rates', function () {
+    $rate = smartBoxRate($this, 20, 5);
+    $gaps = fn (): array => array_column(app(SmartBoxJourneyService::class)->shippingGaps($this->store), 'boxes');
+    // 30 x 30 x 30 cm bills as 5.4 kg by air, so a full 10 kg box of these 0.4 kg pillows bills as 135 kg.
+    $pillow = smartBoxProduct($this, 'Pillow', 4, 0.4);
+    $pillow->update(['package_dimensions' => ['length_cm' => 30, 'width_cm' => 30, 'height_cm' => 30]]);
+    expect($gaps())->toBe([['10 kg box']]);
+
+    $rate->update(['max_weight_kg' => 135]);
+    expect($gaps())->toBe([]);
+
+    $rate->update(['max_weight_kg' => 100]);
+    $pillow->update(['stock_quantity' => 0]);
+    expect($gaps())->toBe([]);
 });
 
 it('marks a suggestion as same shipping only when its billed weight keeps the price', function () {

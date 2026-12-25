@@ -23,7 +23,7 @@
                     @endif
                     <div class="blog-featured__content">
                         <div class="blog-card__meta">
-                            <span>{{ optional($primaryPost->published_at)->format('M d, Y') }}</span>
+                            <span>{{ $primaryPost->published_at?->local()->format('M d, Y') }}</span>
                             <span>{{ trans_choice(':count min read|:count min read', $primaryPost->read_time_minutes, ['count' => $primaryPost->read_time_minutes]) }}</span>
                         </div>
                         <h3><a href="{{ route('blog.show', $primaryPost) }}">{{ $primaryPost->title }}</a></h3>

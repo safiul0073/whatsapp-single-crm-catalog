@@ -46,7 +46,7 @@ class MetaPagePostController extends Controller
         $post = $this->posts->create($request->user(), $request->validated());
 
         return redirect()->route('user.meta-social.posts.index')->with('status', $post->scheduled_at?->isFuture()
-            ? __('Post scheduled for :time.', ['time' => $post->scheduled_at->toDayDateTimeString()])
+            ? __('Post scheduled for :time.', ['time' => $post->scheduled_at->local()->toDayDateTimeString()])
             : __('Post sent. Check its status below.'));
     }
 

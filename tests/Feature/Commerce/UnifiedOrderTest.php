@@ -1217,7 +1217,7 @@ it('lets only the workspace owner delete orders, singly or in bulk, and releases
     $this->withSession(['active_workspace_id' => $c['workspace']->id]);
 
     $member = workspaceMemberWith($c, ['commerce.orders.view', 'commerce.orders.update']);
-    $this->actingAs($member)->get(route('user.commerce.orders.index'))->assertOk()->assertDontSee('Select all orders')->assertDontSee('Delete order');
+    $this->actingAs($member)->get(route('user.commerce.orders.index'))->assertOk()->assertSee('Select all orders')->assertDontSee('Danger zone')->assertDontSee('Delete order');
     $this->actingAs($member)->get(route('user.commerce.orders.show', $paid))->assertOk()->assertDontSee('Delete order');
     $this->actingAs($member)->delete(route('user.commerce.orders.destroy', $paid))->assertForbidden();
     $this->actingAs($member)->delete(route('user.commerce.orders.bulk-destroy'), ['ids' => [$paid->id]])->assertForbidden();
@@ -1244,6 +1244,40 @@ it('rejects deleting orders from another workspace', function () {
     $this->delete(route('user.commerce.orders.bulk-destroy'), ['ids' => [$foreign->id]])->assertNotFound();
     $this->delete(route('user.commerce.orders.bulk-destroy'), ['ids' => []])->assertSessionHasErrors('ids');
     expect(Order::query()->count())->toBe(1);
+});
+
+it('changes the status of several orders at once and skips ones that cannot move', function () {
+    $c = unifiedContext();
+    $workflow = app(OrderWorkflowService::class);
+    $paidOrders = collect(range(1, 2))->map(function () use ($c, $workflow) {
+        $order = app(UnifiedOrderService::class)->create($c['workspace'], [...$c['data'], 'submission_reference' => (string) Str::uuid()]);
+        $workflow->quote($order, ['shipping_address' => $c['data']['shipping_address'], 'shipping_amount' => 5, 'payment_url' => 'https://payment.example.test']);
+
+        return $workflow->transition($order->fresh(), 'paid');
+    });
+    $unpaid = app(UnifiedOrderService::class)->create($c['workspace'], [...$c['data'], 'submission_reference' => (string) Str::uuid()]);
+    $member = workspaceMemberWith($c, ['commerce.orders.view', 'commerce.orders.update']);
+
+    $this->actingAs($member)->withSession(['active_workspace_id' => $c['workspace']->id])
+        ->put(route('user.commerce.orders.bulk-transition'), ['ids' => [...$paidOrders->pluck('id'), $unpaid->id], 'status' => 'processing'])
+        ->assertRedirect()->assertSessionHas('success')->assertSessionHas('warning', fn (string $warning): bool => str_contains($warning, $unpaid->number));
+
+    $paidOrders->each(fn (Order $order) => expect($order->fresh()->status)->toBe('processing'));
+    expect($unpaid->fresh()->status)->not->toBe('processing');
+});
+
+it('guards bulk status changes by permission and workspace', function () {
+    $c = unifiedContext();
+    $other = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $foreign = app(UnifiedOrderService::class)->create($other['workspace'], $other['data']);
+    $viewer = workspaceMemberWith($c, ['commerce.orders.view']);
+    $this->withSession(['active_workspace_id' => $c['workspace']->id]);
+
+    $this->actingAs($viewer)->put(route('user.commerce.orders.bulk-transition'), ['ids' => [$order->id], 'status' => 'cancelled'])->assertForbidden();
+    $this->actingAs($c['user'])->put(route('user.commerce.orders.bulk-transition'), ['ids' => [$foreign->id], 'status' => 'cancelled'])->assertNotFound();
+    $this->actingAs($c['user'])->put(route('user.commerce.orders.bulk-transition'), ['ids' => [$order->id], 'status' => 'bogus'])->assertSessionHasErrors('status');
+    expect($foreign->fresh()->status)->not->toBe('cancelled');
 });
 
 it('takes stock on payment only for the lines an edited order still contains', function () {

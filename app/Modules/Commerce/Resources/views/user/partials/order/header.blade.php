@@ -4,7 +4,7 @@
         <div class="min-w-0 space-y-1">
             <p class="text-sm font-semibold text-primary">{{ $order->number }}</p>
             <h1 class="heading-3 text-title">{{ $canViewCustomer ? ($order->contact?->name ?? ($order->customer_snapshot['name'] ?? $address['name'] ?? __('Customer'))) : __('Order') }}</h1>
-            <p class="text-sm text-body">{{ __('Placed') }} {{ $order->created_at?->format('M j, Y · g:i A') }} · {{ __('Source') }}: {{ str($order->source ?? 'manual')->replace('_', ' ')->title() }}@if($order->fulfillment_type) · {{ str($order->fulfillment_type)->title() }}@endif</p>
+            <p class="text-sm text-body">{{ __('Placed') }} {{ $order->created_at?->local()->format('M j, Y · g:i A') }} · {{ __('Source') }}: {{ str($order->source ?? 'manual')->replace('_', ' ')->title() }}@if($order->fulfillment_type) · {{ str($order->fulfillment_type)->title() }}@endif</p>
             <div class="flex flex-wrap items-center gap-2 pt-1">
                 <span class="badge badge-soft">{{ str($order->status)->replace('_', ' ')->title() }}</span>
                 @if($canViewPayments)<span class="badge badge-soft">{{ __('Payment') }}: {{ str($order->payment_state)->replace('_', ' ')->title() }}</span>@endif
@@ -45,7 +45,7 @@
                     @can('commerce.orders.update')
                         <button type="button" class="order-menu-item" role="menuitem" @click="open = false; $dispatch('open-packing-slip-share', {{ Js::from(['action' => route('user.commerce.orders.packing-slip.share', $order), 'label' => $order->number]) }})"><i class="ph ph-share-network"></i> {{ __('Share packing slip on WhatsApp') }}</button>
                     @endcan
-                    @if($order->invoice_sent_at)<p class="px-3 py-2 text-xs text-body">{{ __('Invoice sent on WhatsApp') }} {{ $order->invoice_sent_at->format('M j, Y · g:i A') }}</p>@endif
+                    @if($order->invoice_sent_at)<p class="px-3 py-2 text-xs text-body">{{ __('Invoice sent on WhatsApp') }} {{ $order->invoice_sent_at->local()->format('M j, Y · g:i A') }}</p>@endif
                 </div>
             </div>
             @if($canCancel || $canDeleteOrders)
@@ -75,7 +75,7 @@
     </div>
     @if($canUpdate && $order->status === 'awaiting_payment' && $order->payment_state === 'submitted')
         <div class="flex flex-col gap-3 rounded-md border border-primary/30 bg-primary/10 p-3 text-sm text-title sm:flex-row sm:items-center sm:justify-between">
-            <p role="status"><i class="ph ph-receipt"></i> {{ __('The customer submitted payment proof. Check it and confirm the payment.') }}@if($holdExpiresAt) {{ __('Stock is held until :time.', ['time' => $holdExpiresAt->format('M j, Y · g:i A')]) }}@endif</p>
+            <p role="status"><i class="ph ph-receipt"></i> {{ __('The customer submitted payment proof. Check it and confirm the payment.') }}@if($holdExpiresAt) {{ __('Stock is held until :time.', ['time' => $holdExpiresAt->local()->format('M j, Y · g:i A')]) }}@endif</p>
             <div class="flex flex-wrap gap-2">
                 <a href="#payments" class="btn btn-outline btn-sm"><i class="ph ph-eye"></i> {{ __('Review proof') }}</a>
                 <form method="POST" action="{{ route('user.commerce.orders.transition', $order) }}">
@@ -93,7 +93,7 @@
         </div>
     @elseif($canUpdate && ($holdExpiresAt || $order->status === 'awaiting_payment'))
         <div class="flex flex-col gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-title sm:flex-row sm:items-center sm:justify-between">
-            <p role="status"><i class="ph ph-hourglass-medium"></i> {{ $holdExpiresAt ? __('Stock held for the customer until :time. The order is cancelled automatically if not paid.', ['time' => $holdExpiresAt->format('M j, Y · g:i A')]) : __('Stock is not held for this order.') }}</p>
+            <p role="status"><i class="ph ph-hourglass-medium"></i> {{ $holdExpiresAt ? __('Stock held for the customer until :time. The order is cancelled automatically if not paid.', ['time' => $holdExpiresAt->local()->format('M j, Y · g:i A')]) : __('Stock is not held for this order.') }}</p>
             <button type="button" class="btn btn-outline btn-sm" data-modal-open="extendHoldModal"><i class="ph ph-clock-clockwise"></i> {{ __('Change hold time') }}</button>
         </div>
     @endif

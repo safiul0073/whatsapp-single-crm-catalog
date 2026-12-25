@@ -266,6 +266,7 @@ Alpine.data('liveChat', (config) => {
             }
             this.stashOffer();
             this.resetTools();
+            this.helpError = '';
             this.chatError = '';
             this.profile = null;
             this.profileError = '';

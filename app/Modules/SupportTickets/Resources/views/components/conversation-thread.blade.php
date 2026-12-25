@@ -1,7 +1,7 @@
 @props(['ticket', 'replies', 'perspective' => 'user'])
 
 @php
-    $grouped = $replies->groupBy(fn ($reply) => $reply->created_at->format('Y-m-d'));
+    $grouped = $replies->groupBy(fn ($reply) => $reply->created_at->local()->format('Y-m-d'));
 @endphp
 
 <div class="space-y-6" id="conversation-thread" data-ticket-id="{{ $ticket->id }}" data-perspective="{{ $perspective }}">
@@ -12,7 +12,7 @@
             </div>
             <div class="relative flex justify-center">
                 <span class="bg-white px-3 font-mono text-[10px] text-text-muted uppercase tracking-wider">
-                    {{ \Illuminate\Support\Carbon::parse($date)->isToday() ? __('Today') : (\Illuminate\Support\Carbon::parse($date)->isYesterday() ? __('Yesterday') : \Illuminate\Support\Carbon::parse($date)->format('M j, Y')) }}
+                    {{ \Illuminate\Support\Carbon::parse($date, display_timezone())->isToday() ? __('Today') : (\Illuminate\Support\Carbon::parse($date, display_timezone())->isYesterday() ? __('Yesterday') : \Illuminate\Support\Carbon::parse($date, display_timezone())->format('M j, Y')) }}
                 </span>
             </div>
         </div>

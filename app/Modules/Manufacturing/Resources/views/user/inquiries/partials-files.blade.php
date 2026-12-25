@@ -16,7 +16,7 @@
                         @endif
                         <span class="min-w-0">
                             <span class="block truncate font-medium text-title hover:text-primary">{{ $file->original_name }}</span>
-                            <span class="block truncate text-xs text-body">{{ $kindLabels[$file->kind] ?? $file->kind }} · {{ \Illuminate\Support\Number::fileSize((int) $file->size) }} · {{ $file->uploaded_by_type === 'staff' ? ($staffNames[$file->uploaded_by_id] ?? __('Staff')) : __('Customer') }}, {{ $file->created_at->format('d M') }}</span>
+                            <span class="block truncate text-xs text-body">{{ $kindLabels[$file->kind] ?? $file->kind }} · {{ \Illuminate\Support\Number::fileSize((int) $file->size) }} · {{ $file->uploaded_by_type === 'staff' ? ($staffNames[$file->uploaded_by_id] ?? __('Staff')) : __('Customer') }}, {{ $file->created_at->local()->format('d M') }}</span>
                         </span>
                     </a>
                     @can('manufacturing.inquiries.manage')

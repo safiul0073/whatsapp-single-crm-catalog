@@ -22,7 +22,7 @@
         <div class="text-right text-sm">
             <p class="font-medium">{{ $order->number }}</p>
             <p class="text-xs text-body">{{ $order->invoice_number }}</p>
-            <p class="text-body">{{ $order->created_at->format('M j, Y · g:i A') }}</p>
+            <p class="text-body">{{ $order->created_at->local()->format('M j, Y · g:i A') }}</p>
         </div>
     </header>
 
@@ -98,7 +98,7 @@
                 <div class="flex items-start justify-between gap-3 text-sm">
                     <div>
                         <p class="font-medium">{{ str($payment->method)->replace('_', ' ')->title() }}</p>
-                        <p class="text-xs text-body">{{ $payment->recorded_at->format('M j, g:i A') }} · {{ $payment->staff?->name ?? __('Staff') }}@if($payment->reference) · {{ $payment->reference }}@endif</p>
+                        <p class="text-xs text-body">{{ $payment->recorded_at->local()->format('M j, g:i A') }} · {{ $payment->staff?->name ?? __('Staff') }}@if($payment->reference) · {{ $payment->reference }}@endif</p>
                         @if($payment->tendered_amount !== null)<p class="text-xs text-body">{{ __('Cash received') }} {{ $money($payment->tendered_amount) }} · {{ __('Change') }} {{ $money($payment->change_amount) }}</p>@endif
                     </div>
                     <p class="shrink-0 tabular-nums">{{ $money($payment->amount) }}</p>

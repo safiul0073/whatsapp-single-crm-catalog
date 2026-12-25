@@ -18,7 +18,7 @@
                         @else
                             {{ __('Former customer') }}
                         @endif
-                    @endif · {{ $idea->created_at->format('M j, Y') }}
+                    @endif · {{ $idea->created_at->local()->format('M j, Y') }}
                 </p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -172,7 +172,7 @@
                             <ol class="space-y-3 border-t border-border-soft pt-4">
                                 @foreach($idea->updates as $update)
                                     <li class="text-sm">
-                                        <p class="font-medium text-title">{{ $stages[$update->stage] }} <span class="font-normal text-body">· {{ $update->created_at->format('M j, Y') }}@if($update->notified) · {{ __('customers told') }}@endif</span></p>
+                                        <p class="font-medium text-title">{{ $stages[$update->stage] }} <span class="font-normal text-body">· {{ $update->created_at->local()->format('M j, Y') }}@if($update->notified) · {{ __('customers told') }}@endif</span></p>
                                         @if($update->message)<p class="whitespace-pre-line break-words text-body">{{ $update->message }}</p>@endif
                                     </li>
                                 @endforeach

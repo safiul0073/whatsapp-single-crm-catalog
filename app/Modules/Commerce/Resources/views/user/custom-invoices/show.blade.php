@@ -14,9 +14,9 @@
                     <x-ui.badge :variant="$statusVariant[$invoice->status] ?? 'secondary'">{{ __(ucfirst($invoice->status)) }}</x-ui.badge>
                 </h1>
                 <p class="mt-1 text-sm text-body">
-                    {{ __('Created :date', ['date' => $invoice->created_at->format('d M Y')]) }}
-                    @if ($invoice->sent_at) · {{ __('Sent on WhatsApp :date', ['date' => $invoice->sent_at->format('d M Y H:i')]) }} @endif
-                    @if ($invoice->paid_at) · {{ __('Paid :date', ['date' => $invoice->paid_at->format('d M Y')]) }} @endif
+                    {{ __('Created :date', ['date' => $invoice->created_at->local()->format('d M Y')]) }}
+                    @if ($invoice->sent_at) · {{ __('Sent on WhatsApp :date', ['date' => $invoice->sent_at->local()->format('d M Y H:i')]) }} @endif
+                    @if ($invoice->paid_at) · {{ __('Paid :date', ['date' => $invoice->paid_at->local()->format('d M Y')]) }} @endif
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">

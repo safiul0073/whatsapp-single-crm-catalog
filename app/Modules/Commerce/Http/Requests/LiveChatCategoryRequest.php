@@ -2,7 +2,9 @@
 
 namespace App\Modules\Commerce\Http\Requests;
 
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 
 class LiveChatCategoryRequest extends FormRequest
 {
@@ -17,8 +19,12 @@ class LiveChatCategoryRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Slugs identify categories, so a name needs at least one letter or digit.
-            'name' => ['required', 'string', 'max:60', 'regex:/[A-Za-z0-9]/'],
+            'name' => ['required', 'string', 'max:60', function (string $attribute, mixed $value, Closure $fail): void {
+                // Slugs identify categories. Bengali and Arabic letters make one too; emoji alone does not.
+                if (Str::slug((string) $value) === '') {
+                    $fail(__('Use letters or numbers in the category name.'));
+                }
+            }],
             'on' => ['required', 'boolean'],
         ];
     }

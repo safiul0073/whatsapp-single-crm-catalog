@@ -45,7 +45,7 @@
                             <tr class="border-t border-neutral-200 align-top" data-tiktok-post="{{ $post->id }}">
                                 <td class="py-2 pr-3">
                                     <p class="text-heading">{{ $post->title ? str($post->title)->limit(100) : __('(no caption)') }}</p>
-                                    <p class="text-xs text-body">{{ $post->created_at->toDayDateTimeString() }}</p>
+                                    <p class="text-xs text-body">{{ $post->created_at->local()->toDayDateTimeString() }}</p>
                                     @if ($post->fail_reason)
                                         <p class="mt-1 text-xs text-error">{{ $post->fail_reason }}</p>
                                     @endif

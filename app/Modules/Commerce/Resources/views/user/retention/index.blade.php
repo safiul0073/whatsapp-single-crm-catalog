@@ -79,7 +79,7 @@
                         <dl class="retention-facts">
                             <div>
                                 <dt>{{ __('Last order') }}</dt>
-                                <dd title="{{ $row['last_order']->format('M j, Y') }}">{{ $row['last_order']->diffForHumans() }}</dd>
+                                <dd title="{{ $row['last_order']->local()->format('M j, Y') }}">{{ $row['last_order']->diffForHumans() }}</dd>
                             </div>
                             <div>
                                 <dt>{{ trans_choice(':count order|:count orders', $row['orders'], ['count' => number_format($row['orders'])]) }}</dt>
@@ -99,7 +99,7 @@
                             </div>
                             <div>
                                 <dt>{{ __('Next follow-up') }}</dt>
-                                <dd>{{ $row['task']?->due_at?->format('M j') ?? '–' }}</dd>
+                                <dd>{{ $row['task']?->due_at?->local()->format('M j') ?? '–' }}</dd>
                             </div>
                         </dl>
                         <div class="flex flex-wrap items-start gap-2">
@@ -114,7 +114,7 @@
                                         <input type="hidden" name="contact_id" value="{{ $row['contact_id'] }}">
                                         <input type="hidden" name="priority" value="normal">
                                         <input type="text" name="title" required maxlength="255" value="{{ __('Contact :name', ['name' => $row['name']]) }}" class="form-input" aria-label="{{ __('What to do') }}">
-                                        <input type="datetime-local" name="due_at" required value="{{ now()->addDay()->setTime(10, 0)->format('Y-m-d\TH:i') }}" class="form-input" aria-label="{{ __('When') }}">
+                                        <input type="datetime-local" name="due_at" required value="{{ now()->local()->addDay()->setTime(10, 0)->format('Y-m-d\TH:i') }}" class="form-input" aria-label="{{ __('When') }}">
                                         <button type="submit" class="btn btn-sm btn-primary">{{ __('Save reminder') }}</button>
                                     </form>
                                 </details>

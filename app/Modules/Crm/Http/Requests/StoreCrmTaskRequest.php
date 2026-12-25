@@ -8,6 +8,11 @@ use Illuminate\Validation\Rule;
 
 class StoreCrmTaskRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['due_at' => utc_date($this->input('due_at'))]);
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->can('crm.manage') ?? false;

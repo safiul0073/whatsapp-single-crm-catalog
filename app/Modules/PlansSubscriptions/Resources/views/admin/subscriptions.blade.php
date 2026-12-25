@@ -56,10 +56,10 @@
                                     </div>
                                 </td>
                                 <td data-th="{{ __('Period') }}" class="text-sm text-neutral-600">
-                                    <p>{{ __('Starts') }}: {{ $subscription->starts_at?->format('M d, Y') ?? __('Not set') }}</p>
-                                    <p>{{ __('Renews') }}: {{ $subscription->renews_at?->format('M d, Y') ?? __('Not set') }}</p>
+                                    <p>{{ __('Starts') }}: {{ $subscription->starts_at?->local()->format('M d, Y') ?? __('Not set') }}</p>
+                                    <p>{{ __('Renews') }}: {{ $subscription->renews_at?->local()->format('M d, Y') ?? __('Not set') }}</p>
                                     @if ($subscription->ends_at)
-                                        <p>{{ __('Ends') }}: {{ $subscription->ends_at->format('M d, Y') }}</p>
+                                        <p>{{ __('Ends') }}: {{ $subscription->ends_at->local()->format('M d, Y') }}</p>
                                     @endif
                                 </td>
                                 <td data-th="{{ __('Usage') }}">

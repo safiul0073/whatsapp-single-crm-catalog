@@ -180,9 +180,9 @@
                                                 <span class="badge badge-light">{{ __('Expired') }}</span>
                                             @endif
                                         </td>
-                                        <td class="px-4 py-3 text-body">{{ $optin->opted_in_at?->toFormattedDateString() ?? '—' }}</td>
+                                        <td class="px-4 py-3 text-body">{{ $optin->opted_in_at?->local()->toFormattedDateString() ?? '—' }}</td>
                                         <td class="px-4 py-3 text-body">{{ $optin->frequency ? ucfirst(strtolower($optin->frequency)) : '—' }}</td>
-                                        <td class="px-4 py-3 text-body">{{ $optin->expires_at?->toFormattedDateString() ?? '—' }}</td>
+                                        <td class="px-4 py-3 text-body">{{ $optin->expires_at?->local()->toFormattedDateString() ?? '—' }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

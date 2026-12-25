@@ -80,7 +80,7 @@
                             <td class="px-4 py-3">{{ $refund->referrer?->contact?->name ?? __('No referrer') }}</td>
                             <td class="px-4 py-3 font-semibold">{{ $refund->currency }} {{ $money($refund->amount_minor) }}</td>
                             <td class="px-4 py-3"><span class="rounded-full px-2 py-0.5 font-semibold {{ $badge($refund->status) }}">{{ $labels[$refund->status] ?? $refund->status }}</span></td>
-                            <td class="px-4 py-3 text-slate-500">{{ $refund->created_at?->format('d M Y H:i') }}</td>
+                            <td class="px-4 py-3 text-slate-500">{{ $refund->created_at?->local()->format('d M Y H:i') }}</td>
                             <td class="px-4 py-3 text-right"><a href="{{ route('user.commerce.refunds.show', $refund->id) }}" class="font-semibold text-emerald-700 hover:underline dark:text-emerald-300">{{ __('Open') }}</a></td>
                         </tr>
                     @empty

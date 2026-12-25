@@ -132,7 +132,7 @@
                                 <td class="px-4 py-3 font-semibold">{{ $entry->currency }} {{ $money($entry->amount_minor) }}@if($entry->order && \App\Modules\Commerce\Services\OrderMoney::minor($entry->order->total, $precision) !== $entry->amount_minor)<span class="block font-normal text-amber-600">{{ __('Order total :amount', ['amount' => $money(\App\Modules\Commerce\Services\OrderMoney::minor($entry->order->total, $precision))]) }}</span>@endif</td>
                                 <td class="px-4 py-3">{{ $entry->transaction_id }}</td>
                                 <td class="px-4 py-3"><span class="rounded-full px-2 py-0.5 font-semibold {{ $badge($entry->status) }}">{{ $statusNames[$entry->status] ?? $entry->status }}</span>@if($entry->decided_by_type)<span class="block text-slate-400 mt-1">{{ $entry->decided_by_type === 'receiver' ? __('by receiver') : __('by store') }}</span>@endif @if($entry->note)<span class="block text-slate-400 mt-1">{{ $entry->note }}</span>@endif</td>
-                                <td class="px-4 py-3 text-slate-500">{{ $entry->created_at?->format('d M Y h:i A') }}</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $entry->created_at?->local()->format('d M Y h:i A') }}</td>
                                 <td class="px-4 py-3">
                                     @if($canManage && $entry->status === 'pending')
                                         <form method="POST" action="{{ route('user.commerce.receivers.entries.decide', $entry) }}" class="flex flex-wrap gap-1.5">
@@ -166,7 +166,7 @@
                                 <td class="px-4 py-3">{{ $settlement->method }}</td>
                                 <td class="px-4 py-3">{{ $settlement->reference }}@if($settlement->note)<span class="block text-slate-400">{{ $settlement->note }}</span>@endif @if($settlement->proof_path)<a href="{{ route('user.commerce.receivers.settlements.proof', $settlement) }}" target="_blank" rel="noopener" class="block text-emerald-600 hover:underline">{{ __('View proof') }}</a>@endif</td>
                                 <td class="px-4 py-3"><span class="rounded-full px-2 py-0.5 font-semibold {{ $badge($settlement->status) }}">{{ $statusNames[$settlement->status] ?? $settlement->status }}</span></td>
-                                <td class="px-4 py-3 text-slate-500">{{ $settlement->created_at?->format('d M Y h:i A') }}@if($settlement->received_at)<span class="block">{{ __('Received :date', ['date' => $settlement->received_at->format('d M Y')]) }}</span>@endif</td>
+                                <td class="px-4 py-3 text-slate-500">{{ $settlement->created_at?->local()->format('d M Y h:i A') }}@if($settlement->received_at)<span class="block">{{ __('Received :date', ['date' => $settlement->received_at->local()->format('d M Y')]) }}</span>@endif</td>
                                 <td class="px-4 py-3">
                                     @if($canManage && $settlement->status === 'sent')
                                         <form method="POST" action="{{ route('user.commerce.receivers.settlements.received', $settlement) }}">

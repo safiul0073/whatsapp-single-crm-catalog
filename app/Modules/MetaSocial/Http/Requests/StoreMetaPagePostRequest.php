@@ -8,6 +8,11 @@ use Illuminate\Validation\Rule;
 
 class StoreMetaPagePostRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['scheduled_at' => utc_date($this->input('scheduled_at'))]);
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->can('meta-social.publish') ?? false;

@@ -5,7 +5,7 @@
     <section id="edit-request" class="space-y-3 rounded-md border border-primary/30 bg-primary/10 p-4 text-sm text-title" aria-label="{{ __('Customer edit request') }}">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="flex items-center gap-2 font-semibold"><i class="ph ph-pencil-simple-line"></i> {{ __('Customer edit request') }} · {{ $editRequest->reference }}</h2>
-            <span class="text-xs text-body">{{ $editRequest->created_at?->format('M j, Y · g:i A') }}</span>
+            <span class="text-xs text-body">{{ $editRequest->created_at?->local()->format('M j, Y · g:i A') }}</span>
         </div>
 
         @if($editRequest->customer_note)
@@ -45,7 +45,7 @@
                     <dd class="font-semibold tabular-nums {{ $editDifference > 0 ? 'text-warning' : ($editDifference < 0 ? 'text-error' : '') }}">{{ $money(abs($editDifference)) }}</dd>
                 </div>
             </dl>
-            <p class="text-xs text-body">{{ __('Edited by the customer on :time.', ['time' => $editRequest->used_at?->format('M j, Y · g:i A')]) }}</p>
+            <p class="text-xs text-body">{{ __('Edited by the customer on :time.', ['time' => $editRequest->used_at?->local()->format('M j, Y · g:i A')]) }}</p>
         @endif
     </section>
 @endif

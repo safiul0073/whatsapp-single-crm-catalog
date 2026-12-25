@@ -88,7 +88,7 @@
                     <tbody class="divide-y divide-neutral-100 bg-neutral-0">
                         @forelse ($logs as $log)
                             <tr>
-                                <td class="whitespace-nowrap px-5 py-4 text-sm text-neutral-500">{{ $log->created_at?->format('M d, H:i') }}</td>
+                                <td class="whitespace-nowrap px-5 py-4 text-sm text-neutral-500">{{ $log->created_at?->local()->format('M d, H:i') }}</td>
                                 <td class="px-5 py-4 text-sm font-semibold text-neutral-950">{{ $log->workspace?->name ?? __('Platform') }}</td>
                                 <td class="px-5 py-4 text-sm text-neutral-600">
                                     {{ $log->user?->name ?? __('System') }}

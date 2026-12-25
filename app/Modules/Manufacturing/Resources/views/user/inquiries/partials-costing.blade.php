@@ -112,7 +112,7 @@
                     <span class="text-body">{{ __('Cost :cost / pc', ['cost' => $money($costing->unit_cost_minor)]) }}</span>
                     <span class="text-body">{{ __('Margin :percent%', ['percent' => (float) $costing->margin_percent]) }}</span>
                     <span class="font-semibold text-title">{{ __('Price :price / pc', ['price' => $money($costing->unit_price_minor)]) }}</span>
-                    <span class="ml-auto text-xs text-neutral-500">{{ $costing->author?->name ?? '—' }}, {{ $costing->created_at->format('d M') }}</span>
+                    <span class="ml-auto text-xs text-neutral-500">{{ $costing->author?->name ?? '—' }}, {{ $costing->created_at->local()->format('d M') }}</span>
                 </summary>
                 <div class="space-y-3 border-t border-border-soft p-3">
                     <div class="overflow-x-auto">

@@ -19,7 +19,7 @@ class PasswordChangedNotification extends BaseTemplateNotification
     protected function templateVariables(): array
     {
         return [
-            'changed_at' => now()->format('M d, Y \a\t H:i'),
+            'changed_at' => now()->local()->format('M d, Y \a\t H:i'),
         ];
     }
 

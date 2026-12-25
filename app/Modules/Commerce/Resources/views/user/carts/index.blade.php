@@ -90,8 +90,8 @@
                                 <td class="px-4 py-2.5 text-right tabular-nums">{{ number_format($cart->items_count) }}</td>
                                 <td class="px-4 py-2.5 text-right font-semibold tabular-nums">{{ number_format((int) $cart->pieces) }}</td>
                                 <td class="px-4 py-2.5 text-right tabular-nums">{{ $currency }} {{ number_format((float) $values[$cart->id], $precision) }}</td>
-                                <td class="px-4 py-2.5 text-xs text-body" title="{{ $cart->last_changed->format('M j, Y H:i') }}">{{ $cart->last_changed->diffForHumans() }}</td>
-                                <td class="px-4 py-2.5 text-xs text-body">{{ $cart->expires_at->format('M j, Y') }}</td>
+                                <td class="px-4 py-2.5 text-xs text-body" title="{{ $cart->last_changed->local()->format('M j, Y H:i') }}">{{ $cart->last_changed->diffForHumans() }}</td>
+                                <td class="px-4 py-2.5 text-xs text-body">{{ $cart->expires_at->local()->format('M j, Y') }}</td>
                                 <td class="px-4 py-2.5 text-right">
                                     <a href="{{ route('user.commerce.carts.show', $cart) }}" class="btn btn-sm btn-outline">{{ $openLabel }}</a>
                                 </td>

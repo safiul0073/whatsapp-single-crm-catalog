@@ -95,7 +95,7 @@ class SubscriptionController extends Controller implements HasMiddleware
     {
         $subscription = $this->manager->extend($subscription, $request->integer('days'), $request->user('admin'), $request->input('note'));
 
-        return back()->with('success', __('Subscription extended until :date.', ['date' => $subscription->renews_at?->format('M d, Y')]));
+        return back()->with('success', __('Subscription extended until :date.', ['date' => $subscription->renews_at?->local()->format('M d, Y')]));
     }
 
     public function cancel(CancelSubscriptionRequest $request, Subscription $subscription): RedirectResponse

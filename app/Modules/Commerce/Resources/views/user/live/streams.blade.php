@@ -71,9 +71,9 @@
                                                 <div class="font-semibold text-title">{{ $stream->title }}</div>
                                                 <div class="text-[11px] text-body">/live/{{ $stream->slug }}</div>
                                                 @if($stream->started_at)
-                                                    <div class="text-[11px] text-neutral-400">{{ __('Started') }} {{ $stream->started_at->format('M d, Y H:i') }}</div>
+                                                    <div class="text-[11px] text-neutral-400">{{ __('Started') }} {{ $stream->started_at->local()->format('M d, Y H:i') }}</div>
                                                 @elseif($stream->scheduled_at)
-                                                    <div class="text-[11px] text-neutral-400">{{ __('Scheduled') }} {{ $stream->scheduled_at->format('M d, Y H:i') }}</div>
+                                                    <div class="text-[11px] text-neutral-400">{{ __('Scheduled') }} {{ $stream->scheduled_at->local()->format('M d, Y H:i') }}</div>
                                                 @endif
                                             </td>
                                             <td class="py-3.5 px-3 space-y-1">

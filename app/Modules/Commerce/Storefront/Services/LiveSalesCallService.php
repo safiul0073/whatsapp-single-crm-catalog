@@ -101,11 +101,14 @@ class LiveSalesCallService
 
     public function decline(LiveSalesCall $call): LiveSalesCall
     {
-        abort_unless($call->effectiveStatus() === LiveSalesCall::RINGING, 409, 'This call is no longer ringing.');
-        $call->update(['status' => LiveSalesCall::DECLINED, 'ended_at' => now()]);
-        $this->broadcastState($call);
+        return DB::transaction(function () use ($call): LiveSalesCall {
+            $locked = LiveSalesCall::query()->lockForUpdate()->findOrFail($call->id);
+            abort_unless($locked->effectiveStatus() === LiveSalesCall::RINGING, 409, 'This call is no longer ringing.');
+            $locked->update(['status' => LiveSalesCall::DECLINED, 'ended_at' => now()]);
+            $this->broadcastState($locked);
 
-        return $call;
+            return $locked;
+        });
     }
 
     public function end(LiveSalesCall $call): LiveSalesCall
@@ -242,6 +245,8 @@ class LiveSalesCallService
     private function open(StorefrontVisitor $visitor, string $direction, string $media, ?int $agentId): LiveSalesCall
     {
         return DB::transaction(function () use ($visitor, $direction, $media, $agentId): LiveSalesCall {
+            // Both sides can press call at the same moment; the second one waits here and is refused.
+            StorefrontVisitor::query()->whereKey($visitor->id)->lockForUpdate()->first();
             LiveSalesCall::query()->where('visitor_id', $visitor->id)->where('status', LiveSalesCall::ACCEPTED)->get()
                 ->filter(fn (LiveSalesCall $old): bool => ! $old->isLive())->each(fn (LiveSalesCall $old) => $this->end($old));
             abort_if($this->current($visitor) !== null, 409, 'A call with this visitor is already in progress.');

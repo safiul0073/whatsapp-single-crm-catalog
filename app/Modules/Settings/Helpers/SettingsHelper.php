@@ -35,6 +35,31 @@ if (! function_exists('format_date')) {
             $format .= ' \a\t h:i A';
         }
 
-        return $date->format($format);
+        return Carbon::instance($date)->timezone(display_timezone())->format($format);
+    }
+}
+
+if (! function_exists('display_timezone')) {
+    /**
+     * The signed-in person's timezone. Times are stored in UTC and shown in this one.
+     */
+    function display_timezone(): string
+    {
+        return (string) config('app.display_timezone', config('app.timezone'));
+    }
+}
+
+if (! function_exists('utc_date')) {
+    /**
+     * Reads a date typed in the signed-in person's timezone as UTC. A date that names its own
+     * timezone keeps it; anything unreadable is returned as it is, for validation to refuse.
+     */
+    function utc_date(mixed $date): mixed
+    {
+        if (! is_string($date) || blank($date)) {
+            return $date;
+        }
+
+        return rescue(fn (): string => Carbon::parse($date, display_timezone())->utc()->toDateTimeString(), $date, report: false);
     }
 }

@@ -1,5 +1,6 @@
 <x-layouts.user :title="__('Commerce orders')">
     @php
+        $canBulkOrders = $canDeleteOrders || (auth()->user()?->can('commerce.orders.update') ?? false);
         $currentStatus = request('status', '');
         $awaitingCount = ($statusCounts->get('awaiting_payment', 0) ?? 0) + ($statusCounts->get('quoted', 0) ?? 0) + ($statusCounts->get('needs_details', 0) ?? 0);
         $processingCount = ($statusCounts->get('processing', 0) ?? 0) + ($statusCounts->get('packed', 0) ?? 0);
@@ -211,18 +212,11 @@
                             <span x-text="{{ Js::from(__('Share packing slips')) }} + ' (' + selected.length + ')'"></span>
                         </button>
                     @endcan
-                    @if($canDeleteOrders)
-                        <form method="POST" action="{{ route('user.commerce.orders.bulk-destroy') }}" x-show="selected.length > 0" x-cloak>
-                            @csrf
-                            @method('DELETE')
-                            <template x-for="id in selected" :key="id">
-                                <input type="hidden" name="ids[]" :value="id">
-                            </template>
-                            <button type="submit" class="btn btn-sm btn-outline text-error hover:border-error hover:text-error" data-confirm data-confirm-title="{{ __('Delete selected orders?') }}" data-confirm-message="{{ __('The selected orders disappear from your lists and reports and stock they hold is released. Paid, shipped and completed orders are included. This cannot be undone from the dashboard.') }}" data-confirm-button="{{ __('Delete') }}" data-confirm-variant="danger">
-                                <i class="ph ph-trash"></i>
-                                <span x-text="'{{ __('Delete selected') }} (' + selected.length + ')'"></span>
-                            </button>
-                        </form>
+                    @if($canBulkOrders)
+                        <button type="button" class="btn btn-sm btn-outline" x-show="selected.length > 0" x-cloak data-modal-open="bulkOrdersModal">
+                            <i class="ph ph-stack"></i>
+                            <span x-text="{{ Js::from(__('Bulk actions')) }} + ' (' + selected.length + ')'"></span>
+                        </button>
                     @endif
                     @if($orders->total() > 0)
                         {{ __('Showing') }} <span class="font-semibold text-title">{{ $orders->firstItem() }}</span>–<span class="font-semibold text-title">{{ $orders->lastItem() }}</span> {{ __('of') }} <span class="font-semibold text-title">{{ $orders->total() }}</span>
@@ -237,7 +231,7 @@
                 <table class="w-full min-w-[860px] text-left text-sm border-collapse">
                     <thead>
                         <tr class="border-b border-border-soft bg-neutral-50/75 text-xs font-semibold uppercase tracking-wider text-neutral-600">
-                            @if($canDeleteOrders)
+                            @if($canBulkOrders)
                                 <th class="w-10 py-3 px-4">
                                     <input type="checkbox" class="app-checkbox" :checked="allSelected()" @change="toggleAll($event)" aria-label="{{ __('Select all orders') }}">
                                 </th>
@@ -290,7 +284,7 @@
                                 };
                             @endphp
                             <tr class="hover:bg-neutral-50/70 transition-colors">
-                                @if($canDeleteOrders)
+                                @if($canBulkOrders)
                                     <td class="py-3 px-4">
                                         <input type="checkbox" class="app-checkbox" value="{{ $order->id }}" x-model="selected" aria-label="{{ __('Select order :number', ['number' => $order->number]) }}">
                                     </td>
@@ -406,11 +400,11 @@
 
                                 {{-- Received Date --}}
                                 <td class="py-3 px-4">
-                                    <div class="text-xs font-medium text-title" title="{{ $order->created_at?->format('M j, Y · g:i A') }}">
+                                    <div class="text-xs font-medium text-title" title="{{ $order->created_at?->local()->format('M j, Y · g:i A') }}">
                                         {{ $order->created_at?->diffForHumans() }}
                                     </div>
                                     <div class="text-[11px] text-neutral-400">
-                                        {{ $order->created_at?->format('M j, Y') }}
+                                        {{ $order->created_at?->local()->format('M j, Y') }}
                                     </div>
                                 </td>
 
@@ -506,7 +500,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ ($canDeleteOrders ? 9 : 8) + (auth()->user()?->canAny(['inbox.view', 'inbox.assigned_only']) ? 1 : 0) }}" class="p-12 text-center">
+                                <td colspan="{{ ($canBulkOrders ? 9 : 8) + (auth()->user()?->canAny(['inbox.view', 'inbox.assigned_only']) ? 1 : 0) }}" class="p-12 text-center">
                                     <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-neutral-100 text-neutral-400 mb-3">
                                         <i class="ph ph-shopping-bag text-2xl"></i>
                                     </div>
@@ -541,6 +535,7 @@
             @endif
         </section>
 
+        @if($canBulkOrders)@include('commerce::user.partials.order.bulk-actions-modal')@endif
         @include('commerce::user.partials.order.modal-message')
         @can('commerce.orders.update')@include('commerce::user.partials.order.share-packing-slip-modal')@endcan
         @can('commerce.orders.update')@include('commerce::user.partials.order.cancel-unpaid-modal')@endcan

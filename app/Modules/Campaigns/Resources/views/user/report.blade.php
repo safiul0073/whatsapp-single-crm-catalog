@@ -25,7 +25,7 @@
                     <h2 class="heading-2">{{ $campaign->name }}</h2>
                     <span class="badge badge-{{ $campaign->status->badgeClass() }}">{{ ucfirst($campaign->status->value) }}</span>
                 </div>
-                <p class="m-text mt-1">{{ ucfirst($campaign->provider) }} &middot; {{ $campaign->channelAccount?->name ?? '-' }} &middot; {{ $campaign->scheduled_at?->toDateTimeString() ?? $campaign->created_at?->toDateTimeString() }}</p>
+                <p class="m-text mt-1">{{ ucfirst($campaign->provider) }} &middot; {{ $campaign->channelAccount?->name ?? '-' }} &middot; {{ $campaign->scheduled_at?->local()->toDateTimeString() ?? $campaign->created_at?->local()->toDateTimeString() }}</p>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -159,7 +159,7 @@
                                     {{ ucfirst(str_replace('_', ' ', $recipient->status?->value ?? 'pending')) }}
                                 </span>
                             </span>
-                            <span class="text-xs">{{ $recipient->sent_at?->toDateTimeString() ?? '-' }}</span>
+                            <span class="text-xs">{{ $recipient->sent_at?->local()->toDateTimeString() ?? '-' }}</span>
                             <span class="text-xs text-error">{{ $recipient->error_message ?? '-' }}</span>
                         </div>
                     @empty

@@ -94,8 +94,8 @@
                             <i class="ph ph-calendar w-3.5 h-3.5 text-text-muted"></i>
                             {{ __('Opened On') }}
                         </p>
-                        <p class="font-body text-[13.5px] font-medium text-text-strong">{{ $ticket->created_at->format('M j, Y') }}</p>
-                        <p class="font-mono text-[11px] text-text-muted mt-0.5">{{ $ticket->created_at->format('g:i A') }} ({{ $ticket->created_at->diffForHumans() }})</p>
+                        <p class="font-body text-[13.5px] font-medium text-text-strong">{{ $ticket->created_at->local()->format('M j, Y') }}</p>
+                        <p class="font-mono text-[11px] text-text-muted mt-0.5">{{ $ticket->created_at->local()->format('g:i A') }} ({{ $ticket->created_at->diffForHumans() }})</p>
                     </div>
 
                     <div class="border-t border-border-soft/60 pt-3">
@@ -103,8 +103,8 @@
                             <i class="ph ph-clock w-3.5 h-3.5 text-text-muted"></i>
                             {{ __('Last Updated') }}
                         </p>
-                        <p class="font-body text-[13.5px] font-medium text-text-strong">{{ $ticket->updated_at->format('M j, Y') }}</p>
-                        <p class="font-mono text-[11px] text-text-muted mt-0.5">{{ $ticket->updated_at->format('g:i A') }} ({{ $ticket->updated_at->diffForHumans() }})</p>
+                        <p class="font-body text-[13.5px] font-medium text-text-strong">{{ $ticket->updated_at->local()->format('M j, Y') }}</p>
+                        <p class="font-mono text-[11px] text-text-muted mt-0.5">{{ $ticket->updated_at->local()->format('g:i A') }} ({{ $ticket->updated_at->diffForHumans() }})</p>
                     </div>
 
                     <div class="border-t border-border-soft/60 pt-3 flex items-center justify-between">

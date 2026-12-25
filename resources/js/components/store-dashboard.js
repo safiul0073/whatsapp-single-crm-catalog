@@ -12,6 +12,23 @@ function chartOptions(config, width) {
     const compact = (value) => Number(value).toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 });
     const highest = Math.max(0, ...config.series.flatMap((series) => series.data));
 
+    if (config.horizontal) {
+        const shorten = (label) => (typeof label === 'string' && label.length > 20 ? `${label.slice(0, 19)}…` : label);
+
+        return {
+            chart: { type: 'bar', height: 190, fontFamily: 'Inter, sans-serif', toolbar: { show: false }, background: 'transparent' },
+            series: config.series,
+            colors: [ACCENT],
+            plotOptions: { bar: { horizontal: true, barHeight: `${Math.min(60, config.labels.length * 12)}%`, borderRadius: 4, borderRadiusApplication: 'end', dataLabels: { position: 'top' } } },
+            dataLabels: { enabled: true, formatter: count, textAnchor: 'start', offsetX: 16, style: { colors: [theme.text], fontSize: '12px' } },
+            grid: { show: false, padding: { top: -12, bottom: -4, left: 4, right: 40 } },
+            tooltip: { theme: isDark ? 'dark' : 'light', y: { formatter: count } },
+            xaxis: { categories: config.labels, axisBorder: { show: false }, axisTicks: { show: false }, labels: { show: false } },
+            // The spare width past the longest bar keeps its count readable.
+            yaxis: { min: 0, max: highest * 1.2, labels: { maxWidth: 160, formatter: shorten, style: { colors: theme.text, fontSize: '12px' } } },
+        };
+    }
+
     return {
         chart: { type: config.type, height: 190, fontFamily: 'Inter, sans-serif', toolbar: { show: false }, zoom: { enabled: false }, background: 'transparent' },
         series: config.series,

@@ -23,7 +23,7 @@
             @if ($sample->request_notes)<p class="text-body">{{ __('Request: :notes', ['notes' => $sample->request_notes]) }}</p>@endif
             @if ($sample->staff_note)<p class="text-body">{{ __('Your note: :note', ['note' => $sample->staff_note]) }}</p>@endif
             @if ($sample->customer_feedback)<p class="text-title">{{ __('Customer: :feedback', ['feedback' => $sample->customer_feedback]) }}</p>@endif
-            @if ($sample->courier || $sample->tracking_number)<p class="text-body">{{ __('Sent with :courier', ['courier' => trim($sample->courier.' '.$sample->tracking_number)]) }}@if ($sample->dispatched_at) · {{ $sample->dispatched_at->format('d M Y') }}@endif</p>@endif
+            @if ($sample->courier || $sample->tracking_number)<p class="text-body">{{ __('Sent with :courier', ['courier' => trim($sample->courier.' '.$sample->tracking_number)]) }}@if ($sample->dispatched_at) · {{ $sample->dispatched_at->local()->format('d M Y') }}@endif</p>@endif
             @foreach ($sample->media as $media)
                 <a href="{{ route('user.manufacturing.inquiries.media.show', [$inquiry, $media->id]) }}" class="mr-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"><i class="ph {{ $media->isVideo() ? 'ph-video' : 'ph-image' }}"></i>{{ \Illuminate\Support\Str::limit($media->original_name, 24) }}</a>
             @endforeach

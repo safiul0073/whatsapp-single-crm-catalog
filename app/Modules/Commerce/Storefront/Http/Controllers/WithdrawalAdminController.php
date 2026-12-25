@@ -93,8 +93,8 @@ class WithdrawalAdminController extends Controller
         return CashinRequest::query()->where('workspace_id', $w)
             ->when(in_array($r->query('status'), self::STATUSES, true), fn (Builder $q) => $q->where('status', $r->query('status')))
             ->when(array_key_exists((string) $r->query('method'), CashinRequest::METHODS), fn (Builder $q) => $q->where('method', $r->query('method')))
-            ->when($r->date('from'), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()))
-            ->when($r->date('to'), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()));
+            ->when($r->date('from', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()->utc()))
+            ->when($r->date('to', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()->utc()));
     }
 
     private function back(string $tab, string $message): RedirectResponse

@@ -81,7 +81,7 @@
                             <span class="text-neutral-300">/</span>
                             <span class="text-info">{{ number_format($campaign->read_count) }}</span>
                         </span>
-                        <span class="text-xs">{{ $campaign->scheduled_at?->toDateTimeString() ?? ($campaign->created_at?->toDateTimeString() ?? '-') }}</span>
+                        <span class="text-xs">{{ $campaign->scheduled_at?->local()->toDateTimeString() ?? ($campaign->created_at?->local()->toDateTimeString() ?? '-') }}</span>
                         <span class="flex justify-end gap-1">
                             <a href="{{ route('user.campaigns.report', $campaign) }}" class="row-action" aria-label="View report for {{ $campaign->name }}" title="{{ __('View report') }}">
                                 <i class="ph ph-chart-line-up text-lg"></i>

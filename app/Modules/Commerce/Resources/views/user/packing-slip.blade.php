@@ -13,7 +13,7 @@
             <div>
                 <p class="text-xs text-body">{{ $brand['name'] }}</p>
                 <h1 class="text-lg font-semibold leading-tight">{{ __('Packing slip') }}</h1>
-                <p class="text-xs text-body">{{ $order->created_at->format('M j, Y · g:i A') }} · {{ str($order->source)->replace('_', ' ')->title() }}</p>
+                <p class="text-xs text-body">{{ $order->created_at->local()->format('M j, Y · g:i A') }} · {{ str($order->source)->replace('_', ' ')->title() }}</p>
             </div>
             <div class="text-right text-xs">
                 <p class="text-base font-semibold">{{ $order->number }}</p>

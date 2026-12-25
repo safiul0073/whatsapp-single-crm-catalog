@@ -496,7 +496,7 @@ class LiveSalesService
                 'messages' => $messages->map(fn (Message $m): array => [
                     'from' => $m->direction === 'inbound' ? 'customer' : 'bot',
                     'body' => Str::limit(self::maskSensitive((string) $m->body), 1000),
-                    'at' => $m->created_at?->format('H:i'),
+                    'at' => $m->created_at?->local()->format('H:i'),
                 ])->all(),
             ];
         }, null, report: false);

@@ -66,11 +66,11 @@
                                                         <label class="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-title">
                                                             <input type="checkbox" class="app-checkbox" name="packed" value="1" @checked($box->packed_at) data-packing-toggle>
                                                             <span>{{ __('Packed') }}</span>
-                                                            <span class="w-full pl-6 text-[10px] text-body empty:hidden" data-packed-at>@if($box->packed_at){{ $box->packed_at->format('M j, g:i A') }}@endif</span>
+                                                            <span class="w-full pl-6 text-[10px] text-body empty:hidden" data-packed-at>@if($box->packed_at){{ $box->packed_at->local()->format('M j, g:i A') }}@endif</span>
                                                         </label>
                                                     </form>
                                                 @else
-                                                    <p class="flex items-center gap-1.5 text-xs {{ $box->packed_at ? 'text-primary' : 'text-body' }}" @if($box->packed_at) title="{{ $box->packed_at->format('M j, g:i A') }}" @endif>
+                                                    <p class="flex items-center gap-1.5 text-xs {{ $box->packed_at ? 'text-primary' : 'text-body' }}" @if($box->packed_at) title="{{ $box->packed_at->local()->format('M j, g:i A') }}" @endif>
                                                         <i class="ph {{ $box->packed_at ? 'ph-check-square' : 'ph-square' }} text-sm" aria-hidden="true"></i>
                                                         {{ $box->packed_at ? __('Packed') : __('Not packed yet') }}
                                                     </p>

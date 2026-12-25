@@ -218,7 +218,7 @@
                         </div>
                         <div>
                             <dt class="s-body mb-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-400">{{ __('Submitted') }}</dt>
-                            <dd class="text-sm text-neutral-700">{{ $contactMessage->created_at->format('M j, Y g:i A') }}</dd>
+                            <dd class="text-sm text-neutral-700">{{ $contactMessage->created_at->local()->format('M j, Y g:i A') }}</dd>
                         </div>
                         <div>
                             <dt class="s-body mb-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-400">{{ __('Source') }}</dt>

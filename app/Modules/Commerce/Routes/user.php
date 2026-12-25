@@ -241,6 +241,7 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
     Route::put('orders/{order}/customer', [CommerceController::class, 'updateCustomer'])->middleware('permission:commerce.orders.customer.edit')->name('orders.customer.update');
     Route::put('orders/{order}/quote', [CommerceController::class, 'quote'])->middleware('permission:commerce.orders.update')->name('orders.quote');
     Route::put('orders/{order}/hold', [CommerceController::class, 'extendHold'])->middleware('permission:commerce.orders.update')->name('orders.hold');
+    Route::put('orders/bulk-status', [CommerceController::class, 'bulkTransitionOrders'])->middleware('permission:commerce.orders.update')->name('orders.bulk-transition');
     Route::put('orders/{order}/status', [CommerceController::class, 'transition'])->middleware('permission:commerce.orders.update')->name('orders.transition');
     Route::put('orders/{order}/edit-requests/{editRequest}', [CommerceController::class, 'decideEditRequest'])->middleware('permission:commerce.orders.update')->name('orders.edit-requests.decide');
     Route::put('orders/{order}/shipment', [CommerceController::class, 'updateShipment'])->middleware('permission:commerce.orders.update')->name('orders.shipment');

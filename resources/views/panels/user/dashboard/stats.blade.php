@@ -11,14 +11,14 @@
         </div>
         <div class="dash-stats">
             @foreach ($stats as $stat)
-                <div class="dash-stat">
+                <{{ $stat['url'] ? 'a' : 'div' }} @if ($stat['url']) href="{{ $stat['url'] }}" @endif class="dash-stat">
                     <div class="dash-stat__top">
                         <span class="dash-icon dash-icon--ok"><i class="ph {{ $stat['icon'] }}"></i></span>
                         <span class="store-trend store-trend--{{ $stat['trend']['tone'] }}">{{ $stat['trend']['text'] }}</span>
                     </div>
                     <p class="dash-stat__value">{{ $stat['value'] }}</p>
                     <p class="dash-stat__label">{{ $stat['label'] }}</p>
-                </div>
+                </{{ $stat['url'] ? 'a' : 'div' }}>
             @endforeach
         </div>
         @if ($orders && $can['money'])

@@ -239,3 +239,55 @@ it('requires live sales permissions', function (): void {
         expect($middleware($name))->toContain('permission:commerce.live-sales.manage');
     }
 });
+
+it('counts days and due follow-ups in the store timezone', function (): void {
+    $this->store->update(['timezone' => 'Asia/Dhaka']);
+    $sara = inboxCustomer($this->store, 'Sara Khan', '+14155552671');
+    $visitor = inboxVisitor($this->store, $sara);
+    // 01:00 on 6 January in Dhaka is still the 5th in UTC.
+    $this->travelTo('2027-01-05 19:00:00');
+    $visitor->forceFill(['first_seen_at' => now()])->save();
+    foreach (['2027-01-05 17:30:00', '2027-01-05 18:30:00', '2027-01-05 18:40:00'] as $at) {
+        StorefrontPageView::query()->create(['workspace_id' => $this->store->id, 'visitor_id' => $visitor->id, 'path' => '/en', 'viewed_at' => $at]);
+    }
+    $this->getJson("/dashboard/commerce/live-chat/{$visitor->id}/profile")->assertOk()
+        ->assertJsonPath('data.days_visited', 2)
+        ->assertJsonPath('data.first_seen', 'Jan 6, 2027');
+
+    $due = fn (): int => $this->getJson('/dashboard/commerce/live-chat/conversations?filter=follow_up')->assertOk()->json('counts.follow_up');
+    $task = CrmTask::query()->create(['workspace_id' => $this->store->id, 'contact_id' => $sara->contact_id, 'title' => 'Call', 'status' => 'pending', 'priority' => 'normal', 'due_at' => '2027-01-06 17:00:00']);
+    expect($due())->toBe(1);
+    $task->update(['due_at' => '2027-01-06 18:30:00']);
+    expect($due())->toBe(0);
+});
+
+it('takes category names in any script that makes a slug', function (): void {
+    $visitor = inboxVisitor($this->store, inboxCustomer($this->store, 'Sara Khan', '+14155552671'));
+    $url = "/dashboard/commerce/live-chat/{$visitor->id}/categories";
+
+    $this->postJson($url, ['name' => 'নতুন ক্রেতা', 'on' => true])->assertOk()->assertJsonPath('data.0.name', 'নতুন ক্রেতা');
+    $this->postJson($url, ['name' => 'নতুন ক্রেতা', 'on' => false])->assertOk()->assertJsonCount(0, 'data');
+    $this->postJson($url, ['name' => '🙂', 'on' => true])->assertJsonValidationErrors('name');
+});
+
+it('stores times in UTC when the agent works in another timezone', function (): void {
+    $this->agent->update(['timezone' => 'Asia/Dhaka']);
+    $this->travelTo('2027-01-05 19:00:00');
+    $sara = inboxCustomer($this->store, 'Sara Khan', '+14155552671');
+    $visitor = inboxVisitor($this->store, $sara);
+
+    // Dhaka is six hours ahead, but the visitor is online now.
+    $this->getJson('/dashboard/commerce/live-chat/conversations?filter=online')->assertOk()->assertJsonPath('counts.online', 1);
+    expect(date_default_timezone_get())->toBe('UTC');
+
+    // A typed date is in the agent's timezone; one from a script names its own.
+    $task = ['contact_id' => $sara->contact_id, 'title' => 'Call', 'priority' => 'normal'];
+    $this->postJson('/dashboard/crm/tasks', [...$task, 'due_at' => '2027-01-07T10:00'])->assertCreated();
+    $this->postJson('/dashboard/crm/tasks', [...$task, 'due_at' => '2027-01-07T04:00:00.000Z'])->assertCreated();
+    $this->postJson('/dashboard/crm/tasks', [...$task, 'due_at' => 'soon'])->assertJsonValidationErrors('due_at');
+    expect(DB::table('crm_tasks')->pluck('due_at')->all())->toBe(['2027-01-07 04:00:00', '2027-01-07 04:00:00'])
+        ->and(DB::table('crm_tasks')->value('created_at'))->toBe('2027-01-05 19:00:00')
+        ->and($visitor->first_seen_at->local()->format('M j H:i'))->toBe('Jan 6 01:00')
+        ->and($visitor->first_seen_at->format('H:i'))->toBe('19:00')
+        ->and(format_date('2027-01-05 19:00:00', true))->toContain('01:00 AM');
+});

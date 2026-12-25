@@ -7,7 +7,7 @@
     <ol class="max-h-[60vh] min-h-64 space-y-3 overflow-y-auto" x-data x-init="$el.scrollTop = $el.scrollHeight" tabindex="0" aria-label="{{ __('Conversation') }}">
         @forelse ($inquiry->messages as $message)
             @if ($loop->first || ! $message->created_at->isSameDay($inquiry->messages[$loop->index - 1]->created_at))
-                <li class="py-1 text-center text-xs font-medium text-neutral-500">{{ $message->created_at->isToday() ? __('Today') : $message->created_at->format('d M Y') }}</li>
+                <li class="py-1 text-center text-xs font-medium text-neutral-500">{{ $message->created_at->isToday() ? __('Today') : $message->created_at->local()->format('d M Y') }}</li>
             @endif
             <li class="flex {{ $message->sender_type === 'staff' ? 'justify-end' : 'justify-start' }}">
                 <div class="max-w-[85%] sm:max-w-[70%] rounded-lg px-3 py-2 text-sm {{ $message->internal ? 'border border-dashed border-warning bg-warning/15' : ($message->sender_type === 'staff' ? 'bg-primary/10' : 'bg-neutral-100') }}">
@@ -16,7 +16,7 @@
                     @foreach ($message->media as $media)
                         <a href="{{ route('user.manufacturing.inquiries.media.show', [$inquiry, $media->id]) }}" class="mt-1 flex items-center gap-1 text-xs text-primary hover:underline"><i class="ph ph-paperclip"></i><span class="truncate">{{ $media->original_name }}</span></a>
                     @endforeach
-                    <p class="mt-1 text-xs text-neutral-500">{{ $message->sender_type === 'staff' ? ($staffNames[$message->sender_id] ?? __('Staff')) : ($inquiry->contact?->name ?? __('Customer')) }} · {{ $message->created_at->format('H:i') }}</p>
+                    <p class="mt-1 text-xs text-neutral-500">{{ $message->sender_type === 'staff' ? ($staffNames[$message->sender_id] ?? __('Staff')) : ($inquiry->contact?->name ?? __('Customer')) }} · {{ $message->created_at->local()->format('H:i') }}</p>
                 </div>
             </li>
         @empty

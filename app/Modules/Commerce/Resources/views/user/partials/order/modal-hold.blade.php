@@ -4,7 +4,7 @@
             @csrf
             @method('PUT')
             <p class="text-sm text-body">
-                {{ $holdExpiresAt ? __('Stock is currently held until :time.', ['time' => $holdExpiresAt->format('M j, Y · g:i A')]) : __('Stock is not held right now. Saving holds it again.') }}
+                {{ $holdExpiresAt ? __('Stock is currently held until :time.', ['time' => $holdExpiresAt->local()->format('M j, Y · g:i A')]) : __('Stock is not held right now. Saving holds it again.') }}
                 {{ __('The order is cancelled automatically if it is not paid by the new time.') }}
             </p>
             <div class="flex gap-2" role="radiogroup">
@@ -25,7 +25,7 @@
             </div>
             <div x-show="mode === 'until'" x-cloak>
                 <label for="hold_until" class="form-label">{{ __('Hold until') }}</label>
-                <input id="hold_until" type="datetime-local" name="until" class="form-input" value="{{ old('until', $holdExpiresAt?->format('Y-m-d\\TH:i')) }}" min="{{ now()->format('Y-m-d\\TH:i') }}" max="{{ now()->addDays(30)->format('Y-m-d\\TH:i') }}" :disabled="mode !== 'until'" required>
+                <input id="hold_until" type="datetime-local" name="until" class="form-input" value="{{ old('until', $holdExpiresAt?->local()->format('Y-m-d\\TH:i')) }}" min="{{ now()->local()->format('Y-m-d\\TH:i') }}" max="{{ now()->addDays(30)->local()->format('Y-m-d\\TH:i') }}" :disabled="mode !== 'until'" required>
                 <p class="mt-1 text-xs text-body">{{ __('Up to 30 days from now. You can also shorten the hold.') }}</p>
             </div>
             @error('hours')<p class="text-sm text-error">{{ $message }}</p>@enderror
