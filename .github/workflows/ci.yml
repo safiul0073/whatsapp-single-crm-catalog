@@ -86,7 +86,7 @@ jobs:
         with:
           php-version: ${{ vars.RUNNER_PHP_VERSION || '8.4' }}
           extensions: mbstring, pdo_mysql, bcmath, gd, zip, intl, xml, curl, redis
-          ini-values: memory_limit=1024M
+          ini-values: memory_limit=2048M
           coverage: none
 
       - name: Get Composer cache directory
@@ -120,7 +120,7 @@ jobs:
           php artisan route:list --except-vendor > /dev/null
 
       - name: Run Pest CI test suite
-        run: php -d memory_limit=1024M vendor/bin/pest --testsuite=CI --compact
+        run: php -d memory_limit=2048M vendor/bin/pest --testsuite=CI --compact
 
   legacy-tests:
     name: Legacy Pest Tests (Non-Blocking Report)
@@ -154,7 +154,7 @@ jobs:
         with:
           php-version: ${{ vars.RUNNER_PHP_VERSION || '8.4' }}
           extensions: mbstring, pdo_mysql, bcmath, gd, zip, intl, xml, curl, redis
-          ini-values: memory_limit=1024M
+          ini-values: memory_limit=2048M
           coverage: none
 
       - name: Get Composer cache directory
@@ -184,4 +184,4 @@ jobs:
           php artisan config:clear --ansi
 
       - name: Run Pest Legacy test suite
-        run: php -d memory_limit=1024M vendor/bin/pest --testsuite=Legacy --compact
+        run: php -d memory_limit=2048M vendor/bin/pest --testsuite=Legacy --compact
