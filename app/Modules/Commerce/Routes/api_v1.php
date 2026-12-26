@@ -1,6 +1,8 @@
 <?php
 
 use App\Modules\Commerce\Http\Controllers\Api\MobileCustomInvoiceController;
+use App\Modules\Commerce\Http\Controllers\Api\MobileDashboardController;
+use App\Modules\Commerce\Http\Controllers\Api\MobileLiveSalesController;
 use App\Modules\Commerce\Http\Controllers\Api\MobileLiveStreamController;
 use App\Modules\Commerce\Http\Controllers\Api\MobileOrderController;
 use App\Modules\Commerce\Http\Controllers\Api\MobileProductController;
@@ -14,6 +16,7 @@ Route::prefix('mobile/workspaces/{workspace}/orders')->middleware(['auth:sanctum
     Route::post('{order}/invoice/send', [MobileOrderController::class, 'sendInvoice']);
     Route::put('{order}/status', [MobileOrderController::class, 'transition']);
     Route::put('{order}/hold', [MobileOrderController::class, 'extendHold']);
+    Route::post('{order}/packing-photo', [MobileOrderController::class, 'packingPhoto'])->middleware('throttle:30,1,mobile.orders.packing-photo');
 });
 
 Route::prefix('mobile/workspaces/{workspace}')->middleware(['auth:sanctum', ResolveMobileWorkspace::class])->controller(MobileCustomInvoiceController::class)->group(function (): void {
@@ -60,4 +63,23 @@ Route::prefix('mobile/workspaces/{workspace}')->middleware(['auth:sanctum', Reso
     Route::get('inventory/summary', 'inventorySummary');
     Route::post('inventory/variants/{variant}/adjust', 'adjust')->whereNumber('variant');
     Route::get('inventory/variants/{variant}/history', 'history')->whereNumber('variant');
+});
+
+Route::get('mobile/workspaces/{workspace}/dashboard/summary', [MobileDashboardController::class, 'summary'])->middleware(['auth:sanctum', ResolveMobileWorkspace::class]);
+
+Route::prefix('mobile/workspaces/{workspace}/live-sales')->middleware(['auth:sanctum', ResolveMobileWorkspace::class])->controller(MobileLiveSalesController::class)->group(function (): void {
+    Route::get('visitors', 'visitors')->middleware('permission:commerce.customers.view|commerce.live-sales.view');
+    Route::get('visitors/{visitor}', 'visitor')->whereNumber('visitor')->middleware('permission:commerce.customers.view|commerce.live-sales.view');
+    Route::get('conversations', 'conversations')->middleware('permission:commerce.live-sales.view');
+    Route::get('visitors/{visitor}/chat', 'chat')->whereNumber('visitor')->middleware('permission:commerce.live-sales.view');
+    Route::post('visitors/{visitor}/chat', 'sendChat')->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:60,1,mobile.live-sales.chat.send']);
+    Route::get('visitors/{visitor}/chat/files/{message}', 'file')->whereNumber(['visitor', 'message'])->middleware('permission:commerce.live-sales.view');
+    Route::post('visitors/{visitor}/chat/typing', 'typing')->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,mobile.live-sales.chat.typing']);
+    Route::post('visitors/{visitor}/proposals/preview', 'previewProposal')->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,mobile.live-sales.proposals.preview']);
+    Route::post('visitors/{visitor}/proposals', 'sendProposal')->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:30,1,mobile.live-sales.proposals.store']);
+    Route::post('visitors/{visitor}/calls', 'startCall')->whereNumber('visitor')->middleware(['permission:commerce.live-sales.manage', 'throttle:20,1,mobile.live-sales.calls.store']);
+    Route::post('visitors/{visitor}/calls/{call}/{action}', 'updateCall')->whereNumber(['visitor', 'call'])->whereIn('action', ['accept', 'decline', 'end', 'signal', 'ping', 'rejoin'])->middleware(['permission:commerce.live-sales.manage', 'throttle:300,1,mobile.live-sales.calls.action']);
+    Route::get('presence', 'presenceStatus')->middleware('permission:commerce.live-sales.view');
+    Route::post('presence', 'goOnline')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,mobile.live-sales.presence']);
+    Route::delete('presence', 'goOffline')->middleware(['permission:commerce.live-sales.manage', 'throttle:120,1,mobile.live-sales.presence']);
 });

@@ -35,6 +35,12 @@ class LiveSalesCallService
         Cache::put($this->onlineKey($workspaceId), true, self::AGENT_ONLINE_SECONDS);
     }
 
+    /** The owner went offline in the app; any open owner page marks the team online again. */
+    public function markAgentsOffline(int $workspaceId): void
+    {
+        Cache::forget($this->onlineKey($workspaceId));
+    }
+
     public function agentsOnline(int $workspaceId): bool
     {
         return (bool) Cache::get($this->onlineKey($workspaceId), false);

@@ -167,6 +167,17 @@ it('lists the boxes checkout cannot price, matching the rates checkout would use
     expect($gaps())->toBe($all);
 });
 
+it('counts the USA rates for other zones only when the store lets them pay the USA rate', function () {
+    smartBoxRate($this, 20, 5)->update(['max_weight_kg' => 5]);
+    $europe = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Europe', 'code' => 'EU', 'is_active' => true]);
+    $europe->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'DE']);
+    $gaps = fn (): array => array_column(app(SmartBoxJourneyService::class)->shippingGaps($this->store), 'boxes', 'zone');
+    expect($gaps())->toBe(['Europe' => ['2 kg box', '5 kg box', '10 kg box'], 'North America' => ['10 kg box']]);
+
+    $this->store->forceFill(['settings' => ['shipping' => ['usa_fallback' => true]]])->save();
+    expect($gaps())->toBe(['Europe' => ['10 kg box'], 'North America' => ['10 kg box']]);
+});
+
 it('counts the billed weight of the bulkiest product when it looks for missing rates', function () {
     $rate = smartBoxRate($this, 20, 5);
     $gaps = fn (): array => array_column(app(SmartBoxJourneyService::class)->shippingGaps($this->store), 'boxes');

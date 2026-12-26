@@ -86,6 +86,7 @@
 
                         <div>
                             <label class="flex items-center gap-2">
+                                <input type="hidden" name="is_active" value="0">
                                 <input type="checkbox" name="is_active" value="1" class="form-checkbox" @checked(old('is_active', $zone->is_active))>
                                 <span class="text-sm font-medium text-neutral-700">{{ __('Zone is active') }}</span>
                             </label>

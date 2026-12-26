@@ -4,6 +4,7 @@ namespace App\Modules\Shipping\Services;
 
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
+use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingSetting;
@@ -13,6 +14,14 @@ use Illuminate\Support\Collection;
 
 class ShippingCalculatorService
 {
+    /** Its rates price countries without their own when the store turns that on. */
+    public const FALLBACK_COUNTRY = 'US';
+
+    public static function usesUsaFallback(Workspace $workspace): bool
+    {
+        return (bool) data_get($workspace->settings, 'shipping.usa_fallback', false);
+    }
+
     /**
      * Calculate the weight for a set of cart items.
      *
@@ -118,9 +127,51 @@ class ShippingCalculatorService
      * Sample rates (temporary rate sheets) are left out unless $includeSample is set, so they never price a
      * live checkout. Even when included they are only used where the zone has no real rate for the weight.
      *
+     * A store can let countries without a real rate for the weight, in its own currency, pay the USA rate. A
+     * country in a zone that is switched off gets no rates at all, so the store can still refuse to ship there.
+     *
      * @return Collection<ShippingRate>
      */
     public function getAvailableRates(Workspace $workspace, string $countryCode, array $weightData, bool $includeSample = false): Collection
+    {
+        $own = $this->matchingRates($workspace, $countryCode, $weightData, $includeSample);
+        if ($own === null) {
+            return collect();
+        }
+        if (strtoupper($countryCode) === self::FALLBACK_COUNTRY || ! self::usesUsaFallback($workspace)) {
+            return $this->realRatesFirst($own);
+        }
+
+        $currency = strtoupper((string) StoreOrderSetting::forWorkspace($workspace->id)->currency);
+        $chargeable = fn (ShippingRate $rate): bool => ! $rate->is_sample && strtoupper((string) $rate->currency) === $currency;
+        if ($own->contains($chargeable)) {
+            return $this->realRatesFirst($own);
+        }
+        $usa = $this->matchingRates($workspace, self::FALLBACK_COUNTRY, $weightData, $includeSample) ?? collect();
+        if ($usa->contains($chargeable)) {
+            return $usa->filter($chargeable)->values();
+        }
+
+        return $this->realRatesFirst($own->isNotEmpty() ? $own : $usa);
+    }
+
+    /**
+     * @param  Collection<int, ShippingRate>  $rates
+     * @return Collection<int, ShippingRate>
+     */
+    private function realRatesFirst(Collection $rates): Collection
+    {
+        $real = $rates->reject(fn (ShippingRate $rate): bool => (bool) $rate->is_sample)->values();
+
+        return $real->isNotEmpty() ? $real : $rates;
+    }
+
+    /**
+     * One country's own rates for the weight; null when its zone is switched off.
+     *
+     * @return Collection<int, ShippingRate>|null
+     */
+    private function matchingRates(Workspace $workspace, string $countryCode, array $weightData, bool $includeSample): ?Collection
     {
         // 1. Find the shipping zone for this country
         $zoneCountry = ShippingZoneCountry::query()
@@ -129,8 +180,11 @@ class ShippingCalculatorService
             ->with('zone')
             ->first();
 
-        if (! $zoneCountry || ! $zoneCountry->zone || ! $zoneCountry->zone->is_active) {
-            return collect(); // No active zone for this country
+        if (! $zoneCountry || ! $zoneCountry->zone) {
+            return collect();
+        }
+        if (! $zoneCountry->zone->is_active) {
+            return null;
         }
 
         // 2. Fetch ALL active rates for this zone
@@ -144,7 +198,7 @@ class ShippingCalculatorService
             ->get();
 
         // 3. Filter in PHP based on Chargeable Weight for each method type
-        $matching = $rates->filter(function (ShippingRate $rate) use ($weightData) {
+        return $rates->filter(function (ShippingRate $rate) use ($weightData) {
             $methodType = strtolower($rate->method->type ?? 'air');
 
             $physicalWeight = $weightData['total_physical_weight_kg'];
@@ -170,10 +224,6 @@ class ShippingCalculatorService
 
             return true;
         })->values();
-
-        $real = $matching->reject(fn (ShippingRate $rate): bool => (bool) $rate->is_sample)->values();
-
-        return $real->isNotEmpty() ? $real : $matching;
     }
 
     /**
@@ -190,6 +240,17 @@ class ShippingCalculatorService
 
         return ShippingZoneCountry::query()->where('workspace_id', $workspace)->whereIn('shipping_zone_id', $zones)->pluck('country_code')
             ->map(fn (string $code): string => strtoupper($code))->unique()->values();
+    }
+
+    /**
+     * Countries in a zone the store switched off: it does not ship there, not even at the USA rate.
+     *
+     * @return Collection<int, string>
+     */
+    public function switchedOffCountries(int $workspace): Collection
+    {
+        return ShippingZoneCountry::query()->where('workspace_id', $workspace)->whereHas('zone', fn ($query) => $query->where('is_active', false))
+            ->pluck('country_code')->map(fn (string $code): string => strtoupper($code))->unique()->sort()->values();
     }
 
     /**

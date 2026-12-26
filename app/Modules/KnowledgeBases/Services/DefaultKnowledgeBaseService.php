@@ -12,6 +12,7 @@ use App\Modules\KnowledgeBases\Jobs\IndexKnowledgeBaseSourceJob;
 use App\Modules\KnowledgeBases\Models\KnowledgeBase;
 use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingZone;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -213,6 +214,13 @@ class DefaultKnowledgeBaseService
         foreach ($zones as $zone) {
             $countries = $zone->countries->map(fn ($country) => $country->country_code ?? $country->code ?? null)->filter()->implode(', ');
             $lines[] = "We ship to the {$zone->name} zone".($countries !== '' ? " ({$countries})" : '').'.';
+        }
+        if (ShippingCalculatorService::usesUsaFallback($workspace) && $zones->contains(fn (ShippingZone $zone): bool => $zone->countries->contains('country_code', ShippingCalculatorService::FALLBACK_COUNTRY))) {
+            $lines[] = 'We also ship to countries that are not listed here, at our USA shipping rates.';
+            $excluded = app(ShippingCalculatorService::class)->switchedOffCountries($workspace->id);
+            if ($excluded->isNotEmpty()) {
+                $lines[] = 'We do not ship to these countries: '.$excluded->implode(', ').'.';
+            }
         }
         $lines[] = 'Shipping cost depends on the weight of the order and the destination. The exact cost is shown at checkout.';
 

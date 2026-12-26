@@ -114,3 +114,21 @@ it('never charges a sample rate and asks for a shipping quote instead', function
         ->assertJsonPath('data.shipping_quote_required', true)->assertJsonPath('data.shipping_amount', null)
         ->assertJsonPath('data.total', null)->assertJsonPath('data.shipping_options', []);
 });
+
+it('charges the USA rate where a country has no real rate, once the store turns that on', function (string $country): void {
+    $this->store->forceFill(['settings' => [...$this->store->settings ?? [], 'shipping' => ['usa_fallback' => true]]])->save();
+    $headers = openDealsMixedCart($this, $country);
+
+    // Base prices, and the USA zone's 10 + 1 per kg for 3 kg.
+    $this->postJson('/api/storefront/v1/checkout/guest/preview', ($this->address)($country), $headers)->assertOk()
+        ->assertJsonPath('data.shipping_quote_required', false)->assertJsonPath('data.subtotal', '128.00')
+        ->assertJsonPath('data.shipping_amount', '13.00')->assertJsonPath('data.total', '141.00');
+    $id = $this->postJson('/api/storefront/v1/checkout/guest/orders', [...($this->address)($country), 'shipping_method_id' => $this->method->id], [...$headers, 'Idempotency-Key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+    expect((float) Order::query()->findOrFail($id)->total)->toBe(141.0);
+
+    // The box on its own weighs 2 kg, and its estimate is what checkout would charge.
+    $items = $this->hoodie->variants()->orderBy('id')->pluck('id')->map(fn (int $id): array => ['variant_id' => $id, 'quantity' => 2])->all();
+    $this->postJson('/api/storefront/v1/pack-boxes/estimate', ['country' => $country, 'boxes' => [['template_id' => $this->box->id, 'pack_count' => 1, 'items' => $items]]], $headers)->assertOk()
+        ->assertJsonPath('data.shipping_estimate.price', '12.00')->assertJsonPath('data.shipping_estimate.country', $country)
+        ->assertJsonPath('data.rates_are_sample', false)->assertJsonPath('data.boxes.0.journey.current.shipping', '12.00');
+})->with(['no zone' => 'DE', 'only a sample rate' => 'CA']);

@@ -31,6 +31,14 @@
                     @enderror
                 </div>
 
+                <div>
+                    <label class="flex items-center gap-2">
+                        <input type="checkbox" name="usa_fallback" value="1" class="app-checkbox" @checked($usaFallback)>
+                        <span class="text-sm font-semibold text-neutral-800">{{ __('Use USA rates for countries without their own rate') }}</span>
+                    </label>
+                    <p class="text-xs text-neutral-500 mt-1 ml-6">{{ __('Customers in a country with no rate for their order weight pay your USA rate, so retail and Open Deals orders from every country can check out. To stop selling to a country, add it to a zone and switch that zone off.') }}</p>
+                </div>
+
                 <div class="pt-4 border-t border-neutral-200">
                     <x-ui.button type="submit" variant="primary">
                         {{ __('Save Settings') }}

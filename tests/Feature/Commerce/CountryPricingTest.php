@@ -233,6 +233,25 @@ it('warns the owner when a priced country has no usable shipping rate', function
     $index()->assertSee('No shipping rates');
 });
 
+it('does not warn about a country that pays the USA shipping rate, unless its zone is switched off', function (): void {
+    $germany = PriceCountry::query()->create(['workspace_id' => $this->store->id, 'country_code' => 'DE', 'retail_percent' => 0, 'wholesale_percent' => 0]);
+    countryCheckout($this, 'US', 'US');
+    $warning = 'You have no active shipping rates for Germany';
+    $show = fn () => $this->actingAs($this->owner)->get(route('user.commerce.country-prices.show', $germany->id))->assertOk();
+    $show()->assertSee($warning);
+
+    $this->store->forceFill(['settings' => [...$this->store->settings, 'shipping' => ['usa_fallback' => true]]])->save();
+    $show()->assertDontSee($warning);
+
+    $zone = ShippingZone::query()->create(['workspace_id' => $this->store->id, 'name' => 'Off', 'code' => 'OFF', 'is_active' => false]);
+    $zone->countries()->create(['workspace_id' => $this->store->id, 'country_code' => 'DE']);
+    $show()->assertSee($warning);
+
+    $zone->delete();
+    ShippingRate::query()->update(['is_sample' => true]);
+    $show()->assertSee($warning);
+});
+
 it('saves country pack prices from the product form', function (): void {
     $this->actingAs($this->owner)->withoutMiddleware(ValidateCsrfToken::class);
     $save = fn (mixed $rows) => $this->put(route('user.commerce.products.details.update', $this->product), ['name' => 'Shirt', 'ws_moq_unit' => 'packs', 'ws_pack_prices' => $rows]);
