@@ -87,7 +87,6 @@ class ProductService
             $copy = $source->replicate(['published_at', 'rating', 'reviews_count']);
             $copy->fill([
                 'retail_source_product_id' => null,
-                'name' => Str::limit($source->name, 240, '').' '.__('(Copy)'),
                 'slug' => $this->uniqueSlug($source->workspace_id, Str::limit($source->slug, 240, '').'-copy'),
                 'status' => 'draft',
             ])->fill($asNewColor ? ['primary_media_id' => null, 'ws_size_ratios' => null] : [])->save();

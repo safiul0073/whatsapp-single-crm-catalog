@@ -53,7 +53,7 @@ it('duplicates a product into independent drafts that keep its settings as many 
     foreach ($copies as $index => $copy) {
         $color = $copy->colors()->sole();
         $variant = $copy->variants()->sole();
-        expect($copy->name)->toBe('Polo (Copy)')
+        expect($copy->name)->toBe('Polo')
             ->and($copy->status)->toBe('draft')
             ->and($copy->published_at)->toBeNull()
             ->and($copy->selling_mode)->toBe('wholesale')
@@ -122,7 +122,8 @@ it('duplicates a product as a new color, keeping details and prices but no color
     $this->post(route('user.commerce.products.duplicate', $product), ['as_new_color' => 1])->assertRedirect()->assertSessionHasNoErrors();
 
     $copy = Product::query()->whereKeyNot($product->id)->sole();
-    expect($copy->status)->toBe('draft')
+    expect($copy->name)->toBe('Polo')
+        ->and($copy->status)->toBe('draft')
         ->and((float) $copy->wholesale_price)->toBe(8.0)
         ->and((float) $copy->tierPrices()->sole()->unit_price)->toBe(7.0)
         ->and($copy->primary_media_id)->toBeNull()
