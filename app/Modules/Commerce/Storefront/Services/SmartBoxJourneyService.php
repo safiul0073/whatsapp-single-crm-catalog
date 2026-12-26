@@ -110,6 +110,7 @@ class SmartBoxJourneyService
      * Published boxes that checkout cannot price shipping for, per zone: somewhere in the box's weight range
      * (above the next smaller box, up to full, packaging included) no real rate in the store currency applies.
      * Carriers bill bulky items by package size, so each box is also checked filled with the bulkiest product.
+     * USA rates count for every zone when the store lets other countries pay them.
      *
      * @return list<array{zone: string, countries: list<string>, boxes: list<string>}>
      */
@@ -125,22 +126,27 @@ class SmartBoxJourneyService
         $defaultPackaging = (float) $this->shipping->calculateCartWeight($workspace, [])['packaging_weight_kg'];
         $fillings = $templates->isEmpty() ? [] : [['air' => 1.0, 'sea' => 1.0], $this->bulkiest($workspace)];
 
+        $usa = ShippingCalculatorService::usesUsaFallback($workspace)
+            ? $zones->first(fn (ShippingZone $zone): bool => $zone->countries->contains('country_code', ShippingCalculatorService::FALLBACK_COUNTRY))
+            : null;
+
         $gaps = [];
         foreach ($zones as $zone) {
-            $boxes = $templates->filter(function (PackTemplate $template) use ($templates, $zone, $defaultPackaging, $fillings): bool {
+            $rates = $usa && ! $usa->is($zone) ? $zone->rates->concat($usa->rates) : $zone->rates;
+            $boxes = $templates->filter(function (PackTemplate $template) use ($templates, $rates, $defaultPackaging, $fillings): bool {
                 $packaging = $this->packaging($template) ?? $defaultPackaging;
                 $smaller = (float) $templates->where('max_weight_kg', '<', $template->max_weight_kg)->max('max_weight_kg');
                 $full = (float) $template->max_weight_kg;
 
-                return collect($fillings)->contains(function (array $billedPerKg) use ($zone, $packaging, $smaller, $full): bool {
+                return collect($fillings)->contains(function (array $billedPerKg) use ($rates, $packaging, $smaller, $full): bool {
                     $factor = fn (ShippingRate $rate): float => $billedPerKg[strtolower((string) $rate->method?->type) === 'sea' ? 'sea' : 'air'];
 
                     // A gap can only begin just above the smaller box or just above where a rate ends.
-                    return $zone->rates->whereNotNull('max_weight_kg')
+                    return $rates->whereNotNull('max_weight_kg')
                         ->map(fn (ShippingRate $rate): float => ((float) $rate->max_weight_kg - $packaging) / $factor($rate))
                         ->filter(fn (float $kg): bool => $kg > $smaller)->push($smaller)->map(fn (float $kg): float => $kg + 0.001)
                         ->filter(fn (float $kg): bool => $kg <= $full)->push($full)
-                        ->contains(fn (float $kg): bool => ! $zone->rates->contains(fn (ShippingRate $rate): bool => $this->covers($rate, round($kg * $factor($rate) + $packaging, 3))));
+                        ->contains(fn (float $kg): bool => ! $rates->contains(fn (ShippingRate $rate): bool => $this->covers($rate, round($kg * $factor($rate) + $packaging, 3))));
                 });
             });
             if ($boxes->isNotEmpty()) {

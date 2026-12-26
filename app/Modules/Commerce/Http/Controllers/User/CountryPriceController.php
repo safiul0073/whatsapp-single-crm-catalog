@@ -14,6 +14,7 @@ use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\Shipping\Services\ShippingCalculatorService;
+use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -114,15 +115,22 @@ class CountryPriceController extends Controller
     }
 
     /**
-     * Countries with a shipping rate, or null when the store has no retail orders: wholesale prices include shipping.
+     * Countries checkout can price shipping to, at their own or the USA rate, or null when the store has no
+     * retail orders: wholesale prices include shipping.
      *
      * @return Collection<int, string>|null
      */
     private function shippableCountries(int $workspace): ?Collection
     {
-        return StoreFeatures::retailEnabled($workspace)
-            ? $this->shipping->countriesWithRates($workspace, StoreOrderSetting::forWorkspace($workspace)->currency)
-            : null;
+        if (! StoreFeatures::retailEnabled($workspace)) {
+            return null;
+        }
+        $countries = $this->shipping->countriesWithRates($workspace, StoreOrderSetting::forWorkspace($workspace)->currency);
+        if (! $countries->contains(ShippingCalculatorService::FALLBACK_COUNTRY) || ! ShippingCalculatorService::usesUsaFallback(Workspace::query()->findOrFail($workspace))) {
+            return $countries;
+        }
+
+        return collect(array_keys($this->countryNames()))->diff($this->shipping->switchedOffCountries($workspace))->values();
     }
 
     private function workspaceId(Request $request): int

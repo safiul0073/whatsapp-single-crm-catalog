@@ -8,6 +8,7 @@ use App\Modules\Shipping\Models\ShippingMethod;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingSetting;
 use App\Modules\Shipping\Models\ShippingZone;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,8 @@ class ShippingController extends Controller
 
     public function settings(Request $request): View
     {
-        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+        $workspace = app(WorkspaceResolver::class)->current($request->user());
+        $workspaceId = $workspace->id;
 
         $settings = ShippingSetting::query()->firstOrCreate(
             ['workspace_id' => $workspaceId],
@@ -45,16 +47,19 @@ class ShippingController extends Controller
 
         return view('shipping::user.shipping.settings', [
             'settings' => $settings,
+            'usaFallback' => ShippingCalculatorService::usesUsaFallback($workspace),
         ]);
     }
 
     public function updateSettings(Request $request)
     {
-        $workspaceId = app(WorkspaceResolver::class)->current($request->user())->id;
+        $workspace = app(WorkspaceResolver::class)->current($request->user());
+        $workspaceId = $workspace->id;
 
         $request->validate([
             'default_packaging_weight_kg' => ['required', 'numeric', 'min:0'],
             'is_packaging_weight_enabled' => ['boolean'],
+            'usa_fallback' => ['boolean'],
         ]);
 
         ShippingSetting::query()->updateOrCreate(
@@ -64,6 +69,10 @@ class ShippingController extends Controller
                 'is_packaging_weight_enabled' => $request->boolean('is_packaging_weight_enabled'),
             ]
         );
+
+        $saved = $workspace->settings ?? [];
+        data_set($saved, 'shipping.usa_fallback', $request->boolean('usa_fallback'));
+        $workspace->forceFill(['settings' => $saved])->save();
 
         return back()->with('success', __('Shipping settings updated successfully.'));
     }
