@@ -96,6 +96,7 @@ class OwnerAlertService
             'icon' => $this->types()[$type]['icon'],
             ...$data,
             'alert' => $type,
+            'workspace_id' => $workspaceId,
             'sound' => $how['sound'],
             'vibrate' => $how['vibrate'],
         ], $category);

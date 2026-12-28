@@ -3,6 +3,8 @@
 namespace App\Modules\Commerce\Services;
 
 use App\Models\User;
+use App\Modules\Commerce\Models\FollowUp;
+use App\Modules\Commerce\Models\FollowUpSetting;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderItem;
 use App\Modules\Commerce\Storefront\Models\Customer;
@@ -13,6 +15,7 @@ use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Contacts\Services\ContactService;
 use App\Modules\Crm\Enums\CrmTaskStatus;
 use App\Modules\Crm\Models\CrmTask;
+use App\Modules\MessageTemplates\Models\MessageTemplate;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -103,6 +106,33 @@ class CustomerRetentionService
         });
 
         return ['name' => $name, 'count' => $ids->count(), 'tag_id' => $tag->id];
+    }
+
+    /**
+     * WhatsApp marketing templates with one variable, which a follow-up fills with its message.
+     *
+     * @return Collection<int, MessageTemplate>
+     */
+    public function followUpTemplates(int $workspaceId): Collection
+    {
+        return MessageTemplate::query()->where('workspace_id', $workspaceId)->where('provider', 'whatsapp')->where('category', 'marketing')->orderBy('name')->get()
+            ->filter(fn (MessageTemplate $template): bool => FollowUpService::usableTemplate($template))->values();
+    }
+
+    public function followUpLog(int $workspaceId): LengthAwarePaginator
+    {
+        return FollowUp::query()->with(['order', 'contact'])->where('workspace_id', $workspaceId)->latest('id')->paginate(20);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function saveFollowUps(int $workspaceId, array $data): FollowUpSetting
+    {
+        $templateId = $data['whatsapp_template_id'] ?? null;
+        abort_if($templateId && ! MessageTemplate::query()->where('workspace_id', $workspaceId)->whereKey($templateId)->exists(), 404);
+
+        return FollowUpSetting::query()->updateOrCreate(['workspace_id' => $workspaceId], [...$data, 'whatsapp_template_id' => $templateId]);
     }
 
     /** One row per customer who bought, whether or not they have an account. */

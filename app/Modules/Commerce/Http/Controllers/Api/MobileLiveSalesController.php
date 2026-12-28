@@ -154,16 +154,7 @@ class MobileLiveSalesController extends Controller
     /** Prices a draft offer, with its percentage or fixed discount, before the owner sends it. */
     public function previewProposal(LiveSalesProposalRequest $request): JsonResponse
     {
-        $visitor = $this->ownedVisitor($request);
-        $summary = $this->proposals->priceForVisitor($visitor, $request->validated('items'), $request->validated('coupon_code'), $request->validated('shipping_address')['country'] ?? null, LiveSalesProposalService::discountFrom($request->validated()));
-
-        return response()->json(['data' => [
-            'currency' => $summary['currency'],
-            'subtotal' => $summary['subtotal'],
-            'discount' => $summary['discount'],
-            'total' => $summary['total'],
-            'warnings' => $summary['warnings'],
-        ]]);
+        return response()->json(['data' => $this->proposals->preview($this->ownedVisitor($request), $request->validated())]);
     }
 
     public function sendProposal(LiveSalesProposalRequest $request): JsonResponse

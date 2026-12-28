@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Queues a sync for every API-mode catalog that has gone stale, skipping catalogs that
- * fail readiness so one blocked catalog cannot stall reconciliation for the rest.
+ * already have an active full sync or fail readiness so one blocked catalog cannot stall reconciliation for the rest.
  */
 class ReconcileMetaCatalogsJob implements ShouldQueue
 {
@@ -31,6 +31,10 @@ class ReconcileMetaCatalogsJob implements ShouldQueue
             ->where('sync_mode', 'api')
             ->where(fn ($query) => $query->whereNull('last_reconciled_at')->orWhere('last_reconciled_at', '<', now()->subHours(6)))
             ->each(function (Catalog $catalog) use ($sync): bool {
+                if ($sync->activeRun($catalog, null, ['queued', 'running'])) {
+                    return true;
+                }
+
                 try {
                     $sync->queue($catalog);
                 } catch (ValidationException $exception) {

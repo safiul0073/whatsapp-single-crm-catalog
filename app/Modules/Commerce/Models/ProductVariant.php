@@ -7,9 +7,13 @@ use App\Modules\Media\Models\Media;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class ProductVariant extends Model
 {
+    /** Meta rejects catalog items whose ID is longer than this. */
+    public const META_RETAILER_ID_LIMIT = 100;
+
     protected $table = 'commerce_product_variants';
 
     protected $fillable = [
@@ -45,6 +49,18 @@ class ProductVariant extends Model
     protected function casts(): array
     {
         return ['attributes' => 'array', 'package_dimensions' => 'array', 'price' => 'decimal:4', 'compare_at_price' => 'decimal:4', 'cost_price' => 'decimal:4', 'stock_quantity' => 'integer', 'low_stock_notified_at' => 'datetime', 'weight_kg' => 'decimal:3'];
+    }
+
+    /**
+     * Shortens long IDs with a hash so sizes and colors sharing a long prefix keep different Meta IDs.
+     */
+    public static function metaRetailerId(string $value): string
+    {
+        if (mb_strlen($value) <= self::META_RETAILER_ID_LIMIT) {
+            return $value;
+        }
+
+        return Str::substr($value, 0, self::META_RETAILER_ID_LIMIT - 9).'-'.Str::upper(substr(md5($value), 0, 8));
     }
 
     /**

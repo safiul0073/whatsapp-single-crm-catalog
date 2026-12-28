@@ -26,6 +26,13 @@ class ReferralAdminRequest extends FormRequest
         }
     }
 
+    protected function getRedirectUrl(): string
+    {
+        return $this->route()->getActionMethod() === 'adjustWallet'
+            ? route('user.commerce.referrals.index', ['tab' => 'wallets'])
+            : parent::getRedirectUrl();
+    }
+
     /**
      * Drop empty tier rows and sort the rest by friend count.
      *
@@ -87,8 +94,9 @@ class ReferralAdminRequest extends FormRequest
             ],
             'adjustWallet' => [
                 'customer_id' => ['required', 'integer'],
-                'direction' => ['required', 'in:credit,debit'],
-                'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999'],
+                'direction' => ['required', 'in:credit,debit,set'],
+                'amount' => $this->input('direction') === 'set' ? $money : ['required', 'numeric', 'gt:0', 'max:9999999999'],
+                'expected_balance' => ['nullable', 'numeric', 'min:0'],
                 'note' => ['required', 'string', 'max:255'],
             ],
             'updateCashin' => [

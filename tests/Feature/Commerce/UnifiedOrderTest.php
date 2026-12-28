@@ -582,6 +582,65 @@ it('completes the shipped order and sends the rating request when the customer r
     expect($service->handle($conversation, $reply('received')))->toBeFalse();
 });
 
+it('asks the customer to confirm the delivery when staff complete the order, then sends the rating request', function () {
+    $c = unifiedContext();
+    [$order, $channel] = orderFallbackSetup($c);
+    $order->forceFill(['status' => 'completed', 'delivered_at' => now()])->save();
+    $completed = $order->events()->create(['key' => 'completed', 'label' => 'Delivered', 'occurred_at' => now()]);
+    $sent = [];
+    $this->mock(ChannelManager::class)->shouldReceive('sendMessage')->once()
+        ->andReturnUsing(function ($account, $recipient, $payload) use (&$sent): array {
+            $sent[] = $payload;
+
+            return ['ok' => true, 'provider_message_id' => 'wamid.check'];
+        });
+
+    app(OrderWhatsAppNotificationService::class)->send($order, $completed);
+
+    expect($sent[0]['type'])->toBe('interactive_buttons')
+        ->and($sent[0]['buttons'][0]['id'])->toBe('order_received:'.$order->id)
+        ->and($sent[0]['body'])->toContain($order->number.' arrived?')->toContain('RECEIVED '.$order->number)->not->toContain('Delivered');
+
+    $conversation = Conversation::query()->where('contact_id', $order->contact_id)->where('channel_account_id', $channel->id)->firstOrFail();
+    $reply = fn (string $body) => app(OrderReceiptReplyService::class)->handle($conversation, Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $conversation->id, 'contact_id' => $order->contact_id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'text', 'body' => $body, 'status' => 'received']));
+
+    expect($reply("I haven't received any of my shipments yet"))->toBeFalse()
+        ->and($reply('Delivered?'))->toBeFalse()
+        ->and($order->deliveryConfirmed())->toBeFalse();
+    Queue::assertNotPushed(SendOrderReviewRequest::class);
+
+    expect($reply('Received'))->toBeTrue()
+        ->and($order->deliveryConfirmed())->toBeTrue()
+        ->and($reply('Received'))->toBeFalse();
+    Queue::assertPushed(SendOrderReviewRequest::class, 1);
+});
+
+it('ignores a received reply for a completed order the customer was never asked about', function () {
+    $c = unifiedContext();
+    $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $order->forceFill(['status' => 'completed', 'delivered_at' => now()])->save();
+    $conversation = Conversation::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'contact_id' => $order->contact_id]);
+    $message = Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $conversation->id, 'contact_id' => $order->contact_id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'text', 'body' => 'got it', 'status' => 'received']);
+
+    expect(app(OrderReceiptReplyService::class)->handle($conversation, $message))->toBeFalse()
+        ->and($order->deliveryConfirmed())->toBeFalse();
+});
+
+it('needs the order number when several orders of the customer are on the way', function () {
+    $c = unifiedContext();
+    $first = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);
+    $first->forceFill(['status' => 'shipped', 'number' => 'ORD-0266'])->save();
+    $second = $first->replicate(['provider_message_id', 'submission_reference', 'tracking_code', 'invoice_number', 'invoice_token'])->forceFill(['number' => 'ORD-0267', 'submission_reference' => (string) Str::uuid(), 'tracking_code' => 'TRK-SECOND']);
+    $second->save();
+    $conversation = Conversation::create(['workspace_id' => $c['workspace']->id, 'provider' => 'whatsapp', 'contact_id' => $first->contact_id]);
+    $reply = fn (string $body) => app(OrderReceiptReplyService::class)->handle($conversation, Message::create(['workspace_id' => $c['workspace']->id, 'conversation_id' => $conversation->id, 'contact_id' => $first->contact_id, 'provider' => 'whatsapp', 'direction' => 'inbound', 'type' => 'text', 'body' => $body, 'status' => 'received']));
+
+    expect($reply('Received'))->toBeFalse()
+        ->and($reply('Received ORD-0266'))->toBeTrue()
+        ->and($first->fresh()->status)->toBe('completed')
+        ->and($second->fresh()->status)->toBe('shipped');
+});
+
 it('completes only the order named by the received button for this customer', function () {
     $c = unifiedContext();
     $order = app(UnifiedOrderService::class)->create($c['workspace'], $c['data']);

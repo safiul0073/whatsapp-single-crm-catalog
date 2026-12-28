@@ -12,26 +12,25 @@ use App\Modules\Commerce\Http\Requests\StorePaymentServicesRequest;
 use App\Modules\Commerce\Http\Requests\UpdateOrderPaymentEvidenceRequest;
 use App\Modules\Commerce\Http\Requests\UpdateOrderRequest;
 use App\Modules\Commerce\Jobs\SendPackingSlipWhatsApp;
-use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\CustomerAuthSetting;
 use App\Modules\Commerce\Models\Order;
-use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Models\WhatsAppAuthChallenge;
 use App\Modules\Commerce\Models\WhatsAppCustomerRegistration;
 use App\Modules\Commerce\Services\OrderDocumentPresenter;
+use App\Modules\Commerce\Services\OrderFormService;
 use App\Modules\Commerce\Services\OrderInvoiceWhatsAppService;
 use App\Modules\Commerce\Services\OrderPackingService;
 use App\Modules\Commerce\Services\OrderPackingSlipShareService;
+use App\Modules\Commerce\Services\OrderPaymentProofService;
+use App\Modules\Commerce\Services\OrderSettingsService;
 use App\Modules\Commerce\Services\OrderWhatsAppTemplateFallbackService;
+use App\Modules\Commerce\Services\PaymentServicesService;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
-use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\InvoiceService;
-use App\Modules\Commerce\Storefront\Services\PackSelectionService;
 use App\Modules\Contacts\Models\Contact;
-use App\Modules\Contacts\Services\ContactService;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\MessageTemplates\Models\MessageTemplate;
@@ -49,7 +48,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class OrderManagementController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected PackSelectionService $packs) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected OrderFormService $forms) {}
 
     public function create(Request $request, ?Order $order = null): View
     {
@@ -69,49 +68,9 @@ class OrderManagementController extends Controller
         $workspace = $this->workspaces->current($request->user());
         $order->load(['groups', 'items', 'contact']);
         $form = $this->orderFormData($workspace);
-        $availableProductIds = $form['products']->pluck('id')->all();
-        $orderGroups = [];
-        $orderBoxes = [];
-        $unavailableLines = [];
-        $isBox = fn ($group): bool => $group->mode === 'retail' && ! empty($group->pack_snapshot);
-        $boxGroupIds = $order->groups->filter($isBox)->pluck('id')->all();
-        $unavailableBoxVariants = $this->packs->unavailableCustomVariantIds($workspace->id, $order->items->whereIn('group_id', $boxGroupIds)->pluck('variant_id')->all());
-        foreach ($order->groups as $group) {
-            $label = trim($group->product_name.' · '.($group->color_name ?? ''), ' ·');
-            if ($isBox($group)) {
-                // A custom order box: its product-colour lines share one box, so they are edited together.
-                $snapshot = $group->pack_snapshot;
-                $key = (string) ($snapshot['cart_group_id'] ?? $snapshot['pack_instance_id'] ?? (($snapshot['template_id'] ?? 'custom').':'.json_encode($snapshot['selection'] ?? [])));
-                $boxes = max(1, (int) $group->box_count);
-                $orderBoxes[$key] ??= ['key' => $key, 'template_id' => $snapshot['template_id'] ?? null, 'name' => $snapshot['name'] ?? __('Custom box'), 'pack_count' => $boxes, 'items' => []];
-                foreach ($order->items->where('group_id', $group->id) as $item) {
-                    if (in_array($item->variant_id, $unavailableBoxVariants, true)) {
-                        $unavailableLines[] = trim($label.' · '.($item->attributes['size'] ?? ''), ' ·');
+        $lines = $this->forms->editLines($workspace, $order, $form['products']->pluck('id')->all());
 
-                        continue;
-                    }
-                    $orderBoxes[$key]['items'][] = ['product_id' => $group->product_id, 'color_id' => $group->color_id, 'variant_id' => $item->variant_id, 'quantity' => intdiv((int) $item->quantity, $boxes)];
-                }
-
-                continue;
-            }
-            if (! in_array($group->product_id, $availableProductIds, true)) {
-                $unavailableLines[] = $label;
-
-                continue;
-            }
-            $orderGroups[] = match (true) {
-                ! empty($group->pack_snapshot) => ['product_id' => $group->product_id, 'mode' => $group->mode, 'color_id' => $group->color_id, 'box_count' => $group->box_count, 'keep_group_id' => $group->id, 'locked' => true, 'label' => $label.' · '.($group->pack_snapshot['name'] ?? __('Pack')).' × '.$group->box_count,
-                    'contents' => collect($group->ratio ?? [])->map(fn ($quantity, $size): string => $size.$quantity)->implode(' ').' · '.$group->pieces_per_box.' '.__('pcs/box')],
-                $group->mode === 'retail' => ['product_id' => $group->product_id, 'mode' => 'retail', 'variant_id' => $order->items->firstWhere('group_id', $group->id)?->variant_id, 'quantity' => (int) $group->quantity],
-                default => ['product_id' => $group->product_id, 'mode' => 'wholesale', 'color_id' => $group->color_id, 'box_count' => $group->box_count],
-            };
-        }
-        $orderBoxes = array_values(array_filter($orderBoxes, fn (array $box): bool => $box['items'] !== []));
-        $boxTemplates = PackTemplate::query()->where('workspace_id', $workspace->id)->where('published', true)->whereNotNull('max_weight_kg')->orderBy('max_weight_kg')->orderBy('position')
-            ->get()->map(fn (PackTemplate $template): array => ['id' => $template->id, 'name' => $template->name, 'max_weight_kg' => (float) $template->max_weight_kg, 'min_weight_kg' => $template->min_weight_kg !== null ? (float) $template->min_weight_kg : null])->values()->all();
-
-        return view('commerce::user.create-order', array_merge($form, ['completingOrder' => null, 'editingOrder' => $order, 'orderGroups' => $orderGroups, 'orderBoxes' => $orderBoxes, 'boxTemplates' => $boxTemplates, 'unavailableLines' => array_values(array_unique($unavailableLines)), 'canManagePayments' => $request->user()->can('commerce.orders.payments.manage'), 'paymentMethods' => StoreOrderSetting::paymentMethods($workspace->id, true)]));
+        return view('commerce::user.create-order', array_merge($form, ['completingOrder' => null, 'editingOrder' => $order, 'orderGroups' => $lines['groups'], 'orderBoxes' => $lines['boxes'], 'boxTemplates' => $lines['templates'], 'unavailableLines' => $lines['unavailable'], 'canManagePayments' => $request->user()->can('commerce.orders.payments.manage'), 'paymentMethods' => StoreOrderSetting::paymentMethods($workspace->id, true)]));
     }
 
     public function update(UpdateOrderRequest $request, Order $order, UnifiedOrderService $orders): RedirectResponse
@@ -122,57 +81,10 @@ class OrderManagementController extends Controller
         return redirect()->route('user.commerce.orders.show', $order)->with('success', __('Order updated.'));
     }
 
-    public function updatePaymentEvidence(UpdateOrderPaymentEvidenceRequest $request, Order $order, UnifiedOrderService $orders): RedirectResponse
+    public function updatePaymentEvidence(UpdateOrderPaymentEvidenceRequest $request, Order $order, OrderPaymentProofService $proofs): RedirectResponse
     {
         $this->assertOrder($request, $order);
-        $data = $request->validated();
-        $evidence = $order->payment_evidence ?? [];
-        $method = filled($data['payment_method_id'] ?? null)
-            ? collect(StoreOrderSetting::paymentMethods($order->workspace_id, true))->firstWhere('id', $data['payment_method_id'])
-            : ($evidence['method'] ?? null);
-        if (filled($data['payment_method_id'] ?? null) && ! $method) {
-            throw ValidationException::withMessages(['payment_method_id' => __('Choose an available payment method.')]);
-        }
-        $existing = collect($evidence['receipts'] ?? [])->values();
-        if ($existing->isEmpty() && filled($evidence['receipt_path'] ?? null)) {
-            $existing = collect([['path' => $evidence['receipt_path'], 'name' => basename($evidence['receipt_path'])]]);
-        }
-        $replace = $request->boolean('replace_receipts');
-        $uploads = $request->file('receipts', []);
-        $kept = $replace && $uploads ? collect() : $existing;
-        if ($kept->count() + count($uploads) > 5) {
-            throw ValidationException::withMessages(['receipts' => __('An order can keep up to 5 payment screenshots. Replace the current ones instead.')]);
-        }
-        if ($kept->isEmpty() && ! $uploads && blank($data['transaction_id'] ?? ($evidence['transaction_id'] ?? null))) {
-            throw ValidationException::withMessages(['receipts' => __('Add a payment screenshot or a transaction ID.')]);
-        }
-        $stored = [];
-        try {
-            foreach ($uploads as $file) {
-                $stored[] = ['path' => $file->store('commerce-receipts', 'local'), 'name' => $file->getClientOriginalName()];
-            }
-            $order->update([
-                'payment_state' => $order->payment_state === 'unpaid' ? 'submitted' : $order->payment_state,
-                'payment_evidence' => array_merge(collect($evidence)->except('receipt_path')->all(), [
-                    'method' => $method,
-                    'transaction_id' => $data['transaction_id'] ?? ($evidence['transaction_id'] ?? null),
-                    'amount' => $data['amount'] ?? ($evidence['amount'] ?? null),
-                    'note' => $data['note'] ?? ($evidence['note'] ?? null),
-                    'receipts' => $kept->concat($stored)->values()->all(),
-                ]),
-            ]);
-        } catch (\Throwable $exception) {
-            foreach ($stored as $receipt) {
-                Storage::disk('local')->delete($receipt['path']);
-            }
-            throw $exception;
-        }
-        if ($replace && $uploads) {
-            foreach ($existing as $receipt) {
-                Storage::disk('local')->delete($receipt['path']);
-            }
-        }
-        $orders->event($order, 'payment_evidence_updated', 'Payment proof updated by staff');
+        $proofs->update($order, $request->validated());
 
         return back()->with('success', __('Payment proof updated.'));
     }
@@ -184,35 +96,7 @@ class OrderManagementController extends Controller
     {
         $wholesaleEnabled = StoreFeatures::wholesaleEnabled($workspace->id);
         $retailEnabled = StoreFeatures::retailEnabled($workspace->id);
-        $products = Product::query()->where('workspace_id', $workspace->id)->where('status', 'active')->where('visibility', 'published')->with(['variants.color', 'colors.swatchMedia', 'primaryMedia'])->get()
-            ->when(! $retailEnabled, fn ($items) => $items->filter(fn (Product $product): bool => $product->isWholesaleEnabled())->values())
-            ->map(fn ($product) => [
-                'id' => $product->id, 'name' => $product->name, 'mode' => match (true) {
-                    ! $wholesaleEnabled => 'retail',
-                    ! $retailEnabled => 'wholesale',
-                    default => $product->selling_mode,
-                },
-                'price' => $product->variants->where('status', 'active')->min('price'),
-                'variants' => $product->variants->where('status', 'active')->map(fn ($variant) => [
-                    'id' => $variant->id,
-                    'name' => collect([$variant->color?->name, $variant->size])->filter()->implode(' / ') ?: $variant->sku,
-                    'color_id' => $variant->color_id,
-                    'size' => $variant->size ?: $variant->sku,
-                    'sku' => $variant->sku,
-                    'price' => $variant->price,
-                    'stock' => (int) $variant->stock_quantity,
-                    'weight' => $this->packs->unitWeight($variant),
-                ])->values(),
-                'colors' => $product->colors->map(fn ($color) => [
-                    'id' => $color->id,
-                    'name' => $color->name,
-                    'hex_code' => $color->hex_code,
-                    'swatch_image_url' => $color->swatchMedia?->isImage() ? $color->swatchMedia->url : null,
-                    'stock' => (int) $product->variants->where('status', 'active')->where('color_id', $color->id)->sum('stock_quantity'),
-                ]),
-                'ratios' => $product->getEffectiveSizeRatios(), 'multiplier' => $product->ws_ratio_multiplier ?? 1, 'minimum' => $product->ws_main_moq ?? 1,
-                'retail' => $product->isRetailEnabled(), 'image_url' => $product->primaryMedia?->isImage() ? $product->primaryMedia->url : null,
-            ]);
+        $products = $this->forms->products($workspace);
 
         return ['wholesaleEnabled' => $wholesaleEnabled, 'retailEnabled' => $retailEnabled, 'products' => $products, 'contacts' => Contact::query()->where('workspace_id', $workspace->id)->orderBy('name')->get(), 'settings' => StoreOrderSetting::forWorkspace($workspace->id), 'workspaceId' => $workspace->id];
     }
@@ -306,11 +190,11 @@ class OrderManagementController extends Controller
         ]);
     }
 
-    public function updatePaymentServices(StorePaymentServicesRequest $request): RedirectResponse
+    public function updatePaymentServices(StorePaymentServicesRequest $request, PaymentServicesService $services): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
         $data = $request->validated();
-        $this->persistPaymentMethods($workspace, $data['payment_methods'], $request);
+        $services->save($workspace, $data['payment_methods'], $request->file('payment_icons', []), $request->file('payment_qr_codes', []));
 
         return back()->with('success', 'Payment services saved successfully.');
     }
@@ -320,45 +204,15 @@ class OrderManagementController extends Controller
         $workspace = $this->workspaces->current($request->user());
         $settings = StoreOrderSetting::forWorkspace($workspace->id);
         $data = $request->validated();
-        foreach (['whatsapp_channel_id' => ChannelAccount::class, 'whatsapp_template_id' => MessageTemplate::class] as $field => $model) {
-            if (! empty($data[$field])) {
-                abort_unless($model::query()->where('workspace_id', $settings->workspace_id)->whereKey($data[$field])->exists(), 404);
-            }
-        }
+        $data = app(OrderSettingsService::class)->prepare($settings, $data);
         $methods = $data['payment_methods'] ?? null;
         unset($data['payment_methods'], $data['payment_icons'], $data['payment_qr_codes']);
-        if (array_key_exists('owner_whatsapp_number', $data)) {
-            try {
-                $data['owner_whatsapp_number'] = filled($data['owner_whatsapp_number'])
-                    ? app(ContactService::class)->normalizePhone($data['owner_whatsapp_number'])
-                    : null;
-            } catch (ValidationException) {
-                throw ValidationException::withMessages(['owner_whatsapp_number' => 'Enter a valid international WhatsApp number, for example +8801711223344.']);
-            }
-        }
-        if (array_key_exists('packing_slip_recipients', $data)) {
-            $recipients = [];
-            foreach ($data['packing_slip_recipients'] as $index => $recipient) {
-                try {
-                    $phone = app(ContactService::class)->normalizePhone($recipient['phone']);
-                } catch (ValidationException) {
-                    throw ValidationException::withMessages(["packing_slip_recipients.$index.phone" => 'Enter a valid international WhatsApp number, for example +8801711223344.']);
-                }
-                $recipients[$phone] = ['name' => trim($recipient['name']), 'phone' => $phone];
-            }
-            $data['packing_slip_recipients'] = array_values($recipients);
-        }
-
         if ($methods !== null) {
-            $this->persistPaymentMethods($workspace, $methods, $request);
+            app(PaymentServicesService::class)->save($workspace, $methods, $request->file('payment_icons', []), $request->file('payment_qr_codes', []));
             $workspace = $workspace->fresh();
         }
 
-        $settings->update($data);
-        Catalog::query()->where('workspace_id', $settings->workspace_id)->update(['currency' => $settings->currency]);
-        $workspaceSettings = $workspace->settings ?? [];
-        $workspaceSettings['commerce']['currency'] = $settings->currency;
-        $workspace->update(['settings' => $workspaceSettings]);
+        app(OrderSettingsService::class)->save($workspace, $settings, $data);
 
         return back()->with('success', 'Order settings saved.');
     }
@@ -369,71 +223,12 @@ class OrderManagementController extends Controller
     public function createWhatsAppTemplate(Request $request, MessageTemplateService $templates): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $settings = StoreOrderSetting::forWorkspace($workspace->id);
-        $channel = ChannelAccount::query()->where('workspace_id', $workspace->id)->where('provider', 'whatsapp')->where('status', 'connected')->find($settings->whatsapp_channel_id);
-        if (! $channel) {
-            return back()->withErrors(['whatsapp_template_id' => 'Select and save the WhatsApp channel for order updates first.']);
+        [$template, $error] = app(OrderSettingsService::class)->submitReadyTemplate($request->user(), $workspace->id, app(OrderWhatsAppTemplateFallbackService::class), $templates);
+        if ($error !== null) {
+            return back()->withErrors(['whatsapp_template_id' => $error]);
         }
-
-        $template = app(OrderWhatsAppTemplateFallbackService::class)->ensureDraftTemplate($workspace->id);
-        $submission = $templates->submit($request->user(), $template, (string) $channel->provider_account_id);
-        if (! ($submission['ok'] ?? false)) {
-            return back()->withErrors(['whatsapp_template_id' => 'WhatsApp did not accept the template: '.(data_get($submission, 'response.error.error_user_msg') ?: data_get($submission, 'response.error.message', 'unknown error'))]);
-        }
-        $settings->update(['whatsapp_template_id' => $template->id]);
 
         return back()->with('success', 'Template "'.$template->name.'" submitted to WhatsApp and selected. It is used automatically once WhatsApp approves it (usually within minutes, sometimes up to 24 hours).');
-    }
-
-    private function persistPaymentMethods(Workspace $workspace, array $methods, Request $request): void
-    {
-        $oldMethods = collect(StoreOrderSetting::paymentMethods($workspace->id))->keyBy('id');
-        $images = [
-            'icon_path' => ['input' => 'payment_icons', 'remove' => 'remove_icon', 'dir' => 'payment-icons', 'error' => 'The icon could not be saved. Please retry.'],
-            'qr_path' => ['input' => 'payment_qr_codes', 'remove' => 'remove_qr', 'dir' => 'payment-qr', 'error' => 'The QR code could not be saved. Please retry.'],
-        ];
-        $obsoleteFiles = [];
-
-        foreach ($methods as &$method) {
-            foreach ($images as $key => $image) {
-                $oldPath = $oldMethods->get($method['id'])[$key] ?? null;
-                if ($oldPath && empty($method[$image['remove']])) {
-                    $method[$key] = $oldPath;
-                }
-                if ($request->hasFile($image['input'].'.'.$method['id'])) {
-                    $method[$key] = $request->file($image['input'].'.'.$method['id'])->store($image['dir'].'/'.$workspace->id, 'public');
-                    if (! $method[$key]) {
-                        throw ValidationException::withMessages([$image['input'] => $image['error']]);
-                    }
-                }
-                if ($oldPath && ($method[$key] ?? null) !== $oldPath) {
-                    $obsoleteFiles[] = $oldPath;
-                }
-                unset($method[$image['remove']]);
-            }
-        }
-        unset($method);
-
-        foreach ($oldMethods as $oldMethod) {
-            if (in_array($oldMethod['id'], array_column($methods, 'id'))) {
-                continue;
-            }
-            foreach (array_keys($images) as $key) {
-                if (! empty($oldMethod[$key])) {
-                    $obsoleteFiles[] = $oldMethod[$key];
-                }
-            }
-        }
-
-        $workspaceSettings = $workspace->settings ?? [];
-        $workspaceSettings['commerce']['payment_methods'] = $methods;
-        $workspace->update(['settings' => $workspaceSettings]);
-
-        foreach ($obsoleteFiles as $path) {
-            if (str_starts_with($path, 'payment-icons/'.$workspace->id.'/') || str_starts_with($path, 'payment-qr/'.$workspace->id.'/')) {
-                Storage::disk('public')->delete($path);
-            }
-        }
     }
 
     public function retailBox(PackOrderRequest $request, Order $order, OrderPackingService $packing): RedirectResponse

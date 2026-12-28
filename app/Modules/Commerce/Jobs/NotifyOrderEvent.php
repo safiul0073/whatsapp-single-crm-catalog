@@ -58,7 +58,7 @@ class NotifyOrderEvent implements ShouldBeUnique, ShouldQueue
         if ($event->key === 'shipped') {
             SendOrderInvoiceWhatsApp::dispatch($order->id);
         }
-        if ($event->key === 'completed' && ! $order->review_request_sent_at && Cache::add('order-review-request-queued:'.$order->id, true, now()->addDays(2))) {
+        if ($event->key === 'completed' && ! $order->review_request_sent_at && $order->deliveryConfirmed() && Cache::add('order-review-request-queued:'.$order->id, true, now()->addDays(2))) {
             $settings = StoreOrderSetting::forWorkspace($order->workspace_id);
             if ($settings->review_request_enabled) {
                 SendOrderReviewRequest::dispatch($order->id)->delay(now()->addHours(max(0, (int) $settings->review_request_delay_hours)));

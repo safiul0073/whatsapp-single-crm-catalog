@@ -22,6 +22,13 @@ use Illuminate\Http\Request;
 
 class ShipmentController extends ShippingBaseController
 {
+    /** Filters that cover the same shipments as the overview counts. */
+    private const STATUS_GROUPS = [
+        'new' => ['pending', 'quoted'],
+        'moving' => ['booked', 'in_transit', 'out_for_delivery'],
+        'done' => ['delivered', 'closed'],
+    ];
+
     public function __construct(private ShipmentService $shipments) {}
 
     public function overview(Request $request): View
@@ -55,6 +62,7 @@ class ShipmentController extends ShippingBaseController
             ->with(['order', 'agent', 'carrierAccount'])
             ->where('workspace_id', $workspaceId)
             ->when(array_key_exists($status, Shipment::STATUSES), fn ($query) => $query->where('status', $status))
+            ->when(isset(self::STATUS_GROUPS[$status]), fn ($query) => $query->whereIn('status', self::STATUS_GROUPS[$status]))
             ->when($search !== '', function ($query) use ($search): void {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $search).'%';
                 $carrier = array_search(strtolower($search), array_map('strtolower', CarrierAccount::CARRIERS), true);

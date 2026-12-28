@@ -3544,6 +3544,9 @@
                             <p class="text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed font-medium">
                                 "{{ $review->body }}"
                             </p>
+                            @if($review->fit_feedback)
+                                <p class="text-xs text-neutral-600 dark:text-neutral-300">{{ __('Fit') }}: {{ ['too_small' => __('Too small'), 'true_to_size' => __('True to size'), 'too_large' => __('Too large')][$review->fit_feedback] ?? $review->fit_feedback }}@if($review->fit_size) ({{ __('Size :size', ['size' => $review->fit_size]) }})@endif</p>
+                            @endif
                             @if($review->mediaUrls() !== [])
                                 <div class="flex flex-wrap gap-2 pt-1">
                                     @foreach($review->mediaUrls() as $item)

@@ -53,18 +53,28 @@ class MetaCatalogClient
         ]);
     }
 
-    public function upsertProduct(string $catalogId, string $token, string $retailerId, array $data): Response
+    /**
+     * Submits many item changes in one call because Meta limits batch calls per minute for each catalog.
+     *
+     * @param  array<int, array{method: string, retailer_id: string, data?: array<string, mixed>}>  $items
+     */
+    public function submitBatch(string $catalogId, string $token, array $items): Response
     {
-        $data['retailer_product_group_id'] = $data['item_group_id'];
-        unset($data['item_group_id'], $data['retailer_id']);
+        $requests = array_map(function (array $item): array {
+            if ($item['method'] === 'DELETE') {
+                return ['method' => 'DELETE', 'retailer_id' => $item['retailer_id']];
+            }
+
+            $data = $item['data'];
+            $data['retailer_product_group_id'] = $data['item_group_id'];
+            unset($data['item_group_id'], $data['retailer_id']);
+
+            return ['method' => 'UPDATE', 'retailer_id' => $item['retailer_id'], 'data' => $data];
+        }, $items);
 
         return Http::withToken($token)->connectTimeout(5)->timeout(20)->post($this->url($catalogId.'/batch'), [
             'allow_upsert' => true,
-            'requests' => [[
-                'method' => 'UPDATE',
-                'retailer_id' => $retailerId,
-                'data' => $data,
-            ]],
+            'requests' => $requests,
         ]);
     }
 
@@ -73,13 +83,7 @@ class MetaCatalogClient
         return Http::withToken($token)->connectTimeout(5)->timeout(20)->get($this->url($catalogId.'/check_batch_request_status'), [
             'handle' => $handle,
             'fields' => 'handle,status,errors,errors_total_count,ids_of_invalid_requests',
-        ]);
-    }
-
-    public function deleteProduct(string $catalogId, string $token, string $retailerId): Response
-    {
-        return Http::withToken($token)->connectTimeout(5)->timeout(20)->post($this->url($catalogId.'/batch'), [
-            'requests' => [['method' => 'DELETE', 'retailer_id' => $retailerId]],
+            'load_ids_of_invalid_requests' => 'true',
         ]);
     }
 

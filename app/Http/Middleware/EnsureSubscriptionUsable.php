@@ -24,7 +24,7 @@ class EnsureSubscriptionUsable
             return $next($request);
         }
 
-        if ($this->routeIsAllowedWhileExpired($request)) {
+        if (self::allowsWhileExpired((string) $request->route()?->getName(), $request->isMethodSafe())) {
             return $next($request);
         }
 
@@ -37,10 +37,9 @@ class EnsureSubscriptionUsable
             ->with('error', __(SubscriptionAccessService::EXPIRED_MESSAGE));
     }
 
-    protected function routeIsAllowedWhileExpired(Request $request): bool
+    /** Which "user.*" routes stay open after a subscription ends. The owner API applies the same list. */
+    public static function allowsWhileExpired(string $routeName, bool $isRead): bool
     {
-        $routeName = (string) $request->route()?->getName();
-
         if (str_starts_with($routeName, 'user.subscription.')
             || str_starts_with($routeName, 'user.profile.')
             || str_starts_with($routeName, 'user.system-notifications.')
@@ -50,7 +49,7 @@ class EnsureSubscriptionUsable
             return true;
         }
 
-        if (! $request->isMethodSafe()) {
+        if (! $isRead) {
             return false;
         }
 

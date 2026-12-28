@@ -35,6 +35,12 @@ class Customer extends Authenticatable
         return $this->belongsTo(Contact::class);
     }
 
+    /** True only while the verified number is still the one on the contact. */
+    public function hasVerifiedPhone(): bool
+    {
+        return $this->verified_at !== null && $this->verified_phone !== null && $this->verified_phone === $this->contact?->phone;
+    }
+
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class, 'contact_id', 'contact_id');
@@ -53,6 +59,11 @@ class Customer extends Authenticatable
     public function addresses(): HasMany
     {
         return $this->hasMany(CustomerAddress::class, 'customer_id');
+    }
+
+    public function bodyProfile(): HasOne
+    {
+        return $this->hasOne(CustomerBodyProfile::class, 'customer_id');
     }
 
     public function channelLabel(): string

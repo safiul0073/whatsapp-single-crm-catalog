@@ -21,10 +21,6 @@
                 </span>
                 <span class="font-title text-xl font-extrabold tracking-tight text-title">WaPro Admin</span>
             </a>
-            <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 text-sm font-medium text-body transition-colors hover:text-primary">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5M11 18l-6-6 6-6" /></svg>
-                {{ __('Back to site') }}
-            </a>
         </div>
 
         <div class="flex flex-1 items-center justify-center py-10">

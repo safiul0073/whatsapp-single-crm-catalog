@@ -123,3 +123,17 @@ test('addManyColors adds one color per line with optional hex and skips duplicat
     assert.equal(state.colors[1].hex_code, '#556B2F');
     assert.equal(state.bulkColorsOpen, false);
 });
+
+test('size chart marks compare sizes by size, not by the order they are listed', () => {
+    const state = createWizard();
+    const chart = (values) => {
+        state.sizes = Object.keys(values).map((value) => ({ value }));
+        state.sizeChart = { columns: ['Waist'], values: Object.fromEntries(Object.entries(values).map(([size, value]) => [size, [value]])) };
+        return state.sizes.map((_, index) => state.sizeChartProblem(index, 0));
+    };
+
+    assert.deepEqual(chart({ L: '90', XL: '96', XXL: '102', '3XL': '108', M: '84', XS: '72' }), ['', '', '', '', '', '']);
+    assert.deepEqual(chart({ L: '90', M: '95' }), ['smaller', '']);
+    assert.deepEqual(chart({ 34: '90', 32: '84', 36: 'wide' }), ['', '', 'number']);
+    assert.deepEqual(chart({ Tall: '90', Short: '80' }), ['', 'smaller']);
+});

@@ -45,6 +45,8 @@ Alpine.data('liveChat', (config) => {
         email: { subject: '', message: '' },
         quickReplies: config.quickReplies,
         newReply: { title: '', body: '' },
+        offerTemplates: config.offerTemplates,
+        newTemplate: { id: null, title: '', body: '' },
 
         init() {
             'use strict';
@@ -481,7 +483,7 @@ Alpine.data('liveChat', (config) => {
             this.panelError = '';
             this.tray = false;
             this.picked = [];
-            if (name !== 'replies') {
+            if (name === 'products' || name === 'email') {
                 this.productSearch = '';
                 this.searchProducts();
             }
@@ -552,6 +554,43 @@ Alpine.data('liveChat', (config) => {
         deleteReply(reply) {
             this.panelAction(() => this.post(`${config.urls.quickReplies}/${reply.id}`, { _method: 'DELETE' }), () => {
                 this.quickReplies = this.quickReplies.filter((r) => r.id !== reply.id);
+            });
+        },
+        // The message comes with their cart; the agent only sets the discount and time.
+        useTemplate(template) {
+            'use strict';
+            this.resetOffer();
+            if (this.chatData.cart && !this.chatData.cart.completed) {
+                this.offerFromCart();
+            }
+            this.offer.discount = 'fixed';
+            this.offer.discount_minutes = '1440';
+            this.offer.note = template.body;
+            this.panel = '';
+            this.tab = 'offer';
+            this.$nextTick(() => this.$refs.offerAmount?.focus());
+        },
+        editTemplate(template) {
+            this.newTemplate = { ...template };
+            this.$nextTick(() => this.$refs.templateTitle?.focus());
+        },
+        saveTemplate() {
+            'use strict';
+            const { id, title, body } = this.newTemplate;
+            const url = config.urls.offerTemplates;
+            this.panelAction(() => (id ? this.post(`${url}/${id}`, { title, body, _method: 'PUT' }) : this.post(url, { title, body })), (data) => {
+                const ready = this.offerTemplates.filter((t) => !t.id);
+                const own = [...this.offerTemplates.filter((t) => t.id && t.id !== data.data.id), data.data];
+                this.offerTemplates = [...ready, ...own.sort((a, b) => a.title.localeCompare(b.title))];
+                this.newTemplate = { id: null, title: '', body: '' };
+            });
+        },
+        deleteTemplate(template) {
+            this.panelAction(() => this.post(`${config.urls.offerTemplates}/${template.id}`, { _method: 'DELETE' }), () => {
+                this.offerTemplates = this.offerTemplates.filter((t) => t.id !== template.id);
+                if (this.newTemplate.id === template.id) {
+                    this.newTemplate = { id: null, title: '', body: '' };
+                }
             });
         },
         assisting() {

@@ -37,6 +37,57 @@ class OrderWorkflowService
     public function __construct(protected AuditLogService $audit) {}
 
     /**
+     * The statuses an order can move to now, following the same rules as transition(). A step that
+     * still needs something first carries the reason in "blocked".
+     *
+     * @return list<array{status: string, blocked: ?string}>
+     */
+    public function nextSteps(Order $order): array
+    {
+        $isPos = $order->source === 'pos';
+        $unified = $order->source !== 'native_whatsapp' || $order->groups()->exists();
+        $statuses = match (true) {
+            $isPos => $this->nextPosStatuses($order),
+            $order->status === 'cancelled' => $this->reopenStatuses($order),
+            $order->status === 'draft' => [$order->shipping_quote_required ? 'requested' : 'awaiting_payment', 'cancelled'],
+            ! $unified && $order->status === 'processing' => ['shipped', ...self::TRANSITIONS['processing']],
+            default => self::TRANSITIONS[$order->status] ?? [],
+        };
+        $isPacked = array_intersect($statuses, ['packed', 'shipped']) !== [] && app(OrderPackingService::class)->complete($order);
+
+        return array_map(fn (string $status): array => ['status' => $status, 'blocked' => match (true) {
+            $status === 'paid' && ($order->shipping_quote_required || $order->total === null || ($order->issues ?? []) !== []) => __('Resolve order issues and prepare a total before confirming payment.'),
+            $status === 'packed' && ! $isPacked => __('Pack every piece first.'),
+            $status === 'shipped' && $unified && ! $isPacked => __('Pack every piece first.'),
+            $status === 'shipped' && $unified && ! $isPos && $order->payment_state !== 'paid' => __('Confirm the payment first.'),
+            default => null,
+        }], array_values($statuses));
+    }
+
+    /** @return list<string> */
+    private function nextPosStatuses(Order $order): array
+    {
+        $next = $order->fulfillment_type === 'delivery'
+            ? match ($order->status) {
+                'processing' => ['packed'], 'packed' => ['shipped'], 'shipped' => ['completed'], default => []
+            }
+        : [];
+        $canCancel = ! $order->inventory_adjusted_at && $order->payments->isEmpty() && ! in_array($order->status, ['completed', 'cancelled'], true);
+
+        return $canCancel ? [...$next, 'cancelled'] : $next;
+    }
+
+    /** @return list<string> */
+    private function reopenStatuses(Order $order): array
+    {
+        if ($order->events->contains(fn ($event): bool => $event->key === 'cancelled' && $event->note !== null)) {
+            return ['paid', 'awaiting_payment'];
+        }
+
+        return $order->events->contains('key', 'hold_expired') && ! $order->paid_at ? ['awaiting_payment'] : [];
+    }
+
+    /**
      * Update carrier, tracking details and the courier image after dispatch.
      *
      * @param  array{carrier?: ?string, tracking_number: string, tracking_url?: ?string, proof_image?: ?UploadedFile, remove_proof_image?: bool}  $data

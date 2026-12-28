@@ -40,7 +40,6 @@ use App\Modules\Commerce\Models\Catalog;
 use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\PaymentReceiver;
-use App\Modules\Commerce\Models\PriceCountry;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductType;
 use App\Modules\Commerce\Models\ProductVariant;
@@ -49,13 +48,19 @@ use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Models\VariantPreset;
 use App\Modules\Commerce\Services\CatalogDiagnosticsService;
 use App\Modules\Commerce\Services\CatalogMessageService;
+use App\Modules\Commerce\Services\CatalogSetupService;
 use App\Modules\Commerce\Services\CatalogSyncService;
+use App\Modules\Commerce\Services\CustomerAccountService;
 use App\Modules\Commerce\Services\InventoryService;
 use App\Modules\Commerce\Services\MetaCatalogClient;
+use App\Modules\Commerce\Services\OrderCustomerService;
 use App\Modules\Commerce\Services\OrderInventoryService;
+use App\Modules\Commerce\Services\OrderListService;
 use App\Modules\Commerce\Services\OrderMessageService;
 use App\Modules\Commerce\Services\OrderWorkflowService;
 use App\Modules\Commerce\Services\PosService;
+use App\Modules\Commerce\Services\ProductFormService;
+use App\Modules\Commerce\Services\ProductListService;
 use App\Modules\Commerce\Services\ProductReadinessService;
 use App\Modules\Commerce\Services\ProductService;
 use App\Modules\Commerce\Services\ProductTranslationService;
@@ -71,58 +76,34 @@ use App\Modules\Commerce\Storefront\Services\FeatureIconCatalog;
 use App\Modules\Commerce\Storefront\Services\OpenCartService;
 use App\Modules\Commerce\Storefront\Services\OrderEditRequestService;
 use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
-use App\Modules\Contacts\Models\Contact;
-use App\Modules\Contacts\Services\ContactService;
 use App\Modules\Inbox\Models\Conversation;
 use App\Modules\Inbox\Models\Message;
 use App\Modules\MarketingChannels\Models\ChannelAccount;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use App\Modules\Media\Services\MediaService;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class CommerceController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected ProductService $products, protected OrderWorkflowService $orders, protected CatalogDiagnosticsService $catalogDiagnostics, protected ProductTypeService $productTypes) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected ProductService $products, protected OrderWorkflowService $orders, protected CatalogDiagnosticsService $catalogDiagnostics, protected ProductTypeService $productTypes, protected ProductListService $productLists, protected CatalogSetupService $catalogSetup, protected ProductFormService $productForms, protected CustomerAccountService $customerAccounts) {}
 
     public function index(Request $request): View
     {
         $workspace = $this->workspaces->current($request->user());
-        $threshold = max(0, (int) StoreOrderSetting::forWorkspace($workspace->id)->low_stock_threshold);
-        $kinds = $this->productKinds($workspace->id);
-        $kindCounts = Product::query()->where('workspace_id', $workspace->id)->toBase()->selectRaw('selling_mode, COUNT(*) as aggregate')->groupBy('selling_mode')->pluck('aggregate', 'selling_mode')->map(fn ($count): int => (int) $count)->all();
-        $tabs = array_merge($kinds, ($kindCounts['both'] ?? 0) > 0 ? ['both'] : []);
-        $mode = in_array($request->query('mode'), $tabs, true)
-            ? $request->query('mode')
-            : (collect($tabs)->first(fn (string $tab): bool => ($kindCounts[$tab] ?? 0) > 0) ?? $tabs[0]);
+        $tabs = $this->productLists->kindTabs($workspace->id, $request->query('mode'));
 
         return view('commerce::user.index', [
-            'mode' => $mode,
-            'kinds' => $kinds,
-            'kindTabs' => $tabs,
-            'kindCounts' => $kindCounts,
+            'mode' => $tabs['mode'],
+            'kinds' => $this->productLists->kinds($workspace->id),
+            'kindTabs' => $tabs['tabs'],
+            'kindCounts' => $tabs['counts'],
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
-            'products' => Product::query()
-                ->with(['category', 'primaryMedia', 'workspace', 'brandRecord', 'audienceRecord', 'retailSource:id,name'])
-                ->withCount('variants')
-                ->withMin('variants as starting_price', 'price')
-                ->withSum('variants as stock_total', 'stock_quantity')
-                ->withCount([
-                    'variants as out_of_stock_count' => fn ($query) => $query->where('status', '!=', 'archived')->where('stock_quantity', '<=', 0),
-                    'variants as low_stock_count' => fn ($query) => $query->where('status', '!=', 'archived')->where('stock_quantity', '>', 0)->where('stock_quantity', '<=', $threshold),
-                ])
-                ->where('workspace_id', $workspace->id)
-                ->where('selling_mode', $mode)
-                ->latest()
-                ->paginate(20)
-                ->withQueryString(),
+            'products' => $this->productLists->query($workspace->id, $tabs['mode'])->paginate(20)->withQueryString(),
         ]);
     }
 
@@ -130,10 +111,10 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
         $kind = $request->validated('selling_mode');
-        if (! in_array($kind, $this->productKinds($workspace->id), true)) {
+        if (! in_array($kind, $this->productLists->kinds($workspace->id), true)) {
             throw ValidationException::withMessages(['selling_mode' => __('This product kind is turned off for your store.')]);
         }
-        $products = $this->bulkRecords(Product::class, $workspace->id, $request->validated('ids'));
+        $products = $this->catalogSetup->records(Product::class, $workspace->id, $request->validated('ids'));
 
         foreach ($products as $product) {
             $product->update(['selling_mode' => $kind]);
@@ -141,19 +122,6 @@ class CommerceController extends Controller
         RevalidateStorefront::dispatch($workspace->id, ['all']);
 
         return redirect()->route('user.commerce.products.index', ['mode' => $kind])->with('success', trans_choice(':count product moved to :kind.|:count products moved to :kind.', $products->count(), ['count' => $products->count(), 'kind' => $kind === 'retail' ? __('Retail') : __('Wholesale')]));
-    }
-
-    /**
-     * Product kinds this store sells. Each product is exactly one of them.
-     *
-     * @return list<string>
-     */
-    protected function productKinds(int $workspaceId): array
-    {
-        return array_values(array_filter([
-            StoreFeatures::wholesaleEnabled($workspaceId) ? 'wholesale' : null,
-            StoreFeatures::retailEnabled($workspaceId) ? 'retail' : null,
-        ])) ?: ['retail'];
     }
 
     public function create(Request $request): View
@@ -219,6 +187,9 @@ class CommerceController extends Controller
             $this->products->updateOptions($product, $request->validated('options'), $request->validated('colors'));
             if ($request->has('size_chart')) {
                 $this->products->updateSizeChart($product, $request->validated('size_chart'));
+            }
+            if ($request->has('smart_fit')) {
+                $this->products->updateSmartFit($product, $request->validated('smart_fit'));
             }
             $product->update(['wizard_step' => max($nextStep, $product->wizard_step)]);
         });
@@ -299,7 +270,7 @@ class CommerceController extends Controller
     public function bulkDestroyProducts(BulkDeleteCommerceRequest $request): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $products = $this->bulkRecords(Product::class, $workspace->id, $request->validated('ids'));
+        $products = $this->catalogSetup->records(Product::class, $workspace->id, $request->validated('ids'));
 
         foreach ($products as $product) {
             $product->delete();
@@ -310,16 +281,7 @@ class CommerceController extends Controller
 
     public function storeCategory(CategoryRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        Category::query()->create([
-            'workspace_id' => $workspace->id,
-            'parent_id' => $request->integer('parent_id') ?: null,
-            'product_type_id' => $request->integer('product_type_id') ?: null,
-            'name' => $request->string('name'),
-            'slug' => Str::slug($request->string('name')),
-            'image' => $request->input('image'),
-            'is_active' => $request->boolean('is_active', true),
-        ]);
+        $this->catalogSetup->createCategory($this->workspaces->current($request->user())->id, $this->categoryData($request, true));
 
         return back()->with('success', __('Category created.'));
     }
@@ -328,122 +290,54 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
 
-        $categories = Category::query()
-            ->withCount(['products', 'children'])
-            ->where('workspace_id', $workspace->id)
-            ->get();
-
-        foreach ($categories as $category) {
-            $path = [$category->name];
-            $parent = $categories->firstWhere('id', $category->parent_id);
-            while ($parent) {
-                array_unshift($path, $parent->name);
-                $parent = $categories->firstWhere('id', $parent->parent_id);
-            }
-            $category->path = implode(' > ', $path);
-        }
-
         return view('commerce::user.categories', [
             'productTypes' => $this->productTypes->ensureDefaults($workspace->id),
-            'categories' => $categories->sortBy('name'),
+            'categories' => $this->catalogSetup->categories($workspace->id)->sortBy('name'),
         ]);
     }
 
     public function updateCategory(CategoryRequest $request, Category $category): RedirectResponse
     {
         $this->assertWorkspace($request, $category->workspace_id);
-        $parentId = $request->integer('parent_id') ?: null;
-        $parents = Category::query()->where('workspace_id', $category->workspace_id)->pluck('parent_id', 'id')->map(fn ($parentId): ?int => $parentId === null ? null : (int) $parentId)->all();
-        $parents[$category->id] = $parentId;
-        if ($this->categoryHasCycle($parents, $category->id)) {
-            throw ValidationException::withMessages(['parent_id' => __('A category cannot be placed inside its own sub-category.')]);
-        }
-        $data = [
-            'parent_id' => $parentId,
-            'product_type_id' => $request->integer('product_type_id') ?: null,
-            'name' => $request->string('name')->toString(),
-            'slug' => Str::slug($request->string('name')->toString()),
-            'is_active' => $request->boolean('is_active'),
-        ];
-        if ($request->has('image')) {
-            $data['image'] = $request->input('image');
-        }
-        $category->update($data);
+        $this->catalogSetup->updateCategory($category, $this->categoryData($request, false));
 
         return back()->with('success', __('Category updated.'));
     }
 
     public function updateCategoryHierarchy(CategoryHierarchyRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $parents = Category::query()->where('workspace_id', $workspace->id)->pluck('parent_id', 'id')->map(fn ($parentId): ?int => $parentId === null ? null : (int) $parentId)->all();
-
-        $changes = [];
-        foreach ($request->validated('moves') as $move) {
-            $id = (int) $move['id'];
-            $parentId = isset($move['parent_id']) ? (int) $move['parent_id'] : null;
-            $parents[$id] = $parentId;
-            $changes[$id] = $parentId;
-        }
-
-        foreach (array_keys($changes) as $id) {
-            if ($this->categoryHasCycle($parents, $id)) {
-                throw ValidationException::withMessages(['moves' => __('A category cannot be placed inside its own sub-category.')]);
-            }
-        }
-
-        DB::transaction(function () use ($changes, $workspace): void {
-            foreach ($changes as $id => $parentId) {
-                Category::query()->where('workspace_id', $workspace->id)->whereKey($id)->update(['parent_id' => $parentId]);
-            }
-        });
-        RevalidateStorefront::dispatch($workspace->id, ['all'])->afterCommit();
+        $this->catalogSetup->moveCategories($this->workspaces->current($request->user())->id, $request->validated('moves'));
 
         return back()->with('success', __('Category structure updated.'));
     }
 
     /**
-     * @param  array<int, int|null>  $parents
+     * @return array<string, mixed>
      */
-    private function categoryHasCycle(array $parents, int $id): bool
+    private function categoryData(CategoryRequest $request, bool $activeByDefault): array
     {
-        $seen = [];
-        $current = $parents[$id] ?? null;
-        while ($current !== null) {
-            if ($current === $id || isset($seen[$current])) {
-                return true;
-            }
-            $seen[$current] = true;
-            $current = $parents[$current] ?? null;
-        }
-
-        return false;
+        return [
+            'parent_id' => $request->integer('parent_id') ?: null,
+            'product_type_id' => $request->integer('product_type_id') ?: null,
+            'name' => $request->string('name')->toString(),
+            'is_active' => $request->boolean('is_active', $activeByDefault),
+            ...($request->has('image') ? ['image' => $request->input('image')] : []),
+        ];
     }
 
     public function destroyCategory(Request $request, Category $category): RedirectResponse
     {
         $this->assertWorkspace($request, $category->workspace_id);
-        if ($category->products()->exists()) {
-            throw ValidationException::withMessages(['category' => __('Move its products before deleting this category.')]);
-        }
-        $category->delete();
+        $this->catalogSetup->delete($category);
 
         return back()->with('success', __('Category deleted.'));
     }
 
     public function bulkDestroyCategories(BulkDeleteCommerceRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $categories = $this->bulkRecords(Category::class, $workspace->id, $request->validated('ids'))->loadCount('products');
+        $count = $this->catalogSetup->deleteMany(Category::class, $this->workspaces->current($request->user())->id, $request->validated('ids'));
 
-        if ($categories->contains(fn (Category $category): bool => $category->products_count > 0)) {
-            throw ValidationException::withMessages(['ids' => __('Move products before deleting the selected categories.')]);
-        }
-
-        Category::query()->whereKey($categories->modelKeys())->delete();
-        RevalidateStorefront::dispatch($workspace->id, ['all']);
-
-        return back()->with('success', trans_choice(':count category deleted.|:count categories deleted.', $categories->count(), ['count' => $categories->count()]));
+        return back()->with('success', trans_choice(':count category deleted.|:count categories deleted.', $count, ['count' => $count]));
     }
 
     public function productTypes(Request $request): View
@@ -459,12 +353,7 @@ class CommerceController extends Controller
 
     public function storeProductType(ProductTypeRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        ProductType::query()->create([
-            ...$request->typeData(),
-            'workspace_id' => $workspace->id,
-            'slug' => $this->taxonomySlug(ProductType::class, $workspace->id, $request->string('name')->toString()),
-        ]);
+        $this->catalogSetup->createProductType($this->workspaces->current($request->user())->id, $request->typeData());
 
         return back()->with('success', __('Product type created.'));
     }
@@ -480,10 +369,7 @@ class CommerceController extends Controller
     public function destroyProductType(Request $request, ProductType $productType): RedirectResponse
     {
         $this->assertWorkspace($request, $productType->workspace_id);
-        if ($productType->categories()->exists()) {
-            throw ValidationException::withMessages(['product_type' => __('Move its categories to another type before deleting this one.')]);
-        }
-        $productType->delete();
+        $this->catalogSetup->deleteProductType($productType);
 
         return back()->with('success', __('Product type deleted.'));
     }
@@ -509,9 +395,7 @@ class CommerceController extends Controller
 
     public function storeBrand(BrandRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $name = $request->string('name')->toString();
-        Brand::query()->create(['workspace_id' => $workspace->id, 'name' => $name, 'slug' => $this->taxonomySlug(Brand::class, $workspace->id, $name), 'is_active' => $request->boolean('is_active', true)]);
+        $this->catalogSetup->createTerm(Brand::class, $this->workspaces->current($request->user())->id, $request->string('name')->toString(), $request->boolean('is_active', true));
 
         return back()->with('success', __('Brand created.'));
     }
@@ -519,9 +403,7 @@ class CommerceController extends Controller
     public function updateBrand(BrandRequest $request, Brand $brand): RedirectResponse
     {
         $this->assertWorkspace($request, $brand->workspace_id);
-        $name = $request->string('name')->toString();
-        $brand->update(['name' => $name, 'slug' => $this->taxonomySlug(Brand::class, $brand->workspace_id, $name, $brand->id), 'is_active' => $request->boolean('is_active')]);
-        Product::query()->where('workspace_id', $brand->workspace_id)->where('brand_id', $brand->id)->update(['brand' => $name]);
+        $this->catalogSetup->updateTerm($brand, $request->string('name')->toString(), $request->boolean('is_active'));
 
         return back()->with('success', __('Brand updated.'));
     }
@@ -529,26 +411,16 @@ class CommerceController extends Controller
     public function destroyBrand(Request $request, Brand $brand): RedirectResponse
     {
         $this->assertWorkspace($request, $brand->workspace_id);
-        if ($brand->products()->exists()) {
-            throw ValidationException::withMessages(['brand' => __('Move its products before deleting this brand.')]);
-        }
-        $brand->delete();
+        $this->catalogSetup->delete($brand);
 
         return back()->with('success', __('Brand deleted.'));
     }
 
     public function bulkDestroyBrands(BulkDeleteCommerceRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $brands = $this->bulkRecords(Brand::class, $workspace->id, $request->validated('ids'))->loadCount('products');
+        $count = $this->catalogSetup->deleteMany(Brand::class, $this->workspaces->current($request->user())->id, $request->validated('ids'));
 
-        if ($brands->contains(fn (Brand $brand): bool => $brand->products_count > 0)) {
-            throw ValidationException::withMessages(['ids' => __('Move products before deleting the selected brands.')]);
-        }
-
-        Brand::query()->whereKey($brands->modelKeys())->delete();
-
-        return back()->with('success', trans_choice(':count brand deleted.|:count brands deleted.', $brands->count(), ['count' => $brands->count()]));
+        return back()->with('success', trans_choice(':count brand deleted.|:count brands deleted.', $count, ['count' => $count]));
     }
 
     public function audiences(Request $request): View
@@ -572,9 +444,7 @@ class CommerceController extends Controller
 
     public function storeAudience(AudienceRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $name = $request->string('name')->toString();
-        Audience::query()->create(['workspace_id' => $workspace->id, 'name' => $name, 'slug' => $this->taxonomySlug(Audience::class, $workspace->id, $name), 'is_active' => $request->boolean('is_active', true)]);
+        $this->catalogSetup->createTerm(Audience::class, $this->workspaces->current($request->user())->id, $request->string('name')->toString(), $request->boolean('is_active', true));
 
         return back()->with('success', __('Audience created.'));
     }
@@ -582,9 +452,7 @@ class CommerceController extends Controller
     public function updateAudience(AudienceRequest $request, Audience $audience): RedirectResponse
     {
         $this->assertWorkspace($request, $audience->workspace_id);
-        $name = $request->string('name')->toString();
-        $audience->update(['name' => $name, 'slug' => $this->taxonomySlug(Audience::class, $audience->workspace_id, $name, $audience->id), 'is_active' => $request->boolean('is_active')]);
-        Product::query()->where('workspace_id', $audience->workspace_id)->where('audience_id', $audience->id)->update(['audience' => $name]);
+        $this->catalogSetup->updateTerm($audience, $request->string('name')->toString(), $request->boolean('is_active'));
 
         return back()->with('success', __('Audience updated.'));
     }
@@ -592,26 +460,16 @@ class CommerceController extends Controller
     public function destroyAudience(Request $request, Audience $audience): RedirectResponse
     {
         $this->assertWorkspace($request, $audience->workspace_id);
-        if ($audience->products()->exists()) {
-            throw ValidationException::withMessages(['audience' => __('Move its products before deleting this audience.')]);
-        }
-        $audience->delete();
+        $this->catalogSetup->delete($audience);
 
         return back()->with('success', __('Audience deleted.'));
     }
 
     public function bulkDestroyAudiences(BulkDeleteCommerceRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $audiences = $this->bulkRecords(Audience::class, $workspace->id, $request->validated('ids'))->loadCount('products');
+        $count = $this->catalogSetup->deleteMany(Audience::class, $this->workspaces->current($request->user())->id, $request->validated('ids'));
 
-        if ($audiences->contains(fn (Audience $audience): bool => $audience->products_count > 0)) {
-            throw ValidationException::withMessages(['ids' => __('Move products before deleting the selected audiences.')]);
-        }
-
-        Audience::query()->whereKey($audiences->modelKeys())->delete();
-
-        return back()->with('success', trans_choice(':count audience deleted.|:count audiences deleted.', $audiences->count(), ['count' => $audiences->count()]));
+        return back()->with('success', trans_choice(':count audience deleted.|:count audiences deleted.', $count, ['count' => $count]));
     }
 
     public function variants(Request $request): View
@@ -628,18 +486,7 @@ class CommerceController extends Controller
 
     public function storeVariantPreset(VariantPresetRequest $request): RedirectResponse|JsonResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $preset = VariantPreset::query()->create([
-            'workspace_id' => $workspace->id,
-            'name' => $request->string('name')->toString(),
-            'sku_suffix' => $request->string('sku_suffix')->toString() ?: null,
-            'price_delta' => (float) $request->input('price_delta', 0.00),
-            'weight' => $request->filled('weight') ? (float) $request->input('weight') : null,
-            'weight_unit' => $request->string('weight_unit', 'kg')->toString(),
-            'type' => $request->string('type', 'size')->toString(),
-            'values' => $request->input('values', []),
-            'is_active' => $request->boolean('is_active', true),
-        ]);
+        $preset = $this->catalogSetup->savePreset($this->workspaces->current($request->user())->id, $request->validated());
 
         if ($request->wantsJson()) {
             return response()->json(['ok' => true, 'preset' => $preset, 'message' => __('Variant option created.')]);
@@ -651,16 +498,7 @@ class CommerceController extends Controller
     public function updateVariantPreset(VariantPresetRequest $request, VariantPreset $preset): RedirectResponse|JsonResponse
     {
         $this->assertWorkspace($request, $preset->workspace_id);
-        $preset->update([
-            'name' => $request->string('name')->toString(),
-            'sku_suffix' => $request->string('sku_suffix')->toString() ?: null,
-            'price_delta' => (float) $request->input('price_delta', 0.00),
-            'weight' => $request->filled('weight') ? (float) $request->input('weight') : null,
-            'weight_unit' => $request->string('weight_unit', 'kg')->toString(),
-            'type' => $request->string('type', 'size')->toString(),
-            'values' => $request->input('values', []),
-            'is_active' => $request->boolean('is_active'),
-        ]);
+        $this->catalogSetup->savePreset($preset->workspace_id, $request->validated(), $preset);
 
         if ($request->wantsJson()) {
             return response()->json(['ok' => true, 'preset' => $preset, 'message' => __('Variant option updated.')]);
@@ -684,7 +522,7 @@ class CommerceController extends Controller
     public function bulkDestroyVariantPresets(BulkDeleteCommerceRequest $request): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $presets = $this->bulkRecords(VariantPreset::class, $workspace->id, $request->validated('ids'));
+        $presets = $this->catalogSetup->records(VariantPreset::class, $workspace->id, $request->validated('ids'));
         VariantPreset::query()->whereKey($presets->modelKeys())->delete();
 
         return back()->with('success', trans_choice(':count variant option deleted.|:count variant options deleted.', $presets->count(), ['count' => $presets->count()]));
@@ -772,63 +610,9 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
 
-        $query = Order::query()->with(['contact.identities', 'payments', 'receiverEntry.receiver:id,name', 'events:id,order_id,key,note'])->withExists(['editRequests as has_pending_edit_request' => fn ($q) => $q->where('status', 'pending')])->where('workspace_id', $workspace->id);
+        $query = app(OrderListService::class)->query($workspace->id, $request->only(['search', 'status', 'source', 'payment_state', 'contact_id', 'from', 'to']))->with(['contact.identities', 'payments', 'receiverEntry.receiver:id,name', 'events:id,order_id,key,note'])->withExists(['editRequests as has_pending_edit_request' => fn ($q) => $q->where('status', 'pending')]);
 
-        if ($request->filled('search')) {
-            $search = trim($request->string('search')->toString());
-            $query->where(function ($q) use ($search) {
-                $q->where('number', 'like', "%{$search}%")
-                    ->orWhere('tracking_code', 'like', "%{$search}%")
-                    ->orWhere('tracking_number', 'like', "%{$search}%")
-                    ->orWhere('customer_snapshot->name', 'like', "%{$search}%")
-                    ->orWhere('customer_snapshot->phone', 'like', "%{$search}%")
-                    ->orWhere('customer_snapshot->email', 'like', "%{$search}%")
-                    ->orWhereHas('contact', function ($cq) use ($search) {
-                        $cq->where('name', 'like', "%{$search}%")
-                            ->orWhere('phone', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        if ($request->filled('status')) {
-            $status = $request->string('status')->toString();
-            if ($status === 'awaiting_payment') {
-                $query->whereIn('status', ['awaiting_payment', 'quoted', 'needs_details']);
-            } elseif ($status === 'processing') {
-                $query->whereIn('status', ['processing', 'packed']);
-            } elseif ($status === 'completed') {
-                $query->whereIn('status', ['completed', 'delivered']);
-            } else {
-                $query->where('status', $status);
-            }
-        }
-
-        if ($request->filled('source')) {
-            $query->where('source', $request->string('source')->toString());
-        }
-
-        if ($request->filled('payment_state')) {
-            $query->where('payment_state', $request->string('payment_state')->toString());
-        }
-
-        if ($request->filled('contact_id')) {
-            $query->where('contact_id', $request->integer('contact_id'));
-        }
-
-        if ($request->filled('from')) {
-            $query->where('created_at', '>=', $request->date('from', null, display_timezone())->startOfDay()->utc());
-        }
-
-        if ($request->filled('to')) {
-            $query->where('created_at', '<=', $request->date('to', null, display_timezone())->endOfDay()->utc());
-        }
-
-        $statusCounts = Order::query()
-            ->where('workspace_id', $workspace->id)
-            ->selectRaw('status, count(*) as count')
-            ->groupBy('status')
-            ->pluck('count', 'status');
+        $statusCounts = app(OrderListService::class)->statusCounts($workspace->id);
 
         $totalCount = Order::query()->where('workspace_id', $workspace->id)->count();
 
@@ -868,7 +652,7 @@ class CommerceController extends Controller
     public function bulkDestroyOrders(DeleteOrdersRequest $request): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $orders = $this->bulkRecords(Order::class, $workspace->id, $request->validated('ids'));
+        $orders = $this->catalogSetup->records(Order::class, $workspace->id, $request->validated('ids'));
 
         foreach ($orders as $order) {
             $this->orders->delete($order);
@@ -880,7 +664,7 @@ class CommerceController extends Controller
     public function bulkTransitionOrders(BulkTransitionOrdersRequest $request): RedirectResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $orders = $this->bulkRecords(Order::class, $workspace->id, $request->validated('ids'));
+        $orders = $this->catalogSetup->records(Order::class, $workspace->id, $request->validated('ids'));
         $status = $request->validated('status');
         $skipped = [];
 
@@ -942,57 +726,14 @@ class CommerceController extends Controller
     {
         $workspace = $this->workspaces->current($request->user());
 
-        $query = Customer::query()
-            ->with(['contact', 'addresses', 'currentBadgeAward.badge'])
-            ->withCount('orders')
-            ->where('workspace_id', $workspace->id);
-
-        if ($request->filled('badge')) {
-            $query->whereHas('currentBadgeAward', fn ($q) => $q->where('badge_id', $request->integer('badge')));
-        }
-
-        if ($request->filled('search')) {
-            $search = addcslashes(trim($request->string('search')->toString()), '\\%_');
-            $query->where(function ($q) use ($search) {
-                $q->where('verified_phone', 'like', "%{$search}%")
-                    ->orWhereHas('contact', function ($cq) use ($search) {
-                        $cq->where('name', 'like', "%{$search}%")
-                            ->orWhere('phone', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%")
-                            ->orWhere('city', 'like', "%{$search}%")
-                            ->orWhere('country', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        if ($request->filled('from')) {
-            $query->where('registered_at', '>=', $request->date('from', null, display_timezone())->startOfDay()->utc());
-        }
-
-        if ($request->filled('to')) {
-            $query->where('registered_at', '<=', $request->date('to', null, display_timezone())->endOfDay()->utc());
-        }
-
-        $soldStatuses = ['paid', 'processing', 'packed', 'shipped', 'completed'];
-        $soldOrders = fn ($q) => $q->whereIn('status', $soldStatuses);
-
-        match ($request->string('sales')->toString()) {
-            'sold' => $query->whereHas('orders', $soldOrders),
-            'unsold' => $query->whereDoesntHave('orders', $soldOrders),
-            default => null,
-        };
-
-        $customers = $query->latest('registered_at')->latest('id')->paginate(25)->withQueryString();
-
-        $contactIds = $customers->pluck('contact_id')->filter()->unique()->values();
-        $spending = Order::query()
-            ->where('workspace_id', $workspace->id)
-            ->whereIn('contact_id', $contactIds)
-            ->whereIn('status', $soldStatuses)
-            ->selectRaw('contact_id, currency, sum(total) as total_spent')
-            ->groupBy('contact_id', 'currency')
-            ->get()
-            ->groupBy('contact_id');
+        $customers = $this->customerAccounts->list($workspace->id, [
+            'badge' => $request->filled('badge') ? $request->integer('badge') : null,
+            'search' => $request->string('search')->toString(),
+            'from' => $request->filled('from') ? $request->date('from', null, display_timezone()) : null,
+            'to' => $request->filled('to') ? $request->date('to', null, display_timezone()) : null,
+            'sales' => $request->string('sales')->toString(),
+        ]);
+        $spending = $this->customerAccounts->spending($workspace->id, $customers->pluck('contact_id'));
         $cartPieces = app(OpenCartService::class)->pieces($workspace->id, $customers->pluck('id'));
 
         if ($request->ajax() || $request->wantsJson()) {
@@ -1015,39 +756,7 @@ class CommerceController extends Controller
 
     public function storeCustomerAccount(CustomerAccountRequest $request): RedirectResponse
     {
-        $workspace = $this->workspaces->current($request->user());
-        $data = $request->validated();
-
-        $customer = DB::transaction(function () use ($workspace, $data): Customer {
-            $contact = Contact::query()->where('workspace_id', $workspace->id)->where('phone', $data['phone'])->first();
-            if ($contact) {
-                $contact->update(array_filter([
-                    'name' => $data['name'],
-                    'email' => $data['email'] ?? null,
-                ]));
-            } else {
-                $contact = Contact::query()->create([
-                    'workspace_id' => $workspace->id,
-                    'phone' => $data['phone'],
-                    'name' => $data['name'],
-                    'email' => $data['email'] ?? null,
-                    'country' => $data['address']['country'] ?? null,
-                    'city' => $data['address']['city'] ?? null,
-                ]);
-            }
-
-            $customer = Customer::query()->create(array_filter([
-                'workspace_id' => $workspace->id,
-                'contact_id' => $contact->id,
-                'source' => 'admin',
-                'registered_at' => now(),
-                'password' => $data['password'] ?? null,
-            ], fn ($value): bool => $value !== null));
-
-            $this->saveDefaultCustomerAddress($customer, $data);
-
-            return $customer;
-        });
+        $customer = $this->customerAccounts->create($this->workspaces->current($request->user())->id, $request->validated());
 
         return redirect()->route('user.commerce.customers.index')->with('success', __('Customer :name added.', ['name' => $customer->contact?->name]));
     }
@@ -1057,27 +766,7 @@ class CommerceController extends Controller
         $this->assertWorkspace($request, $customer->workspace_id);
         $data = $request->validated();
 
-        DB::transaction(function () use ($customer, $data): void {
-            $contact = $customer->contact;
-            $phoneChanged = $contact?->phone !== $data['phone'];
-
-            $contact?->update([
-                'name' => $data['name'],
-                'phone' => $data['phone'],
-                'email' => $data['email'] ?? null,
-            ]);
-
-            if ($phoneChanged && $customer->verified_phone !== $data['phone']) {
-                $customer->verified_phone = null;
-                $customer->verified_at = null;
-            }
-            if (filled($data['password'] ?? null)) {
-                $customer->password = $data['password'];
-            }
-            $customer->save();
-
-            $this->saveDefaultCustomerAddress($customer, $data);
-        });
+        $this->customerAccounts->update($customer, $data);
 
         return back()->with('success', __('Customer :name updated.', ['name' => $data['name']]));
     }
@@ -1095,40 +784,9 @@ class CommerceController extends Controller
         $this->assertWorkspace($request, $customer->workspace_id);
         $name = $customer->contact?->name;
 
-        DB::transaction(function () use ($customer): void {
-            $customer->tokens()->delete();
-            $customer->addresses()->delete();
-            $customer->delete();
-        });
+        $this->customerAccounts->delete($customer);
 
         return redirect()->route('user.commerce.customers.index')->with('success', __('Customer :name deleted. Their contact and orders were kept.', ['name' => $name]));
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    private function saveDefaultCustomerAddress(Customer $customer, array $data): void
-    {
-        $address = collect($data['address'] ?? [])->only(['line1', 'line2', 'city', 'state', 'postal_code', 'country'])->filter(fn ($value): bool => filled($value));
-        if (blank($address->get('line1'))) {
-            return;
-        }
-
-        $record = $customer->addresses()->where('is_default', true)->first() ?? $customer->addresses()->oldest('id')->first();
-        $payload = ['name' => $data['name'], 'phone' => $data['phone'], ...$address->all()];
-
-        if ($record) {
-            $record->update(['address' => [...($record->address ?? []), ...$payload], 'is_default' => true]);
-
-            return;
-        }
-
-        $customer->addresses()->create([
-            'workspace_id' => $customer->workspace_id,
-            'label' => 'Home',
-            'address' => $payload,
-            'is_default' => true,
-        ]);
     }
 
     public function customer(Request $request, Customer $customer): View|JsonResponse
@@ -1173,70 +831,7 @@ class CommerceController extends Controller
             'country' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $addressData = array_filter([
-            'name' => $data['name'],
-            'phone' => $data['phone'] ?? null,
-            'line1' => $data['address_line1'] ?? null,
-            'line2' => $data['address_line2'] ?? null,
-            'city' => $data['city'] ?? null,
-            'state' => $data['state'] ?? null,
-            'postal_code' => $data['postal_code'] ?? null,
-            'country' => $data['country'] ?? null,
-        ]);
-
-        $contact = $order->contact;
-        if ($contact) {
-            $customFields = $contact->custom_fields ?? [];
-            if (! empty($addressData)) {
-                $customFields['address'] = $addressData;
-            }
-            $contactUpdate = [
-                'name' => $data['name'],
-                'custom_fields' => $customFields,
-            ];
-            if (! empty($data['phone'])) {
-                $contactUpdate['phone'] = $data['phone'];
-            }
-            if (! empty($data['email'])) {
-                $contactUpdate['email'] = $data['email'];
-            }
-            if (! empty($addressData['city'])) {
-                $contactUpdate['city'] = $addressData['city'];
-            }
-            if (! empty($addressData['country'])) {
-                $contactUpdate['country'] = $addressData['country'];
-            }
-            $contact->update($contactUpdate);
-
-            $customer = Customer::query()->where('workspace_id', $order->workspace_id)->where('contact_id', $contact->id)->first();
-            if ($customer && ! empty($addressData)) {
-                $defaultAddress = CustomerAddress::query()->where('customer_id', $customer->id)->orderByDesc('is_default')->first();
-                if ($defaultAddress) {
-                    $defaultAddress->update(['address' => array_merge($defaultAddress->address ?? [], $addressData)]);
-                } else {
-                    CustomerAddress::query()->create([
-                        'workspace_id' => $order->workspace_id,
-                        'customer_id' => $customer->id,
-                        'label' => 'Primary Contact',
-                        'is_default' => true,
-                        'address' => $addressData,
-                    ]);
-                }
-            }
-        }
-
-        $snapshot = $order->customer_snapshot ?? [];
-        $snapshot['name'] = $data['name'];
-        if (! empty($data['phone'])) {
-            $snapshot['phone'] = $data['phone'];
-        }
-        if (! empty($data['email'])) {
-            $snapshot['email'] = $data['email'];
-        }
-        if (! empty($addressData)) {
-            $snapshot['address'] = $addressData;
-        }
-        $order->update(['customer_snapshot' => $snapshot]);
+        app(OrderCustomerService::class)->update($order, $data);
 
         return back()->with('success', __('Customer contact details updated.'));
     }
@@ -1372,24 +967,8 @@ class CommerceController extends Controller
 
         $product?->load(['gallery.media', 'options.values', 'variants.media', 'retailSource:id,name']);
 
-        $categories = Category::query()->where('workspace_id', $workspace->id)->get();
-        foreach ($categories as $category) {
-            $path = [$category->name];
-            $parent = $categories->firstWhere('id', $category->parent_id);
-            while ($parent) {
-                array_unshift($path, $parent->name);
-                $parent = $categories->firstWhere('id', $parent->parent_id);
-            }
-            $category->path = implode(' > ', $path);
-        }
-
-        $typeMap = [];
-        foreach ($categories as $category) {
-            $type = $this->productTypes->forCategory($category, $workspace->id);
-            $typeMap[$category->id] = ['name' => $type->name, 'layout' => $type->layout, 'attributes' => $type->attributes ?? []];
-        }
-
-        $kinds = $this->productKinds($workspace->id);
+        $categories = $this->catalogSetup->categories($workspace->id);
+        $kinds = $this->productLists->kinds($workspace->id);
         $wholesaleEnabled = StoreFeatures::wholesaleEnabled($workspace->id) && $product?->selling_mode !== 'retail';
         $step = $product ? max(1, min(9, $request->integer('step', $product->wizard_step))) : 1;
         if ($step === 6 && ! $wholesaleEnabled) {
@@ -1397,11 +976,11 @@ class CommerceController extends Controller
         }
 
         return view('commerce::user.form', [
-            'typeMap' => $typeMap,
+            'typeMap' => $this->productForms->typeMap($workspace->id, $categories),
             'product' => $product,
             'metaCatalogs' => Catalog::query()->with('channelAccount')->where('workspace_id', $workspace->id)->where('is_active', true)->where('sync_mode', 'api')->get(),
             'step' => $step,
-            'packCountries' => $step === 6 ? $this->packCountries($product) : null,
+            'packCountries' => $step === 6 ? $this->productForms->packCountries($product) : null,
             'wholesaleEnabled' => $wholesaleEnabled,
             'kinds' => $kinds,
             'productKind' => $product ? $product->selling_mode : (in_array($request->query('mode'), $kinds, true) ? $request->query('mode') : $kinds[0]),
@@ -1414,73 +993,16 @@ class CommerceController extends Controller
             'audiences' => Audience::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),
             'variantPresets' => VariantPreset::query()->where('workspace_id', $workspace->id)->where('is_active', true)->orderBy('name')->get(),
             'variantPreview' => $product ? $this->products->variantPreview($product) : [],
+            'smartFit' => $product && $step === 3 ? $this->productForms->smartFit($product) : null,
             'readinessIssues' => $product ? app(ProductReadinessService::class)->issues($product) : [],
             'readinessWarnings' => $product ? app(ProductReadinessService::class)->warnings($product) : [],
             'featureIcons' => app(FeatureIconCatalog::class)->presets($workspace->id),
         ]);
     }
 
-    /**
-     * The pack price list with its country prices. `factor` turns a normal pack price into the price a country
-     * pays while its own box is empty.
-     *
-     * @return array{rows: list<array{packs: int, price: string, countries: array<string, string>}>, countries: list<array{code: string, factor: float}>, names: array<string, string>}
-     */
-    protected function packCountries(Product $product): array
-    {
-        $setups = PriceCountry::query()->where('workspace_id', $product->workspace_id)
-            ->with(['productPrices' => fn ($query) => $query->where('product_id', $product->id)])->orderBy('country_code')->get();
-
-        return [
-            'rows' => array_map(fn (array $row): array => [...$row, 'countries' => $setups
-                ->mapWithKeys(fn (PriceCountry $setup): array => [$setup->country_code => (string) ($setup->productPrices->first()?->pack_prices[$row['packs']] ?? '')])->all()], $product->packPrices()),
-            'countries' => $setups->map(function (PriceCountry $setup) use ($product): array {
-                $wholesale = $setup->productPrices->first()?->wholesale_price;
-
-                return ['code' => $setup->country_code, 'factor' => $wholesale !== null && (float) $product->wholesale_price > 0
-                    ? (float) $wholesale / (float) $product->wholesale_price
-                    : 1 + (float) $setup->wholesale_percent / 100];
-            })->all(),
-            'names' => array_map(fn (array $option): string => $option['name'], app(ContactService::class)->countryOptions()),
-        ];
-    }
-
     protected function assertWorkspace(Request $request, int $workspaceId): void
     {
         abort_unless($this->workspaces->current($request->user())?->id === $workspaceId, 404);
-    }
-
-    /**
-     * @param  class-string<Model>  $model
-     * @param  array<int, int|string>  $ids
-     * @return EloquentCollection<int, Model>
-     */
-    protected function bulkRecords(string $model, int $workspaceId, array $ids): EloquentCollection
-    {
-        $uniqueIds = collect($ids)->map(fn (int|string $id): int => (int) $id)->unique()->values();
-        $records = $model::query()
-            ->where('workspace_id', $workspaceId)
-            ->whereIn('id', $uniqueIds)
-            ->get();
-
-        abort_unless($records->count() === $uniqueIds->count(), 404);
-
-        return $records;
-    }
-
-    /**
-     * @param  class-string<Brand|Audience>  $model
-     */
-    protected function taxonomySlug(string $model, int $workspaceId, string $name, ?int $ignoreId = null): string
-    {
-        $base = Str::slug($name) ?: 'item';
-        $slug = $base;
-        $suffix = 2;
-        while ($model::query()->where('workspace_id', $workspaceId)->where('slug', $slug)->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))->exists()) {
-            $slug = $base.'-'.$suffix++;
-        }
-
-        return $slug;
     }
 
     protected function messagePayload(Message $message): array

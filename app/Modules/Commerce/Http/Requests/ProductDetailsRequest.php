@@ -157,7 +157,7 @@ class ProductDetailsRequest extends FormRequest
             'suggested_resale_price' => ['nullable', 'numeric', 'min:0.01', 'max:9999999'],
             'referral_commission_type' => ['nullable', 'in:fixed,percent'],
             'referral_commission_value' => ['nullable', 'required_with:referral_commission_type', 'numeric', 'min:0', $this->input('referral_commission_type') === 'percent' ? 'max:100' : 'max:9999999'],
-            'selling_mode' => [Rule::requiredIf($this->routeIs('user.commerce.products.store')), 'nullable', 'in:retail,wholesale'],
+            'selling_mode' => [Rule::requiredIf($this->routeIs('user.commerce.products.store', 'api.v1.owner.commerce.products.store')), 'nullable', 'in:retail,wholesale'],
             'ws_enabled' => ['nullable', 'boolean'],
             'ws_min_sizes' => ['nullable', 'integer', 'min:1', 'max:20'],
             'ws_color_moq' => ['nullable', 'integer', 'min:1', 'max:1000'],

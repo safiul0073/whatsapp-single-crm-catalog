@@ -23,6 +23,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\ReceiverPortalController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundRequestController;
 use App\Modules\Commerce\Storefront\Http\Controllers\SearchController;
+use App\Modules\Commerce\Storefront\Http\Controllers\SmartFitController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrackingController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrendLabController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalController;
@@ -49,6 +50,7 @@ $storefrontRoutes = function (): void {
     Route::get('catalog/products', [CatalogController::class, 'index']);
     Route::get('catalog/products/filters', [CatalogController::class, 'filters']);
     Route::get('catalog/products/{slug}', [CatalogController::class, 'show']);
+    Route::post('catalog/products/{slug}/fit', [SmartFitController::class, 'recommend'])->middleware('throttle:storefront-tools');
     Route::get('catalog/products/{slug}/lot', [CatalogController::class, 'lot']);
     Route::get('catalog/search/suggest', [CatalogController::class, 'suggest']);
     Route::get('search', [SearchController::class, 'index']);
@@ -158,6 +160,11 @@ $storefrontRoutes = function (): void {
         Route::put('me', [ProfileController::class, 'update']);
         Route::put('me/preferences', [ProfileController::class, 'preferences'])->middleware(BlockStaffSession::class);
         Route::delete('me', [ProfileController::class, 'destroy'])->middleware(BlockStaffSession::class);
+        Route::middleware(BlockStaffSession::class)->group(function (): void {
+            Route::get('me/body-profile', [SmartFitController::class, 'show']);
+            Route::put('me/body-profile', [SmartFitController::class, 'update']);
+            Route::delete('me/body-profile', [SmartFitController::class, 'destroy']);
+        });
         Route::get('me/addresses', [ProfileController::class, 'addresses']);
         Route::post('me/addresses', [ProfileController::class, 'saveAddress']);
         Route::put('me/addresses/{id}', [ProfileController::class, 'saveAddress']);

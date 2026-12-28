@@ -816,7 +816,7 @@
                                         <td class="px-3 py-2 font-bold text-neutral-900" x-text="sz.value || '—'"></td>
                                         <template x-for="(col, cIdx) in sizeChart.columns" :key="col">
                                             <td class="px-2 py-1.5">
-                                                <input type="text" inputmode="decimal" maxlength="10" class="form-input text-xs h-8 w-20 !py-1 !px-2" x-model="sizeChartRow(sz.value)[cIdx]" placeholder="—">
+                                                <input type="text" inputmode="decimal" maxlength="10" class="form-input text-xs h-8 w-20 !py-1 !px-2" x-model="sizeChartRow(sz.value)[cIdx]" :class="sizeChartProblem(sIdx, cIdx) && '!border-amber-500 ring-1 ring-amber-500'" placeholder="—">
                                             </td>
                                         </template>
                                     </tr>
@@ -830,6 +830,8 @@
                         <label class="text-xs font-semibold text-neutral-700">{{ __('Note for customers (optional)') }}</label>
                         <input type="text" maxlength="300" class="form-input text-xs h-9 w-full mt-1" x-model="sizeChart.note" placeholder="{{ __('e.g. Garment measured flat. Allow 1-2 cm tolerance.') }}">
                     </div>
+
+                    @include('commerce::user.partials.smart-fit-fields')
 
                     {{-- Hidden inputs for the size chart --}}
                     <input type="hidden" name="size_chart[unit]" :value="sizeChart.unit">

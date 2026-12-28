@@ -379,18 +379,19 @@
         </section>
 
         {{-- Wallets --}}
-        <section x-show="tab === 'wallets'" x-cloak class="space-y-4">
+        <section x-show="tab === 'wallets'" x-cloak class="space-y-4"
+                 x-data="{ editing: null, direction: 'credit', amount: '', note: '', edit(row) { this.editing = { ...row }; this.direction = 'credit'; this.amount = ''; this.note = ''; this.$nextTick(() => this.$refs.amount.focus()); }, newBalance() { const balance = Number(this.editing?.balance || 0); const amount = Number(this.amount || 0); if (this.direction === 'set') { return this.amount === '' ? balance : amount; } return this.direction === 'debit' ? balance - amount : balance + amount; } }">
             <form method="POST" action="{{ route('user.commerce.referrals.wallets.adjust') }}" class="{{ $card }} p-0">
                 @csrf
                 <div class="flex items-center gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
                     <span class="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400"><i class="ph ph-wallet text-lg"></i></span>
-                    <div><h3 class="text-sm font-semibold text-slate-900 dark:text-white">{{ __('Adjust reward balance') }}</h3><p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Manually add to or deduct from a customer reward wallet. Every change is logged.') }}</p></div>
+                    <div><h3 class="text-sm font-semibold text-slate-900 dark:text-white">{{ __('Adjust reward balance') }}</h3><p class="text-xs text-slate-500 dark:text-slate-400">{{ __('Add to, deduct from or set a customer reward wallet. Every change is logged.') }}</p></div>
                 </div>
                 <div class="grid gap-4 p-5 sm:grid-cols-3">
                     <div><label class="{{ $label }}">{{ __('Customer') }}</label>@include('commerce::user.partials.referral-customer-picker')</div>
-                    <div><label class="{{ $label }}">{{ __('Action') }}</label><select name="direction" class="{{ $input }}"><option value="credit">{{ __('Add to balance') }}</option><option value="debit">{{ __('Deduct from balance') }}</option></select></div>
-                    <div><label class="{{ $label }}">{{ __('Amount') }} ({{ $currency }})</label><input type="number" step="0.01" min="0.01" name="amount" required placeholder="0.00" class="{{ $input }}"></div>
-                    <div class="sm:col-span-3"><label class="{{ $label }}">{{ __('Reason') }}</label><textarea name="note" rows="2" required placeholder="{{ __('Shown in the customer reward history') }}" class="{{ $input }} resize-y"></textarea></div>
+                    <div><label class="{{ $label }}">{{ __('Action') }}</label><select name="direction" class="{{ $input }}"><option value="credit">{{ __('Add to balance') }}</option><option value="debit">{{ __('Deduct from balance') }}</option><option value="set">{{ __('Set exact balance') }}</option></select></div>
+                    <div><label class="{{ $label }}">{{ __('Amount') }} ({{ $currency }})</label><input type="number" step="0.01" min="0" name="amount" required placeholder="0.00" class="{{ $input }}"></div>
+                    <div class="sm:col-span-3"><label class="{{ $label }}">{{ __('Reason') }}</label><textarea name="note" rows="2" required maxlength="255" placeholder="{{ __('Shown in the customer reward history') }}" class="{{ $input }} resize-y"></textarea></div>
                 </div>
                 <div class="flex items-center justify-end gap-3 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/30">
                     <button class="{{ $primary }}"><i class="ph ph-arrows-down-up"></i>{{ __('Apply adjustment') }}</button>
@@ -405,7 +406,14 @@
                                 <td class="px-4 py-3">{{ $wallet->customer?->contact?->name }}<span class="block text-slate-400">{{ $wallet->customer?->contact?->phone }}</span></td>
                                 <td class="px-4 py-3 font-semibold">{{ $currency }} {{ $money((int) $wallet->balance_minor) }}</td>
                                 <td class="px-4 py-3 text-slate-500">{{ $wallet->last_activity }}</td>
-                                <td class="px-4 py-3 text-right"><a href="{{ route('user.commerce.referrals.index', ['tab' => 'wallets', 'wallet' => $wallet->customer_id]) }}" class="{{ $ghost }}"><i class="ph ph-clock-counter-clockwise"></i>{{ __('History') }}</a></td>
+                                <td class="px-4 py-3">
+                                    <div class="flex items-center justify-end gap-2">
+                                        @can('commerce.referrals.manage')
+                                            <button type="button" x-on:click="edit($el.dataset)" data-id="{{ $wallet->customer_id }}" data-name="{{ $wallet->customer?->contact?->name }}" data-phone="{{ $wallet->customer?->contact?->phone }}" data-balance="{{ $money((int) $wallet->balance_minor) }}" class="{{ $ghost }}"><i class="ph ph-pencil-simple"></i>{{ __('Edit balance') }}</button>
+                                        @endcan
+                                        <a href="{{ route('user.commerce.referrals.index', ['tab' => 'wallets', 'wallet' => $wallet->customer_id]) }}" class="{{ $ghost }}"><i class="ph ph-clock-counter-clockwise"></i>{{ __('History') }}</a>
+                                    </div>
+                                </td>
                             </tr>
                         @empty
                             <tr><td colspan="4" class="px-4 py-10 text-center text-slate-400">{{ __('No reward wallets yet.') }}</td></tr>
@@ -414,6 +422,39 @@
                 </table>
             </div>
             {{ $wallets->appends(['tab' => 'wallets'])->links() }}
+
+            @can('commerce.referrals.manage')
+                {{-- Edit one customer's balance --}}
+                <div x-show="editing" x-cloak class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="wallet-edit-title" x-on:keydown.escape.window="editing = null">
+                    <div class="fixed inset-0 bg-neutral-900/40 backdrop-blur-xs" x-on:click="editing = null"></div>
+                    <form method="POST" action="{{ route('user.commerce.referrals.wallets.adjust') }}" class="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
+                        @csrf
+                        <input type="hidden" name="customer_id" :value="editing?.id">
+                        <input type="hidden" name="expected_balance" :value="editing?.balance">
+                        <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+                            <div>
+                                <h3 id="wallet-edit-title" class="text-sm font-semibold text-slate-900 dark:text-white">{{ __('Edit reward balance') }}</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400"><span x-text="editing?.name"></span> <span x-text="editing?.phone"></span></p>
+                            </div>
+                            <button type="button" x-on:click="editing = null" aria-label="{{ __('Close') }}" class="{{ $ghost }}"><i class="ph ph-x"></i></button>
+                        </div>
+                        <div class="grid gap-4 p-5 sm:grid-cols-2">
+                            <div><label for="wallet-edit-direction" class="{{ $label }}">{{ __('Action') }}</label><select id="wallet-edit-direction" name="direction" x-model="direction" class="{{ $input }}"><option value="credit">{{ __('Add to balance') }}</option><option value="debit">{{ __('Deduct from balance') }}</option><option value="set">{{ __('Set exact balance') }}</option></select></div>
+                            <div><label for="wallet-edit-amount" class="{{ $label }}">{{ __('Amount') }} ({{ $currency }})</label><input id="wallet-edit-amount" x-ref="amount" x-model="amount" type="number" step="0.01" :min="direction === 'set' ? 0 : 0.01" name="amount" required placeholder="0.00" class="{{ $input }}"></div>
+                            <div class="sm:col-span-2"><label for="wallet-edit-note" class="{{ $label }}">{{ __('Reason') }}</label><textarea id="wallet-edit-note" x-model="note" name="note" rows="2" required maxlength="255" placeholder="{{ __('Shown in the customer reward history') }}" class="{{ $input }} resize-y"></textarea></div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 sm:col-span-2 dark:text-slate-300">
+                                <span>{{ __('Current balance') }}: <span class="font-semibold">{{ $currency }} <span x-text="editing?.balance"></span></span></span>
+                                <span>{{ __('New balance') }}: <span class="font-semibold" :class="newBalance() < 0 ? 'text-rose-600' : 'text-emerald-600'">{{ $currency }} <span x-text="newBalance().toFixed({{ (int) $precision }})"></span></span></span>
+                            </div>
+                            <p x-show="newBalance() < 0" class="text-xs text-rose-600 sm:col-span-2">{{ __('You cannot deduct more than the current balance.') }}</p>
+                        </div>
+                        <div class="flex items-center justify-end gap-3 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+                            <button type="button" x-on:click="editing = null" class="{{ $ghost }}">{{ __('Cancel') }}</button>
+                            <button class="{{ $primary }}" :disabled="newBalance() < 0"><i class="ph ph-check"></i>{{ __('Save balance') }}</button>
+                        </div>
+                    </form>
+                </div>
+            @endcan
 
             @if($history)
                 <div id="wallet-history" class="{{ $card }} overflow-x-auto p-0">

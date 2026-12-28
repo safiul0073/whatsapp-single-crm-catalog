@@ -12,13 +12,19 @@ class SyncMetaCatalogJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 120;
-
     public int $maxExceptions = 4;
 
     public int $timeout = 60;
 
     public function __construct(public int $runId) {}
+
+    /**
+     * Waiting on Meta or on another run releases the job, so it is limited by time instead of attempts.
+     */
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(CatalogSyncService::ACTIVE_RUN_HOURS);
+    }
 
     public function backoff(): array
     {
@@ -40,8 +46,9 @@ class SyncMetaCatalogJob implements ShouldQueue
         }
 
         $sync->run($run);
-        if ($run->fresh()->status === 'running') {
-            $this->release(30);
+        $run->refresh();
+        if ($run->status === 'running') {
+            $this->release(data_get($run->summary, 'throttled') ? 90 : 30);
         }
     }
 

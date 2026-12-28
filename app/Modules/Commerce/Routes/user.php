@@ -17,6 +17,7 @@ use App\Modules\Commerce\Storefront\Http\Controllers\CustomerBadgeAdminControlle
 use App\Modules\Commerce\Storefront\Http\Controllers\PackTemplateAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\ReferralAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\RefundAdminController;
+use App\Modules\Commerce\Storefront\Http\Controllers\SmartFitAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\TrendLabAdminController;
 use App\Modules\Commerce\Storefront\Http\Controllers\WithdrawalAdminController;
 use Illuminate\Support\Facades\Route;
@@ -146,6 +147,9 @@ Route::prefix('commerce')->name('commerce.')->group(function (): void {
             Route::post('{visitor}/email', 'sendEmail')->whereNumber('visitor')->middleware('throttle:10,1,live-chat-email')->name('email');
             Route::post('quick-replies', 'saveQuickReply')->name('quick-replies.store');
             Route::delete('quick-replies/{quickReply}', 'deleteQuickReply')->whereNumber('quickReply')->name('quick-replies.destroy');
+            Route::post('offer-templates', 'saveOfferTemplate')->name('offer-templates.store');
+            Route::put('offer-templates/{offerTemplate}', 'updateOfferTemplate')->whereNumber('offerTemplate')->name('offer-templates.update');
+            Route::delete('offer-templates/{offerTemplate}', 'deleteOfferTemplate')->whereNumber('offerTemplate')->name('offer-templates.destroy');
         });
     });
     Route::get('visitors', [VisitorController::class, 'index'])->middleware('permission:commerce.customers.view')->name('visitors.index');
@@ -344,6 +348,19 @@ Route::prefix('commerce/badges')->name('commerce.badges.')->group(function (): v
         Route::put('{id}', [$c, 'save'])->whereNumber('id')->name('update');
         Route::post('{id}/toggle', [$c, 'toggle'])->whereNumber('id')->name('toggle');
         Route::delete('{id}', [$c, 'destroy'])->whereNumber('id')->name('destroy');
+    });
+});
+
+Route::prefix('commerce/smart-fit')->name('commerce.smart-fit.')->controller(SmartFitAdminController::class)->group(function (): void {
+    Route::middleware('permission:commerce.products.view')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('test', 'test')->name('test');
+    });
+    Route::middleware('permission:commerce.products.manage')->group(function (): void {
+        Route::put('settings', 'settings')->name('settings');
+        Route::put('rules', 'rules')->name('rules');
+        Route::delete('rules', 'reset')->name('rules.reset');
+        Route::post('products/{product}/adjust', 'adjust')->whereNumber('product')->name('adjust');
     });
 });
 

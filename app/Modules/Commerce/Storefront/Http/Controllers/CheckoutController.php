@@ -15,8 +15,10 @@ use App\Modules\Commerce\Storefront\Models\CheckoutSubmission;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Commerce\Storefront\Services\CartCheckoutService;
 use App\Modules\Commerce\Storefront\Services\CartService;
+use App\Modules\Commerce\Storefront\Services\CustomerService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
 use App\Modules\Commerce\Storefront\Services\RewardWalletService;
+use App\Modules\Commerce\Storefront\Services\StaffCustomerLoginService;
 use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +28,7 @@ use Illuminate\Support\Str;
 
 class CheckoutController extends Controller
 {
-    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private CartCheckoutService $checkout, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions) {}
+    public function __construct(private CartService $carts, private UnifiedOrderService $orders, private CartCheckoutService $checkout, private ReferralService $referrals, private RewardWalletService $wallet, private MetaConversionsService $conversions, private CustomerService $customers) {}
 
     public function methods(Request $r): JsonResponse
     {
@@ -118,6 +120,7 @@ class CheckoutController extends Controller
 
                 return response()->json(['data' => $this->orders->payload(Order::query()->where('workspace_id', $w->id)->findOrFail($submission->order_id))]);
             }
+            abort_if($this->customers->mustVerifyPhone($c) && ! $c->currentAccessToken()?->can(StaffCustomerLoginService::ABILITY), 403, 'Verify your WhatsApp number before placing an order.');
             $method = $r->filled('payment_method_id') ? collect(StoreOrderSetting::paymentMethods($w->id, true))->firstWhere('id', $r->input('payment_method_id')) : null;
             abort_unless($method || $r->boolean('hold'), 422, 'Choose an available manual payment method.');
             [$cart, $data, $rewards] = $this->data($r);

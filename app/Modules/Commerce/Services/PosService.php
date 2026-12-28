@@ -17,6 +17,46 @@ class PosService
 {
     public function __construct(protected UnifiedOrderService $orders, protected OrderInventoryService $inventory, protected AuditLogService $audit) {}
 
+    /**
+     * Turns cashier line and order discounts into one order adjustment, computed from the
+     * server-side subtotal so the browser cannot discount below cost by tampering with prices.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function withDiscounts(Workspace $workspace, array $data, User $staff): array
+    {
+        $lineDiscounts = collect($data['groups'])->sum(fn (array $group): float => (float) ($group['line_discount'] ?? 0));
+        $orderDiscount = $data['discount'] ?? null;
+        foreach ($data['groups'] as $index => $group) {
+            unset($data['groups'][$index]['line_discount']);
+        }
+        unset($data['discount']);
+        if ($lineDiscounts <= 0 && (float) ($orderDiscount['value'] ?? 0) <= 0) {
+            return $data;
+        }
+        if (! $staff->can('commerce.orders.update')) {
+            throw ValidationException::withMessages(['discount' => 'You are not allowed to give discounts.']);
+        }
+        $quote = $this->orders->preview($workspace, [...$data, 'source' => 'pos']);
+        $precision = (int) $quote['precision'];
+        $subtotal = OrderMoney::minor($quote['subtotal'], $precision);
+        $lines = OrderMoney::minor(number_format($lineDiscounts, $precision, '.', ''), $precision);
+        $rest = max(0, $subtotal - $lines);
+        $order = match ($orderDiscount['type'] ?? null) {
+            'percent' => intdiv($rest * (int) round(min(100, (float) $orderDiscount['value']) * 100), 10000),
+            'amount' => OrderMoney::minor(number_format((float) $orderDiscount['value'], $precision, '.', ''), $precision),
+            default => 0,
+        };
+        $total = $lines + $order;
+        if ($total > $subtotal) {
+            throw ValidationException::withMessages(['discount' => 'Discounts cannot exceed the subtotal.']);
+        }
+        $data['adjustments'] = [['type' => 'pos_discount', 'amount' => OrderMoney::decimal($total, $precision), 'currency' => $quote['currency'], 'reference' => 'POS discount']];
+
+        return $data;
+    }
+
     public function checkout(Workspace $workspace, array $data, User $staff): Order
     {
         return DB::transaction(function () use ($workspace, $data, $staff): Order {

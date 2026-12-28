@@ -11,6 +11,7 @@ use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\LiveSalesMessage;
+use App\Modules\Commerce\Storefront\Models\LiveSalesOfferTemplate;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\LiveSalesQuickReply;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
@@ -224,4 +225,45 @@ it('saves quick replies for the whole team, inside one store', function (): void
     $this->deleteJson("/dashboard/commerce/live-chat/quick-replies/{$foreign->id}")->assertNotFound();
     $this->deleteJson("/dashboard/commerce/live-chat/quick-replies/{$id}")->assertOk();
     expect(LiveSalesQuickReply::query()->pluck('id')->all())->toBe([$foreign->id]);
+});
+
+it('fills an offer template with the prices and time of the offer it is sent with', function (): void {
+    $contact = Contact::query()->create(['workspace_id' => $this->store->id, 'name' => 'Shay {total}', 'phone' => '+8801700000001']);
+    $this->visitor->update(['customer_id' => Customer::query()->create(['workspace_id' => $this->store->id, 'contact_id' => $contact->id, 'source' => 'admin'])->id]);
+    $offer = ['kind' => 'cart', 'items' => [['variant_id' => $this->l->id, 'quantity' => 4]], 'discount_type' => 'fixed', 'discount_value' => 7.5, 'discount_minutes' => 1440, 'note' => 'Hi {name}, {items}: {total} - {discount} = {new_total} for {time}. {store} {other}'];
+    $text = 'Hi Shay {total}, 4 pieces of Shirt: $80 - $7.50 = $72.50 for 24 hours. One {other}';
+
+    $this->postJson("{$this->owner}/proposals/preview", $offer)->assertOk()->assertJsonPath('data.note', $text)->assertJsonPath('data.total', '72.50');
+    $this->postJson("{$this->owner}/proposals", $offer)->assertCreated()->assertJsonPath('data.note', $text)->assertJsonPath('data.total', '72.50');
+    expect(LiveSalesProposal::query()->sole()->expires_at->diffInMinutes(now(), true))->toBeGreaterThan(1438)->toBeLessThan(1441);
+});
+
+it('says there and counts pieces for a guest with several products', function (): void {
+    [$tee, $color] = wholesaleTee($this);
+    $offer = ['kind' => 'cart', 'items' => [['variant_id' => $this->l->id, 'quantity' => 1], ['product_id' => $tee->id, 'colors' => [['color_id' => $color->id, 'box_count' => 2]]]], 'discount_type' => 'percentage', 'discount_value' => 10, 'discount_minutes' => 4320, 'note' => 'Hi {name}, {items}, {discount}, {time}'];
+    $this->postJson("{$this->owner}/proposals/preview", $offer)->assertOk()->assertJsonPath('data.note', 'Hi there, 11 pieces, $12, 3 days');
+});
+
+it('does not send discount words without a discount, and leaves a plain note alone', function (): void {
+    $offer = ['kind' => 'cart', 'items' => [['variant_id' => $this->l->id, 'quantity' => 1]], 'note' => 'Save {discount} on {total}'];
+    $this->postJson("{$this->owner}/proposals/preview", $offer)->assertOk()->assertJsonPath('data.note', 'Save {discount} on $20');
+    $this->postJson("{$this->owner}/proposals", $offer)->assertJsonValidationErrors('discount_value');
+    $this->postJson("{$this->owner}/proposals", [...$offer, 'note' => ' Just for you {x} '])->assertCreated()->assertJsonPath('data.note', 'Just for you {x}');
+    $this->postJson("{$this->owner}/proposals", [...$offer, 'note' => null])->assertCreated()->assertJsonPath('data.note', null);
+});
+
+it('keeps offer templates for the whole team, inside one store', function (): void {
+    $url = '/dashboard/commerce/live-chat/offer-templates';
+    $id = $this->postJson($url, ['title' => 'Eid', 'body' => 'Save {discount}'])->assertCreated()->json('data.id');
+    $this->postJson($url, ['title' => '', 'body' => str_repeat('a', 1001)])->assertJsonValidationErrors(['title', 'body']);
+    $this->putJson("{$url}/{$id}", ['title' => 'Eid sale', 'body' => 'Save {discount} now'])->assertOk()->assertJsonPath('data.title', 'Eid sale');
+    $foreign = LiveSalesOfferTemplate::query()->create(['workspace_id' => $this->other->id, 'title' => 'Other', 'body' => 'Other']);
+    $this->putJson("{$url}/{$foreign->id}", ['title' => 'Mine', 'body' => 'Mine'])->assertNotFound();
+    $this->deleteJson("{$url}/{$foreign->id}")->assertNotFound();
+    $this->deleteJson("{$url}/{$id}")->assertOk();
+    expect(LiveSalesOfferTemplate::query()->sole()->title)->toBe('Other');
+});
+
+it('shows the offer templates button beside how to order in live chat', function (): void {
+    $this->get('/dashboard/commerce/live-chat')->assertOk()->assertSeeInOrder(['How to order', 'Offer templates', 'How to pay with…']);
 });

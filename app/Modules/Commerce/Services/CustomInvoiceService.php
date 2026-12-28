@@ -42,19 +42,9 @@ class CustomInvoiceService
             throw ValidationException::withMessages(['status' => __('Only draft invoices can be edited.')]);
         }
 
-        $currency = $invoice?->currency ?? StoreOrderSetting::catalogCurrency($workspace->id);
-        $precision = (new StoreOrderSetting(['currency' => $currency]))->precision();
         $customer = $this->customer($workspace, $data['customer_id'] ?? null);
         $request = $this->request($workspace, $data['invoice_request_id'] ?? null, $invoice);
-        $lines = $this->lines($workspace, $data['items'] ?? [], $precision);
-
-        $subtotal = (int) $lines->sum('line_minor');
-        $discount = $this->amount($data['discount_amount'] ?? 0, $precision, 'discount_amount');
-        $tax = $this->amount($data['tax_amount'] ?? 0, $precision, 'tax_amount');
-        $shipping = $this->amount($data['shipping_amount'] ?? 0, $precision, 'shipping_amount');
-        if ($discount > $subtotal + $tax + $shipping) {
-            throw ValidationException::withMessages(['discount_amount' => __('The discount cannot be larger than the invoice amount.')]);
-        }
+        ['lines' => $lines, 'precision' => $precision, 'amounts' => $amounts] = $this->figures($workspace, $data, $invoice);
 
         $billToName = trim((string) ($data['bill_to_name'] ?? '')) ?: ($customer?->contact?->name ?? '');
         if ($billToName === '') {
@@ -68,12 +58,7 @@ class CustomInvoiceService
             'bill_to_phone' => $this->nullable($data['bill_to_phone'] ?? null) ?? ($customer?->contact?->phone ?? $customer?->verified_phone),
             'bill_to_email' => $this->nullable($data['bill_to_email'] ?? null) ?? $customer?->contact?->email,
             'bill_to_address' => $this->nullable($data['bill_to_address'] ?? null),
-            'currency' => $currency,
-            'subtotal' => OrderMoney::decimal($subtotal, $precision),
-            'discount_amount' => OrderMoney::decimal($discount, $precision),
-            'tax_amount' => OrderMoney::decimal($tax, $precision),
-            'shipping_amount' => OrderMoney::decimal($shipping, $precision),
-            'total' => OrderMoney::decimal($subtotal + $tax + $shipping - $discount, $precision),
+            ...$amounts,
             'notes' => $this->nullable($data['notes'] ?? null),
             'due_date' => $data['due_date'] ?? null,
         ];
@@ -118,6 +103,35 @@ class CustomInvoiceService
         });
     }
 
+    /**
+     * The lines and totals of an invoice, worked out without saving anything.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{lines: Collection<int, array<string, mixed>>, precision: int, amounts: array{currency: string, subtotal: string, discount_amount: string, tax_amount: string, shipping_amount: string, total: string}}
+     */
+    public function figures(Workspace $workspace, array $data, ?CustomInvoice $invoice = null): array
+    {
+        $currency = $invoice?->currency ?? StoreOrderSetting::catalogCurrency($workspace->id);
+        $precision = (new StoreOrderSetting(['currency' => $currency]))->precision();
+        $lines = $this->lines($workspace, $data['items'] ?? [], $precision);
+        $subtotal = (int) $lines->sum('line_minor');
+        $discount = $this->amount($data['discount_amount'] ?? 0, $precision, 'discount_amount');
+        $tax = $this->amount($data['tax_amount'] ?? 0, $precision, 'tax_amount');
+        $shipping = $this->amount($data['shipping_amount'] ?? 0, $precision, 'shipping_amount');
+        if ($discount > $subtotal + $tax + $shipping) {
+            throw ValidationException::withMessages(['discount_amount' => __('The discount cannot be larger than the invoice amount.')]);
+        }
+
+        return ['lines' => $lines, 'precision' => $precision, 'amounts' => [
+            'currency' => $currency,
+            'subtotal' => OrderMoney::decimal($subtotal, $precision),
+            'discount_amount' => OrderMoney::decimal($discount, $precision),
+            'tax_amount' => OrderMoney::decimal($tax, $precision),
+            'shipping_amount' => OrderMoney::decimal($shipping, $precision),
+            'total' => OrderMoney::decimal($subtotal + $tax + $shipping - $discount, $precision),
+        ]];
+    }
+
     public function transition(CustomInvoice $invoice, string $status): CustomInvoice
     {
         if (! in_array($status, self::TRANSITIONS[$invoice->status] ?? [], true)) {
@@ -138,6 +152,16 @@ class CustomInvoiceService
         $invoice->update($changes);
 
         return $invoice;
+    }
+
+    /** A request the draft answered goes back to waiting. */
+    public function deleteDraft(CustomInvoice $invoice): void
+    {
+        if (! $invoice->isDraft()) {
+            throw ValidationException::withMessages(['status' => __('Issued invoices cannot be deleted. Cancel them instead.')]);
+        }
+        $invoice->request?->update(['status' => InvoiceRequest::PENDING, 'resolved_at' => null]);
+        $invoice->delete();
     }
 
     public function regenerateToken(CustomInvoice $invoice): CustomInvoice

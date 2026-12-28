@@ -1760,7 +1760,24 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "additionalProperties": true,
+                "properties": {
+                  "fit_feedback": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "too_small",
+                      "true_to_size",
+                      "too_large",
+                      null
+                    ]
+                  },
+                  "fit_size": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 80
+                  }
+                }
               }
             }
           }
@@ -4710,6 +4727,234 @@
           }
         ]
       }
+    },
+    "/catalog/products/{slug}/fit": {
+      "post": {
+        "operationId": "post_catalog_products__slug__fit",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SmartFitAnswer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid platform or customer credential"
+          },
+          "404": {
+            "description": "Unknown or out-of-scope resource"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Store-Host",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Find My Size: suggests a size from the product's own chart. Nothing is stored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFitBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/body-profile": {
+      "get": {
+        "operationId": "get_me_body_profile",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BodyProfile"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid platform or customer credential"
+          },
+          "404": {
+            "description": "Unknown or out-of-scope resource"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Store-Host",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "The customer's saved body profile, or null"
+      },
+      "put": {
+        "operationId": "put_me_body_profile",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BodyProfile"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid platform or customer credential"
+          },
+          "404": {
+            "description": "Unknown or out-of-scope resource"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Store-Host",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Saves the body profile. Needs the customer's consent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SmartFitBody"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "consent"
+                    ],
+                    "properties": {
+                      "units": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                          "imperial",
+                          "metric",
+                          null
+                        ]
+                      },
+                      "consent": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_me_body_profile",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BodyProfile"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid platform or customer credential"
+          },
+          "404": {
+            "description": "Unknown or out-of-scope resource"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Store-Host",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Deletes the saved body profile"
+      }
     }
   },
   "components": {
@@ -5192,6 +5437,299 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CustomerBadge"
+            }
+          }
+        }
+      },
+      "SmartFitBody": {
+        "type": "object",
+        "description": "Body details in centimetres and kilograms. Everything is optional; the answer says what is still needed.",
+        "properties": {
+          "group": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "men",
+              "women",
+              null
+            ]
+          },
+          "height": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 60,
+            "maximum": 250,
+            "description": "cm"
+          },
+          "weight": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 4,
+            "maximum": 350,
+            "description": "kg"
+          },
+          "body_type": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "slim",
+              "regular",
+              "broad",
+              null
+            ]
+          },
+          "preference": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "slim",
+              "regular",
+              "loose",
+              null
+            ]
+          },
+          "usual_size": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20
+          },
+          "chest": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 35,
+            "maximum": 220,
+            "description": "cm"
+          },
+          "waist": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 30,
+            "maximum": 220,
+            "description": "cm"
+          },
+          "hip": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 35,
+            "maximum": 230,
+            "description": "cm"
+          },
+          "inseam": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 15,
+            "maximum": 115,
+            "description": "cm"
+          }
+        }
+      },
+      "BodyProfile": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "group": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "men",
+              "women",
+              null
+            ]
+          },
+          "height": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 60,
+            "maximum": 250,
+            "description": "cm"
+          },
+          "weight": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 4,
+            "maximum": 350,
+            "description": "kg"
+          },
+          "body_type": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "slim",
+              "regular",
+              "broad",
+              null
+            ]
+          },
+          "preference": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "slim",
+              "regular",
+              "loose",
+              null
+            ]
+          },
+          "usual_size": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20
+          },
+          "chest": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 35,
+            "maximum": 220,
+            "description": "cm"
+          },
+          "waist": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 30,
+            "maximum": 220,
+            "description": "cm"
+          },
+          "hip": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 35,
+            "maximum": 230,
+            "description": "cm"
+          },
+          "inseam": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 15,
+            "maximum": 115,
+            "description": "cm"
+          },
+          "units": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "imperial",
+              "metric",
+              null
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SmartFitAnswer": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "recommended",
+              "between",
+              "needs_more",
+              "no_size"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "needs_more: what is missing"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "too_small",
+              "too_large"
+            ],
+            "description": "no_size: how every size would be"
+          },
+          "size": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "adjusted": {
+            "type": "boolean"
+          },
+          "improve": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "chest",
+                "waist",
+                "hip",
+                "inseam"
+              ]
+            }
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "size",
+                "in_stock",
+                "fit"
+              ],
+              "properties": {
+                "size": {
+                  "type": "string"
+                },
+                "in_stock": {
+                  "type": "boolean"
+                },
+                "fit": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "measurement",
+                      "feel",
+                      "body_cm",
+                      "measured"
+                    ],
+                    "properties": {
+                      "measurement": {
+                        "type": "string",
+                        "enum": [
+                          "chest",
+                          "waist",
+                          "hip",
+                          "inseam"
+                        ]
+                      },
+                      "feel": {
+                        "type": "string",
+                        "enum": [
+                          "snug",
+                          "good",
+                          "roomy",
+                          "short",
+                          "long"
+                        ]
+                      },
+                      "body_cm": {
+                        "type": "number"
+                      },
+                      "measured": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }

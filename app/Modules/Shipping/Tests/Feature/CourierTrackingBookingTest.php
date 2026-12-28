@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Commerce\Jobs\SendOrderReviewRequest;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderShipment;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
@@ -369,4 +370,31 @@ it('keeps booking, tracking refresh and labels inside the workspace', function (
     $this->post(route('user.shipping.tracking.refresh', $this->shipment))->assertNotFound();
     $this->get(route('user.shipping.documents.download', $document))->assertNotFound();
     expect(ShippingDocument::query()->count())->toBe(1);
+});
+
+it('confirms the order delivery and asks for a rating only when the courier delivered every parcel', function () {
+    Queue::fake();
+    $this->order->update(['status' => 'completed', 'delivered_at' => now()]);
+    $parcel = fn (string $number): Shipment => Shipment::query()->forceCreate(array_merge($this->shipment->fresh()->only(['workspace_id', 'order_id', 'currency']), [
+        'reference' => 'SHP-'.$number, 'carrier' => 'ups', 'tracking_number' => $number, 'status' => 'in_transit',
+    ]));
+    $this->shipment->update(['status' => 'cancelled']);
+    $first = $parcel('1ZFIRST');
+    $second = $parcel('1ZSECOND');
+    $service = app(ShipmentService::class);
+
+    $service->applyTrackingStatus($first, 'delivered');
+    expect($this->order->deliveryConfirmed())->toBeFalse();
+    Queue::assertNotPushed(SendOrderReviewRequest::class);
+
+    $service->applyTrackingStatus($second, 'delivered');
+    expect($this->order->deliveryConfirmed())->toBeTrue()
+        ->and($this->order->fresh()->status)->toBe('completed');
+    Queue::assertPushed(SendOrderReviewRequest::class, fn (SendOrderReviewRequest $job): bool => $job->orderId === $this->order->id && $job->delay !== null);
+});
+
+it('does not take a delivery typed in by staff as proof from the courier', function () {
+    app(ShipmentService::class)->setStatus($this->shipment, 'delivered', $this->owner);
+
+    expect($this->order->deliveryConfirmed())->toBeFalse();
 });

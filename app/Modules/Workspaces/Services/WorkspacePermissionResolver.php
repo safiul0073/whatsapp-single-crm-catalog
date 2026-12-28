@@ -58,6 +58,19 @@ class WorkspacePermissionResolver
         return in_array($ability, $this->permissionsForRole($role), true);
     }
 
+    /**
+     * Every permission the user holds in a workspace, so an app can hide what they cannot use.
+     *
+     * @return list<string>
+     */
+    public function grantedIn(Workspace $workspace, User $user): array
+    {
+        return array_values(array_filter(
+            $this->webPermissions(),
+            fn (string $ability): bool => $this->canIn($workspace, $user, $ability),
+        ));
+    }
+
     protected function activeWorkspaceRole(Workspace $workspace, User $user): ?WorkspaceRole
     {
         $member = $workspace->activeMembers()

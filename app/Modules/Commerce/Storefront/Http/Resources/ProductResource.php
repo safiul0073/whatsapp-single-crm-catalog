@@ -11,11 +11,23 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Commerce\Storefront\Services\CatalogService;
 use App\Modules\Commerce\Storefront\Services\ReferralService;
+use App\Modules\Commerce\Storefront\Services\SmartFitFeedbackService;
+use App\Modules\Commerce\Storefront\Services\SmartFitService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class ProductResource extends JsonResource
 {
+    private bool $withBuyersSay = false;
+
+    /** Adds what buyers say about the fit. It costs a query, so only single products ask for it. */
+    public function withBuyersSay(): static
+    {
+        $this->withBuyersSay = true;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         $this->resource = app(CountryPricingService::class)->product($this->resource);
@@ -161,6 +173,7 @@ class ProductResource extends JsonResource
             'feature_highlights' => $this->feature_highlights ?? [],
             'specifications' => $this->specifications ?? [],
             'size_chart' => $this->storefrontSizeChart(),
+            'smart_fit' => $this->smartFit(),
             'condition' => $this->condition ?? 'new',
             'delivery_time' => $this->delivery_time ?? '6-10 Working Days',
             'shipping_info' => $this->shipping_info ?? 'USA & Canada',
@@ -177,6 +190,23 @@ class ProductResource extends JsonResource
                     ['id' => 'home_delivery', 'name' => 'Home Delivery', 'cost' => 15.00, 'formatted_cost' => '15.00', 'estimated_delivery' => '3-5 Working Days'],
                 ],
             ],
+        ];
+    }
+
+    /**
+     * Whether "Find My Size" is offered here, and on a product page what most buyers say about the fit.
+     *
+     * @return array{ready: bool, group: ?string, buyers_say?: ?string}
+     */
+    private function smartFit(): array
+    {
+        $service = app(SmartFitService::class);
+        $ready = $service->ready($this->resource);
+
+        return [
+            'ready' => $ready,
+            'group' => $ready ? $service->productSettings($this->resource)['group'] : null,
+            ...($this->withBuyersSay ? ['buyers_say' => app(SmartFitFeedbackService::class)->publicVerdict($this->resource)] : []),
         ];
     }
 

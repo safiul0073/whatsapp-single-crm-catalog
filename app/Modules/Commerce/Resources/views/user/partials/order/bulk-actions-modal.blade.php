@@ -19,6 +19,7 @@
                 <option value="cancelled">{{ __('Cancelled') }}</option>
             </select>
             <p class="text-xs text-body">{{ __('Orders that cannot move to the chosen status are skipped and listed after the update.') }}</p>
+            <p class="text-xs text-body">{{ __('Choose Completed only after the parcel is delivered. The customer is asked on WhatsApp to confirm it.') }}</p>
             <div class="flex justify-end gap-2">
                 <button type="button" class="btn btn-outline btn-sm" data-modal-close="bulkOrdersModal">{{ __('Cancel') }}</button>
                 <button type="submit" class="btn btn-primary btn-sm"><i class="ph ph-arrows-clockwise"></i> {{ __('Update status') }}</button>

@@ -64,7 +64,7 @@
             @endif
             <p class="live-sales-error mx-3 mt-2" x-show="chatError"><i class="ph ph-warning-circle"></i> <span x-text="chatError"></span></p>
             @if ($canManage)
-                @include('commerce::user.visitors.partials.chat-help')
+                @include('commerce::user.visitors.partials.chat-help', ['showTemplates' => true])
                 @include('commerce::user.live-chat.partials.composer')
             @endif
         </div>

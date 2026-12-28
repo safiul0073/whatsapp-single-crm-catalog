@@ -926,6 +926,14 @@ class WorkspaceNavigationRegistry
                                 'keywords' => 'country region prices international shipping usa currency',
                             ],
                             [
+                                'label' => __('Smart Fit'),
+                                'route' => 'user.commerce.smart-fit.index',
+                                'active' => 'user.commerce.smart-fit.*',
+                                'icon' => 'ph-ruler',
+                                'permission' => 'commerce.products.view',
+                                'keywords' => 'smart fit find my size chart measurements recommendation feedback',
+                            ],
+                            [
                                 'label' => __('Audiences'),
                                 'route' => 'user.commerce.audiences.index',
                                 'active' => 'user.commerce.audiences.*',

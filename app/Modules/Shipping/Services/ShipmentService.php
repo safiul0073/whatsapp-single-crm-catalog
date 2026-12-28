@@ -3,9 +3,11 @@
 namespace App\Modules\Shipping\Services;
 
 use App\Models\User;
+use App\Modules\Commerce\Jobs\SendOrderReviewRequest;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\OrderGroup;
 use App\Modules\Commerce\Models\OrderShipment;
+use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Shipping\Models\Shipment;
 use App\Modules\SystemNotifications\Services\SystemNotificationService;
 use App\Modules\Workspaces\Models\Workspace;
@@ -179,6 +181,9 @@ class ShipmentService
         ]);
 
         $this->mirrorToOrder($shipment);
+        if ($status === 'delivered') {
+            $this->confirmOrderDelivery($shipment);
+        }
         $this->audit->record($shipment->workspace_id, 'tracking.status_changed', $shipment->reference.' moved from '.$current.' to '.$status.' by courier tracking'.($description ? ': '.$description : ''), $shipment, ['status' => $current], ['status' => $status], null);
 
         if ($status === 'exception') {
@@ -323,6 +328,25 @@ class ShipmentService
         ], fn ($value): bool => $value !== null));
 
         Order::query()->whereKey($shipment->order_id)->update(['tracking_number' => $shipment->tracking_number, 'tracking_url' => $shipment->tracking_url]);
+    }
+
+    /**
+     * The courier delivered the last parcel of the order, so an already completed order may ask for a rating.
+     * An order that is not completed yet asks once it is.
+     */
+    private function confirmOrderDelivery(Shipment $shipment): void
+    {
+        $order = Order::query()->find($shipment->order_id);
+        $waiting = Shipment::query()->where('order_id', $shipment->order_id)->whereNotIn('status', ['delivered', 'closed', 'cancelled'])->exists();
+        if (! $order || $waiting) {
+            return;
+        }
+
+        $order->confirmDelivery('courier');
+        $settings = StoreOrderSetting::forWorkspace($order->workspace_id);
+        if ($order->status === 'completed' && ! $order->review_request_sent_at && $settings->review_request_enabled) {
+            SendOrderReviewRequest::dispatch($order->id)->delay(now()->addHours(max(0, (int) $settings->review_request_delay_hours)));
+        }
     }
 
     private function notifyOwner(Shipment $shipment): void

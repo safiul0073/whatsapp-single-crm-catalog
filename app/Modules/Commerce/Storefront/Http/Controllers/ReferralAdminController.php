@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -140,8 +141,13 @@ class ReferralAdminController extends Controller
         $w = $this->workspace($r);
         $data = $r->validated();
         Customer::query()->where('workspace_id', $w)->findOrFail($data['customer_id']);
-        $amount = OrderMoney::minor($data['amount'], StoreOrderSetting::forWorkspace($w)->precision());
-        $this->wallet->post($w, (int) $data['customer_id'], $data['direction'] === 'debit' ? -$amount : $amount, 'adjustment', null, null, $data['note'], $r->user()->id);
+        $precision = StoreOrderSetting::forWorkspace($w)->precision();
+        $expected = isset($data['expected_balance']) ? OrderMoney::minor($data['expected_balance'], $precision) : null;
+        try {
+            $this->wallet->adjust($w, (int) $data['customer_id'], $data['direction'], OrderMoney::minor($data['amount'], $precision), $data['note'], $r->user()->id, $expected);
+        } catch (ValidationException $e) {
+            throw $e->redirectTo(route('user.commerce.referrals.index', ['tab' => 'wallets']));
+        }
 
         return $this->back('wallets', __('Wallet adjusted.'));
     }

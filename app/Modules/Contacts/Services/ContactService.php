@@ -374,7 +374,8 @@ class ContactService
         $contact->updateQuietly(['last_interaction_at' => now()]);
     }
 
-    protected function queryForUser(?User $user, array $filters = []): Builder
+    /** Only the contacts this person may see. */
+    public function queryForUser(?User $user, array $filters = []): Builder
     {
         $workspace = $this->workspaces->current($user);
         $query = Contact::query()

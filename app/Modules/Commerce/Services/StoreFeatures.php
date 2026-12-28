@@ -30,6 +30,14 @@ class StoreFeatures
     }
 
     /**
+     * Smart Fit ("Find My Size") is on by default; owners switch it off in Commerce > Smart Fit.
+     */
+    public static function smartFitEnabled(?int $workspaceId): bool
+    {
+        return self::flag($workspaceId, 'smart_fit.enabled');
+    }
+
+    /**
      * The business type the owner picked for this workspace (see config/business_types.php).
      */
     public static function type(?int $workspaceId): string
@@ -67,6 +75,6 @@ class StoreFeatures
             ->where('workspace_id', $workspaceId)
             ->first()?->config ?? []));
 
-        return (bool) ($config[$key] ?? true);
+        return (bool) (data_get($config, $key) ?? true);
     }
 }

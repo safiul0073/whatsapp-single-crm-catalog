@@ -64,6 +64,6 @@ class StorePaymentServicesRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['payment_qr_codes.*.image' => 'Upload a JPEG, PNG, or WebP QR code image.', 'payment_qr_codes.*.mimes' => 'Upload a JPEG, PNG, or WebP QR code image.', 'payment_qr_codes.*.max' => 'QR code images must be no larger than 2 MB.'];
+        return ['payment_methods.*.video_url' => 'Paste a full YouTube or Vimeo link that starts with https.', 'payment_methods.*.help_url' => 'Paste a full link that starts with https.', 'payment_icons.*' => 'Upload a JPEG, PNG, or WebP icon of up to 2 MB.', 'payment_qr_codes.*.image' => 'Upload a JPEG, PNG, or WebP QR code image.', 'payment_qr_codes.*.mimes' => 'Upload a JPEG, PNG, or WebP QR code image.', 'payment_qr_codes.*.max' => 'QR code images must be no larger than 2 MB.'];
     }
 }

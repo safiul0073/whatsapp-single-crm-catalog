@@ -9,10 +9,13 @@ use App\Modules\Commerce\Storefront\Models\CashinRequest;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\ReferralSetting;
 use App\Modules\Commerce\Storefront\Models\RefundRequest;
+use App\Modules\Commerce\Storefront\Models\RewardLedgerEntry;
 use App\Modules\Commerce\Storefront\Services\RefundRequestService;
 use App\Modules\Commerce\Storefront\Services\RewardWalletService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
+use App\Modules\Workspaces\Models\WorkspaceRole;
+use App\Modules\Workspaces\Models\WorkspaceRolePermission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -158,4 +161,70 @@ it('refreshes the storefront referral page when the owner saves referral setting
     $this->actingAs($this->owner)->put(route('user.commerce.referrals.settings'), $settings)->assertSessionHasNoErrors();
 
     Queue::assertPushed(RevalidateStorefront::class, fn (RevalidateStorefront $job): bool => $job->workspace === $this->workspace->id && $job->tags === ['referral/program']);
+});
+
+function makeWalletCustomer(int $workspace, int $balance = 12000): Customer
+{
+    $contact = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $workspace, 'name' => 'Mina', 'phone' => '+8801700000021', 'source' => 'website', 'opt_in_status' => 'unknown']));
+    $customer = Customer::query()->create(['workspace_id' => $workspace, 'contact_id' => $contact->id, 'verified_phone' => '+8801700000021', 'verified_at' => now(), 'registered_at' => now()]);
+    app(RewardWalletService::class)->post($workspace, $customer->id, $balance, 'signup_milestone');
+
+    return $customer;
+}
+
+it('lets the owner add to, deduct from or set a customer\'s reward balance', function (string $direction, string $amount, int $change, int $balance): void {
+    $customer = makeWalletCustomer($this->workspace->id);
+
+    $this->actingAs($this->owner)->get(route('user.commerce.referrals.index', ['tab' => 'wallets']))->assertOk()
+        ->assertSee('Edit balance')->assertSee('data-balance="120.00"', false);
+    $this->actingAs($this->owner)->post(route('user.commerce.referrals.wallets.adjust'), ['customer_id' => $customer->id, 'direction' => $direction, 'amount' => $amount, 'expected_balance' => '120.00', 'note' => 'Loyal customer'])
+        ->assertSessionHasNoErrors()->assertRedirect(route('user.commerce.referrals.index', ['tab' => 'wallets']));
+
+    $entry = RewardLedgerEntry::query()->where('customer_id', $customer->id)->latest('id')->firstOrFail();
+    expect($entry->only(['type', 'amount_minor', 'balance_after_minor', 'note', 'created_by']))
+        ->toBe(['type' => 'adjustment', 'amount_minor' => $change, 'balance_after_minor' => $balance, 'note' => 'Loyal customer', 'created_by' => $this->owner->id])
+        ->and(app(RewardWalletService::class)->balance($this->workspace->id, $customer->id))->toBe($balance);
+})->with([
+    'add' => ['credit', '30', 3000, 15000],
+    'deduct' => ['debit', '20.50', -2050, 9950],
+    'set higher' => ['set', '150', 3000, 15000],
+    'set lower' => ['set', '50', -7000, 5000],
+    'clear' => ['set', '0', -12000, 0],
+]);
+
+it('refuses a reward balance change that is not possible', function (array $data, string $field): void {
+    $customer = makeWalletCustomer($this->workspace->id);
+
+    $this->actingAs($this->owner)->post(route('user.commerce.referrals.wallets.adjust'), ['customer_id' => $customer->id, 'direction' => 'set', 'amount' => '150', 'note' => 'Bonus', ...$data])
+        ->assertSessionHasErrors($field)->assertRedirect(route('user.commerce.referrals.index', ['tab' => 'wallets']));
+
+    expect(RewardLedgerEntry::query()->where('customer_id', $customer->id)->count())->toBe(1);
+})->with([
+    'no reason' => [['note' => ''], 'note'],
+    'unknown action' => [['direction' => 'double'], 'direction'],
+    'adding zero' => [['direction' => 'credit', 'amount' => '0'], 'amount'],
+    'deducting too much' => [['direction' => 'debit', 'amount' => '120.01'], 'amount'],
+    'same balance' => [['amount' => '120'], 'amount'],
+    'balance moved since the page loaded' => [['expected_balance' => '100.00'], 'amount'],
+]);
+
+it('keeps reward balance changes inside the store and behind the manage permission', function (): void {
+    $customer = makeWalletCustomer($this->workspace->id);
+    $change = ['customer_id' => $customer->id, 'direction' => 'credit', 'amount' => '10', 'note' => 'Bonus'];
+
+    $stranger = User::factory()->create();
+    app(WorkspaceResolver::class)->current($stranger);
+    $this->actingAs($stranger)->post(route('user.commerce.referrals.wallets.adjust'), $change)->assertNotFound();
+
+    $role = WorkspaceRole::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Referral viewer', 'is_system' => false]);
+    foreach (['workspace.view', 'commerce.referrals.view'] as $permission) {
+        WorkspaceRolePermission::query()->create(['workspace_id' => $this->workspace->id, 'workspace_role_id' => $role->id, 'permission_name' => $permission]);
+    }
+    $viewer = User::factory()->create();
+    $this->workspace->members()->attach($viewer, ['workspace_role_id' => $role->id, 'status' => 'active', 'joined_at' => now()]);
+    $this->withSession(['active_workspace_id' => $this->workspace->id]);
+    $this->actingAs($viewer)->get(route('user.commerce.referrals.index', ['tab' => 'wallets']))->assertOk()->assertSee('Mina')->assertDontSee('Edit balance');
+    $this->actingAs($viewer)->post(route('user.commerce.referrals.wallets.adjust'), $change)->assertForbidden();
+
+    expect(app(RewardWalletService::class)->balance($this->workspace->id, $customer->id))->toBe(12000);
 });

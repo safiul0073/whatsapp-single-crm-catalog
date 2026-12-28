@@ -21,6 +21,7 @@ use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,6 +40,7 @@ class LiveSalesProposalService
         protected CartService $carts,
         protected LiveSalesService $sales,
         protected StorefrontUrl $urls,
+        protected LiveSalesOfferTemplateService $templates,
     ) {}
 
     /**
@@ -91,6 +93,35 @@ class LiveSalesProposalService
     }
 
     /**
+     * What an offer would cost, and its message with the prices filled in.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{currency: string, subtotal: string, discount: string, total: string, warnings: list<string>, note: string|null}
+     */
+    public function preview(StorefrontVisitor $visitor, array $data): array
+    {
+        $discount = self::discountFrom($data);
+        $summary = $this->priceForVisitor($visitor, $data['items'], $data['coupon_code'] ?? null, $data['shipping_address']['country'] ?? null, $discount);
+
+        return [
+            ...Arr::only($summary, ['currency', 'subtotal', 'discount', 'total']),
+            'warnings' => collect($summary['warnings'])->pluck('message')->filter()->unique()->values()->all(),
+            'note' => filled($data['note'] ?? null) ? $this->templates->fill($data['note'], $visitor, $summary, self::minutes($data, $discount)) : null,
+        ];
+    }
+
+    /**
+     * How long an offer stays open. Only a discount can have its own time.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array{type: string, value: string}|null  $discount
+     */
+    private static function minutes(array $data, ?array $discount): int
+    {
+        return $discount && filled($data['discount_minutes'] ?? null) ? (int) $data['discount_minutes'] : self::EXPIRES_HOURS * 60;
+    }
+
+    /**
      * The discount an agent typed in, or null when the offer has none.
      *
      * @param  array<string, mixed>  $data
@@ -111,10 +142,16 @@ class LiveSalesProposalService
         $summary = $this->priceForVisitor($visitor, $data['items'], $coupon, $data['shipping_address']['country'] ?? null, $discount);
         abort_if($summary['items'] === [], 422, 'Add at least one product.');
         abort_if($summary['warnings'] !== [], 422, (string) ($summary['warnings'][0]['message'] ?? 'Review the products in this offer.'));
-        $endsAt = $discount && filled($data['discount_minutes'] ?? null) ? now()->addMinutes((int) $data['discount_minutes']) : now()->addHours(self::EXPIRES_HOURS);
+        $note = trim((string) ($data['note'] ?? ''));
+        if ($this->templates->lacksDiscount($note, $summary)) {
+            throw ValidationException::withMessages(['discount_value' => __('This message is about a discount. Enter the discount amount.')]);
+        }
+        $minutes = self::minutes($data, $discount);
+        $note = $note === '' ? null : $this->templates->fill($note, $visitor, $summary, $minutes);
+        $endsAt = now()->addMinutes($minutes);
         $address = array_filter((array) ($data['shipping_address'] ?? []), fn ($v): bool => $v !== null && $v !== '');
 
-        [$proposal, $message] = DB::transaction(function () use ($visitor, $agent, $data, $coupon, $discount, $summary, $endsAt, $address): array {
+        [$proposal, $message] = DB::transaction(function () use ($visitor, $agent, $data, $coupon, $discount, $summary, $note, $endsAt, $address): array {
             $chat = LiveSalesChat::query()->firstOrCreate(['visitor_id' => $visitor->id], ['workspace_id' => $visitor->workspace_id]);
             $chat->forceFill(['agent_user_id' => $agent->id, 'status' => 'open', 'last_message_at' => now()])->save();
             $given = $discount ? $this->discountCoupon($visitor->workspace_id, $discount, $summary, $endsAt) : null;
@@ -130,7 +167,7 @@ class LiveSalesProposalService
                 'coupon_id' => $given?->id,
                 'discount_type' => $discount['type'] ?? null,
                 'discount_value' => $discount['value'] ?? null,
-                'note' => isset($data['note']) ? LiveSalesService::maskSensitive(trim((string) $data['note'])) : null,
+                'note' => $note,
                 'shipping_address' => $address ?: null,
                 'currency' => $summary['currency'],
                 'subtotal' => $summary['subtotal'],

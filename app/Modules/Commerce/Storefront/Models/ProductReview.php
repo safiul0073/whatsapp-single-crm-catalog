@@ -10,13 +10,16 @@ use Illuminate\Support\Facades\Storage;
 
 class ProductReview extends Model
 {
+    /** How the buyer says the product fitted. */
+    public const FIT_FEEDBACK = ['too_small', 'true_to_size', 'too_large'];
+
     protected $table = 'commerce_product_reviews';
 
     protected $guarded = ['id'];
 
     protected function casts(): array
     {
-        return ['rating' => 'integer', 'media' => 'array'];
+        return ['rating' => 'integer', 'media' => 'array', 'fit_feedback_at' => 'datetime'];
     }
 
     public function product(): BelongsTo

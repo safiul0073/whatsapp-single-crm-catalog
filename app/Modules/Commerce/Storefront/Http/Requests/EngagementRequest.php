@@ -2,7 +2,9 @@
 
 namespace App\Modules\Commerce\Storefront\Http\Requests;
 
+use App\Modules\Commerce\Storefront\Models\ProductReview;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class EngagementRequest extends FormRequest
 {
@@ -21,6 +23,8 @@ class EngagementRequest extends FormRequest
                 'media.*' => 'file|mimes:jpg,jpeg,png,webp,mp4,mov,webm|max:20480',
                 'keep_media' => 'nullable|array|max:5',
                 'keep_media.*' => 'string|max:500',
+                'fit_feedback' => ['nullable', Rule::in(ProductReview::FIT_FEEDBACK)],
+                'fit_size' => 'nullable|string|max:80',
             ],
             'contact' => ['name' => 'required|string|max:150', 'email' => 'required|email|max:255', 'phone' => 'nullable|string|max:50', 'subject' => 'nullable|string|max:200', 'order_ref' => 'nullable|string|max:100', 'message' => 'required|string|max:5000'],
             'newsletter' => ['email' => 'required|email|max:255', 'consent' => 'accepted'],

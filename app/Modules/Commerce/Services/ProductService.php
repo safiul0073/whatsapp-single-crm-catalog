@@ -123,7 +123,7 @@ class ProductService
                     'product_id' => $copy->id,
                     'color_id' => $colorIds[$variant->color_id] ?? null,
                     'sku' => $sku,
-                    'meta_retailer_id' => $sku,
+                    'meta_retailer_id' => ProductVariant::metaRetailerId($sku),
                     'stock_quantity' => 0,
                 ])->save();
             }
@@ -246,7 +246,10 @@ class ProductService
             $primaryMediaId = null;
 
             foreach (array_values($items) as $position => $item) {
-                $record = Media::query()->where('uploaded_by', auth()->id() ?? $product->workspace->owner_id)->whereKey($item['id'])->firstOrFail();
+                $record = Media::query()->whereKey($item['id'])
+                    ->where(fn ($query) => $query->where('uploaded_by', auth()->id() ?? $product->workspace->owner_id)
+                        ->orWhereIn('id', ProductMedia::query()->where('product_id', $product->id)->select('media_id')))
+                    ->firstOrFail();
 
                 $rawColorId = $item['color_id'] ?? null;
                 $colorId = null;
@@ -337,9 +340,35 @@ class ProductService
 
         $product->update(['size_chart' => $keep->isEmpty() || $rows->isEmpty() ? null : [
             'unit' => ($chart['unit'] ?? 'cm') === 'inch' ? 'inch' : 'cm',
+            ...(filled($chart['measured'] ?? null) ? ['measured' => $chart['measured']] : []),
             'columns' => $keep->map(fn (int $i): string => $columns[$i])->values()->all(),
             'rows' => $rows->all(),
             'note' => filled($chart['note'] ?? null) ? trim((string) $chart['note']) : null,
+        ]]);
+
+        return $product;
+    }
+
+    /**
+     * Save the owner's Smart Fit answers for this product.
+     *
+     * @param  array{enabled: mixed, group?: ?string, fit: string, stretch: string, elastic_waist: mixed, shift: mixed}  $answers
+     */
+    public function updateSmartFit(Product $product, array $answers): Product
+    {
+        $saved = (array) $product->smart_fit;
+        $shift = (float) $answers['shift'];
+        // Buyers' earlier answers described the old suggestions, so a moved product starts counting again.
+        $moved = $shift !== (float) ($saved['shift'] ?? 0);
+
+        $product->update(['smart_fit' => [
+            'enabled' => (bool) $answers['enabled'],
+            'group' => $answers['group'] ?? null,
+            'fit' => $answers['fit'],
+            'stretch' => $answers['stretch'],
+            'elastic_waist' => (bool) $answers['elastic_waist'],
+            'shift' => $shift,
+            'adjusted_at' => $moved ? now()->toIso8601String() : ($saved['adjusted_at'] ?? null),
         ]]);
 
         return $product;
@@ -403,7 +432,7 @@ class ProductService
                 'size' => $existing?->size ?? ($attributes['size'] ?? null),
                 'attributes' => $attributes,
                 'sku' => $existing?->sku ?? Str::limit($generated, 120, ''),
-                'meta_retailer_id' => $existing?->meta_retailer_id ?? Str::limit($generated, 120, ''),
+                'meta_retailer_id' => $existing?->meta_retailer_id ?? ProductVariant::metaRetailerId($generated),
                 'media_id' => $revived ? ($colorMediaId ?? $existing->media_id) : ($existing?->media_id ?? $colorMediaId),
                 // Wholesale products have no single piece price; retail sales of them are blocked by selling mode.
                 'price' => $existing?->price ?? $product->single_piece_price ?? $product->wholesale_price,
@@ -569,7 +598,7 @@ class ProductService
                 'size' => $variantData['size'] ?? ($variantData['attributes']['size'] ?? null),
                 'media_id' => $variantData['media_id'] ?? null,
                 'sku' => $variantData['sku'],
-                'meta_retailer_id' => $variantData['meta_retailer_id'] ?? $variantData['sku'],
+                'meta_retailer_id' => $variantData['meta_retailer_id'] ?? ProductVariant::metaRetailerId($variantData['sku']),
                 'attributes' => $variantData['attributes'] ?? [],
                 'price' => $variantData['price'],
                 'compare_at_price' => $variantData['compare_at_price'] ?? null,

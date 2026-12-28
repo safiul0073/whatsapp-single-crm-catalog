@@ -6,6 +6,7 @@ use App\Modules\Frontend\Services\ActiveThemeResolver;
 use App\Modules\Frontend\Services\FrontendPageService;
 use App\Modules\Frontend\Services\PageRenderService;
 use App\Modules\Frontend\Services\ThemeRenderService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
@@ -19,30 +20,12 @@ class FrontendPageController extends Controller
         protected ThemeRenderService $themeRender
     ) {}
 
-    public function home()
+    public function home(): RedirectResponse
     {
-        if (! Schema::hasTable('pages')) {
-            abort(404);
-        }
-
-        try {
-            $page = $this->pages->homePage();
-        } catch (Throwable) {
-            abort(404);
-        }
-
-        abort_if(! $page, 404);
-
-        try {
-            $payload = $this->renderer->payload($page, $this->activeThemeResolver->resolve());
-        } catch (Throwable) {
-            abort(404);
-        }
-
-        return response()->view($payload['layoutView'], $payload);
+        return redirect()->route('login');
     }
 
-    public function show(string $slug)
+    public function show(string $slug): RedirectResponse|Response
     {
         try {
             if (! Schema::hasTable('pages')) {
@@ -55,6 +38,10 @@ class FrontendPageController extends Controller
         }
 
         abort_if(! $page, 404);
+
+        if ($page->is_home) {
+            return $this->home();
+        }
 
         $payload = $this->renderer->payload($page, $this->activeThemeResolver->resolve());
 

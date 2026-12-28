@@ -10,7 +10,6 @@ use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Models\Cart;
-use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Services\CartService;
 use App\Modules\Commerce\Storefront\Services\OpenCartService;
 use App\Modules\Commerce\Storefront\Services\StaffCartOrderService;
@@ -22,7 +21,6 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -39,28 +37,7 @@ class CartController extends Controller
         $who = in_array($request->query('who'), ['customers', 'guests'], true) ? $request->query('who') : 'all';
         $search = mb_substr(trim((string) $request->query('search', '')), 0, 100);
 
-        $open = $this->openCarts->query($workspaceId);
-        $stats = [
-            'open' => (clone $open)->count(),
-            'customers' => (clone $open)->whereNotNull('customer_id')->count(),
-            'pieces' => (int) CartItem::query()->whereIn('cart_id', (clone $open)->select('id'))->sum('quantity'),
-        ];
-
-        $carts = $open
-            ->with('customer.contact')
-            ->withCount('items')
-            ->withSum('items as pieces', 'quantity')
-            ->when($who === 'customers', fn (Builder $q) => $q->whereNotNull('customer_id'))
-            ->when($who === 'guests', fn (Builder $q) => $q->whereNull('customer_id'))
-            ->when($search !== '', function (Builder $q) use ($search): void {
-                $like = '%'.addcslashes($search, '\\%_').'%';
-                $q->whereHas('customer', fn (Builder $c) => $c->where('verified_phone', 'like', $like)
-                    ->orWhereHas('contact', fn (Builder $contact) => $contact->where('name', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('email', 'like', $like)));
-            })
-            ->orderByDesc('last_changed')
-            ->orderByDesc('id')
-            ->paginate(25)
-            ->withQueryString();
+        $carts = $this->openCarts->list($workspaceId, $who, $search)->withQueryString();
 
         $settings = StoreOrderSetting::forWorkspace($workspaceId);
         $presence = $this->openCarts->presence($carts->getCollection());
@@ -69,7 +46,7 @@ class CartController extends Controller
             'carts' => $carts,
             'presence' => $presence,
             'values' => $this->carts->subtotals($workspaceId, $carts->getCollection()->toBase()->mapWithKeys(fn (Cart $cart): array => [$cart->id => $presence[$cart->id]['country']])),
-            'stats' => $stats,
+            'stats' => $this->openCarts->stats($workspaceId),
             'who' => $who,
             'search' => $search,
             'currency' => $settings->currency,
@@ -201,10 +178,7 @@ class CartController extends Controller
     {
         $this->assertOpen($request, $cart);
         try {
-            DB::transaction(function () use ($cart, $change): void {
-                $locked = Cart::query()->whereKey($cart->id)->whereNull('completed_at')->lockForUpdate()->firstOrFail();
-                $change($locked);
-            });
+            $this->carts->change($cart, $change);
         } catch (HttpResponseException $e) {
             return back()->withErrors(['cart' => (string) ($e->getResponse()->getData(true)['message'] ?? __('This change could not be saved.'))]);
         } catch (HttpException $e) {
