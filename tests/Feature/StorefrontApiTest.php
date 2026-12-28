@@ -373,6 +373,40 @@ it('creates one order on retries and rejects changed idempotency payloads', func
     $this->get('/api/storefront/v1/me/orders/'.$order['submission_reference'].'/invoice', $this->auth)->assertOk()->assertHeader('Content-Type', 'application/pdf');
 });
 
+it('makes a Facebook customer verify a phone before ordering', function (): void {
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    $this->mock(WhatsAppCustomerAuthService::class)->shouldReceive('available')->andReturn(true);
+    $this->customer->update(['facebook_id' => 'fb-1', 'verified_phone' => null, 'verified_at' => null]);
+
+    $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.verified', false)->assertJsonPath('data.must_verify_phone', true);
+    $this->postJson('/api/storefront/v1/checkout/preview', $data, $headers)->assertOk();
+    $this->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertForbidden();
+    expect(Order::query()->count())->toBe(0);
+
+    $this->customer->update(['verified_phone' => $this->contact->phone, 'verified_at' => now()]);
+    $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.must_verify_phone', false);
+    $this->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated();
+});
+
+it('lets an unverified Facebook customer order when the store cannot send WhatsApp codes', function (): void {
+    [$headers, $data] = storefrontCheckoutFixture($this);
+    $this->customer->update(['facebook_id' => 'fb-1', 'verified_phone' => null, 'verified_at' => null]);
+
+    $this->getJson('/api/storefront/v1/me', $this->auth)->assertOk()->assertJsonPath('data.must_verify_phone', false);
+    $this->postJson('/api/storefront/v1/checkout/orders', $data, $headers)->assertCreated();
+});
+
+it('does not count an order as a customer login', function (): void {
+    $contact = Contact::withoutEvents(fn () => Contact::query()->create(['workspace_id' => $this->store->id, 'name' => 'Guest', 'phone' => '+8801700000009', 'source' => 'website', 'opt_in_status' => 'unknown']));
+    Order::query()->create(['workspace_id' => $this->store->id, 'contact_id' => $contact->id, 'number' => 'T-LOGIN', 'status' => 'processing', 'currency' => 'USD', 'subtotal' => 0, 'total' => 0, 'customer_snapshot' => ['name' => 'Guest']]);
+
+    $customer = Customer::query()->where('contact_id', $contact->id)->firstOrFail();
+    expect($customer->last_login_at)->toBeNull()->and($customer->last_login_channel)->toBeNull();
+
+    app(CustomerService::class)->session($customer);
+    expect($customer->fresh()->last_login_at)->not->toBeNull();
+});
+
 it('rejects stock changes and exhausted coupons at checkout', function (): void {
     [$headers,$data] = storefrontCheckoutFixture($this);
     Coupon::query()->create(['workspace_id' => $this->store->id, 'code' => 'SAVE10', 'type' => 'percentage', 'value' => 10, 'min_order' => 0, 'active' => true]);

@@ -9,6 +9,7 @@ use App\Modules\Commerce\Storefront\Models\CartItem;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\LiveSalesVisitorState;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -43,6 +44,43 @@ class OpenCartService
             ->whereNull('completed_at')
             ->where('expires_at', '>', now())
             ->whereHas('items');
+    }
+
+    /**
+     * Open carts, newest change first, with `items_count` and `pieces`.
+     *
+     * @param  'all'|'customers'|'guests'  $who
+     */
+    public function list(int $workspaceId, string $who = 'all', string $search = ''): LengthAwarePaginator
+    {
+        return $this->query($workspaceId)
+            ->with('customer.contact')
+            ->withCount('items')
+            ->withSum('items as pieces', 'quantity')
+            ->when($who === 'customers', fn (Builder $q) => $q->whereNotNull('customer_id'))
+            ->when($who === 'guests', fn (Builder $q) => $q->whereNull('customer_id'))
+            ->when($search !== '', function (Builder $q) use ($search): void {
+                $like = '%'.addcslashes($search, '\\%_').'%';
+                $q->whereHas('customer', fn (Builder $c) => $c->where('verified_phone', 'like', $like)
+                    ->orWhereHas('contact', fn (Builder $contact) => $contact->where('name', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('email', 'like', $like)));
+            })
+            ->orderByDesc('last_changed')
+            ->orderByDesc('id')
+            ->paginate(25);
+    }
+
+    /**
+     * @return array{open: int, customers: int, pieces: int}
+     */
+    public function stats(int $workspaceId): array
+    {
+        $open = $this->query($workspaceId);
+
+        return [
+            'open' => (clone $open)->count(),
+            'customers' => (clone $open)->whereNotNull('customer_id')->count(),
+            'pieces' => (int) CartItem::query()->whereIn('cart_id', (clone $open)->select('id'))->sum('quantity'),
+        ];
     }
 
     /**

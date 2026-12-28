@@ -67,7 +67,7 @@ class PosCheckoutRequest extends CreateUnifiedOrderRequest
                 }
             }
         }
-        if ($this->routeIs('user.commerce.pos.preview')) {
+        if ($this->routeIs('user.commerce.pos.preview', 'api.v1.owner.commerce.pos.preview')) {
             foreach (array_keys($rules) as $field) {
                 if (str_starts_with($field, 'customer.') || in_array($field, ['shipping_address.name', 'shipping_address.phone', 'shipping_address.line1', 'shipping_address.city'])) {
                     $rules[$field] = array_values(array_filter($rules[$field], fn (string $rule): bool => ! str_starts_with($rule, 'required')));

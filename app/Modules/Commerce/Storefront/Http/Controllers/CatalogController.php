@@ -42,7 +42,7 @@ class CatalogController extends Controller
 
     public function show(Request $r, string $slug): ProductResource
     {
-        return new ProductResource($this->catalog->query($r->attributes->get('store_workspace')->id, ['selling_mode' => 'all'])->with('gallery.media')->where('slug', $slug)->firstOrFail());
+        return (new ProductResource($this->catalog->query($r->attributes->get('store_workspace')->id, ['selling_mode' => 'all'])->with('gallery.media')->where('slug', $slug)->firstOrFail()))->withBuyersSay();
     }
 
     /** The product's whole available stock as one lot, for bulk-sale share links. */

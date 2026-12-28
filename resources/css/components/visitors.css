@@ -677,3 +677,24 @@
 .trend-table tfoot tr {
     @apply border-t border-border-soft;
 }
+
+.fit-table {
+    @apply w-full text-left text-sm tabular-nums text-title;
+}
+
+.fit-table th,
+.fit-table td {
+    @apply py-1.5 pr-3 font-medium;
+}
+
+.fit-table thead th {
+    @apply text-xs text-body;
+}
+
+.fit-table tfoot tr {
+    @apply border-t border-border-soft;
+}
+
+.fit-number {
+    @apply h-9 w-20;
+}

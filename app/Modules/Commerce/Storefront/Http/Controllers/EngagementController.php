@@ -4,6 +4,8 @@ namespace App\Modules\Commerce\Storefront\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Models\Order;
+use App\Modules\Commerce\Models\OrderItem;
+use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Storefront\Http\Requests\EngagementRequest;
 use App\Modules\Commerce\Storefront\Http\Resources\ProductResource;
 use App\Modules\Commerce\Storefront\Models\Customer;
@@ -50,8 +52,8 @@ class EngagementController extends Controller
         $w = $r->attributes->get('store_workspace')->id;
         $p = $catalog->query($w, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
 
-        return response()->json(['data' => ProductReview::query()->where('workspace_id', $w)->where('product_id', $p->id)->where('status', 'approved')->latest()->paginate(20, ['id', 'rating', 'body', 'media', 'created_at'])
-            ->through(fn (ProductReview $review): array => [...$review->only(['id', 'rating', 'body']), 'created_at' => $review->created_at?->toIso8601String(), 'media' => $review->mediaUrls()])]);
+        return response()->json(['data' => ProductReview::query()->where('workspace_id', $w)->where('product_id', $p->id)->where('status', 'approved')->latest()->paginate(20, ['id', 'rating', 'body', 'media', 'fit_feedback', 'fit_size', 'created_at'])
+            ->through(fn (ProductReview $review): array => [...$review->only(['id', 'rating', 'body', 'fit_feedback', 'fit_size']), 'created_at' => $review->created_at?->toIso8601String(), 'media' => $review->mediaUrls()])]);
     }
 
     /**
@@ -115,7 +117,8 @@ class EngagementController extends Controller
         $p = $catalog->query($c->workspace_id, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
         abort_unless($this->hasConfirmedPurchase($c, $p->id), 403, 'Only customers with a confirmed or delivered order of this product can review it.');
         $keys = ['workspace_id' => $c->workspace_id, 'customer_id' => $c->id, 'product_id' => $p->id];
-        $current = collect(ProductReview::query()->where($keys)->first(['id', 'media'])?->media ?? []);
+        $existing = ProductReview::query()->where($keys)->first(['id', 'media', 'fit_feedback', 'fit_size']);
+        $current = collect($existing?->media ?? []);
         $keep = $current->whereIn('path', (array) $r->validated('keep_media', []))->values();
         $added = collect($r->file('media', []))->map(fn ($file): array => [
             'path' => $file->store('reviews/'.$c->workspace_id, 'public'),
@@ -132,18 +135,19 @@ class EngagementController extends Controller
             'body' => $r->validated('body'),
             'media' => $media === [] ? null : $media,
             'status' => 'pending',
+            ...$this->fitAnswer($r, $existing, $this->boughtSizes($c, $p->id)),
         ]);
 
-        return response()->json(['data' => [...$review->only(['id', 'rating', 'body', 'status']), 'media' => $this->mediaPayload($review)]], 201);
+        return response()->json(['data' => [...$review->only(['id', 'rating', 'body', 'status', 'fit_feedback', 'fit_size']), 'media' => $this->mediaPayload($review)]], 201);
     }
 
     public function reviewEligibility(Request $r, string $slug, CatalogService $catalog): JsonResponse
     {
         $c = $r->attributes->get('store_customer');
         $p = $catalog->query($c->workspace_id, ['selling_mode' => 'all'])->where('slug', $slug)->firstOrFail();
-        $existing = ProductReview::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->where('product_id', $p->id)->first(['rating', 'body', 'status', 'media']);
+        $existing = ProductReview::query()->where('workspace_id', $c->workspace_id)->where('customer_id', $c->id)->where('product_id', $p->id)->first(['rating', 'body', 'status', 'media', 'fit_feedback', 'fit_size']);
 
-        return response()->json(['data' => ['can_review' => $this->hasConfirmedPurchase($c, $p->id), 'review' => $existing ? [...$existing->only(['rating', 'body', 'status']), 'media' => $this->mediaPayload($existing)] : null]]);
+        return response()->json(['data' => ['can_review' => $this->hasConfirmedPurchase($c, $p->id), 'sizes' => $this->boughtSizes($c, $p->id), 'review' => $existing ? [...$existing->only(['rating', 'body', 'status', 'fit_feedback', 'fit_size']), 'media' => $this->mediaPayload($existing)] : null]]);
     }
 
     /**
@@ -156,6 +160,45 @@ class EngagementController extends Controller
         return collect($review->media ?? [])->filter(fn ($m): bool => is_array($m) && filled($m['path'] ?? null))
             ->map(fn (array $m): array => ['type' => ($m['type'] ?? 'image') === 'video' ? 'video' : 'image', 'url' => Storage::disk('public')->url($m['path']), 'path' => $m['path']])
             ->values()->all();
+    }
+
+    /**
+     * The fit answer to save. App versions that do not know the question leave a saved answer alone.
+     *
+     * @param  list<string>  $bought
+     * @return array{fit_feedback?: ?string, fit_size?: ?string, fit_feedback_at?: mixed}
+     */
+    private function fitAnswer(EngagementRequest $r, ?ProductReview $existing, array $bought): array
+    {
+        if (! $r->has('fit_feedback')) {
+            return [];
+        }
+        $answer = $r->validated('fit_feedback');
+        $size = $r->validated('fit_size');
+        $size = $answer === null ? null : (in_array($size, $bought, true) ? $size : (count($bought) === 1 ? $bought[0] : null));
+        // Editing only the text must not make an old answer count as a new one.
+        if ($existing && $existing->fit_feedback === $answer && $existing->fit_size === $size) {
+            return [];
+        }
+
+        return ['fit_feedback' => $answer, 'fit_size' => $size, 'fit_feedback_at' => $answer === null ? null : now()];
+    }
+
+    /**
+     * Sizes of this product the customer has bought, in the product's own order.
+     *
+     * @return list<string>
+     */
+    private function boughtSizes(Customer $customer, int $productId): array
+    {
+        return ProductVariant::query()
+            ->where('product_id', $productId)
+            ->whereNotNull('size')->where('size', '!=', '')
+            ->whereIn('id', OrderItem::query()->select('variant_id')->whereIn('order_id', Order::query()->select('id')
+                ->where('workspace_id', $customer->workspace_id)
+                ->where('contact_id', $customer->contact_id)
+                ->whereIn('status', Order::REVIEWABLE_STATUSES)))
+            ->orderBy('id')->pluck('size')->unique()->values()->all();
     }
 
     /**

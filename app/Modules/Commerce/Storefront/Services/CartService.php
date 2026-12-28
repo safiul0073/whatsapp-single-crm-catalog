@@ -14,6 +14,7 @@ use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
+use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -47,6 +48,18 @@ class CartService
         }
 
         return $cart;
+    }
+
+    /**
+     * Runs a staff change under the same lock the storefront uses.
+     *
+     * @param  Closure(Cart): mixed  $change
+     */
+    public function change(Cart $cart, Closure $change): void
+    {
+        DB::transaction(function () use ($cart, $change): void {
+            $change(Cart::query()->whereKey($cart->id)->whereNull('completed_at')->lockForUpdate()->firstOrFail());
+        });
     }
 
     /**

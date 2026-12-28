@@ -96,9 +96,6 @@
 .live-chat-messages {
     @apply min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3;
 }
-.live-chat .live-sales-help {
-    @apply flex-nowrap;
-}
 .live-chat .live-sales-help .btn {
     @apply shrink-0;
 }

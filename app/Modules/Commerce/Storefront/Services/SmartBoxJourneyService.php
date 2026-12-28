@@ -8,6 +8,7 @@ use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
+use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Shipping\Models\ShippingRate;
 use App\Modules\Shipping\Models\ShippingZone;
@@ -48,6 +49,25 @@ class SmartBoxJourneyService
             'video_url' => trim((string) ($saved['video_url'] ?? '')),
             'video_embed_url' => StoreOrderSetting::videoEmbedUrl($saved['video_url'] ?? null),
         ];
+    }
+
+    /**
+     * Saves the SmartBox bar copy: headline, subline, promotional messages (one per line) and the how-it-works video.
+     *
+     * @param  array{enabled: mixed, headline?: ?string, subline?: ?string, messages?: ?string, video_url?: ?string}  $data
+     */
+    public function saveSettings(Workspace $workspace, array $data): void
+    {
+        $settings = $workspace->settings ?? [];
+        $settings['commerce']['smartbox'] = [
+            'enabled' => (bool) $data['enabled'],
+            'headline' => trim((string) ($data['headline'] ?? '')),
+            'subline' => trim((string) ($data['subline'] ?? '')),
+            'messages' => array_values(array_filter(array_map('trim', preg_split('/\R/', (string) ($data['messages'] ?? '')) ?: []))),
+            'video_url' => trim((string) ($data['video_url'] ?? '')),
+        ];
+        $workspace->forceFill(['settings' => $settings])->save();
+        RevalidateStorefront::dispatch($workspace->id, ['pack-templates']);
     }
 
     /**

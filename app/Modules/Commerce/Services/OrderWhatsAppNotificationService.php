@@ -65,6 +65,11 @@ class OrderWhatsAppNotificationService
             $body = $this->shippedBody($order, $courier);
             $payload = ['type' => 'interactive_buttons', 'body' => $body, 'buttons' => [['id' => OrderReceiptReplyService::BUTTON_PREFIX.$order->id, 'title' => OrderReceiptReplyService::BUTTON_TITLE]]];
         }
+        $asksDelivery = $event->key === 'completed' && ! $order->deliveryConfirmed();
+        if ($asksDelivery) {
+            $body = $this->deliveryCheckBody($order);
+            $payload = ['type' => 'interactive_buttons', 'body' => $body, 'buttons' => [['id' => OrderReceiptReplyService::BUTTON_PREFIX.$order->id, 'title' => OrderReceiptReplyService::BUTTON_TITLE]]];
+        }
         if (filled($event->attachment)) {
             $isPdf = str_ends_with(strtolower($event->attachment), '.pdf');
             $payload = ['type' => $isPdf ? 'document' : 'image', 'url' => Storage::disk('public')->url($event->attachment), 'caption' => $body] + ($isPdf ? ['filename' => 'payment-proof-'.$order->number.'.pdf'] : []);
@@ -77,7 +82,7 @@ class OrderWhatsAppNotificationService
         if (in_array($attempt->status, ['completed', 'uncertain', 'processing'])) {
             return true;
         }
-        $message = $attempt->message ?? Message::query()->create(['workspace_id' => $order->workspace_id, 'channel_account_id' => $account->id, 'provider' => 'whatsapp', 'conversation_id' => $conversation->id, 'contact_id' => $contact->id, 'direction' => 'outbound', 'type' => $payload['type'], 'body' => $body, 'payload' => ['order_event_id' => $event->id, 'request' => $payload], 'status' => 'queued']);
+        $message = $attempt->message ?? Message::query()->create(['workspace_id' => $order->workspace_id, 'channel_account_id' => $account->id, 'provider' => 'whatsapp', 'conversation_id' => $conversation->id, 'contact_id' => $contact->id, 'direction' => 'outbound', 'type' => $payload['type'], 'body' => $body, 'payload' => ['order_event_id' => $event->id, 'request' => $payload] + ($asksDelivery ? [OrderReceiptReplyService::CHECK_REFERENCE => $order->id] : []), 'status' => 'queued']);
         $attempt->update(['message_id' => $message->id, 'status' => 'processing']);
         $result = $this->channels->sendMessage($account, ['to' => $phone], $payload);
         $message->update(['provider_message_id' => $result['provider_message_id'] ?? null, 'whatsapp_message_id' => $result['provider_message_id'] ?? null, 'status' => ($result['ok'] ?? false) ? 'sent' : 'failed']);
@@ -119,9 +124,24 @@ class OrderWhatsAppNotificationService
             $lines[] = '🔗 Track your parcel: '.$courier['tracking_url'];
         }
         $lines[] = '';
-        $lines[] = 'When your parcel arrives, just tap "'.OrderReceiptReplyService::BUTTON_TITLE.'" or reply RECEIVED so we can confirm the delivery. 💛';
+        $lines[] = 'When your parcel arrives, just tap "'.OrderReceiptReplyService::BUTTON_TITLE.'" or reply RECEIVED '.$order->number.' so we can confirm the delivery. 💛';
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Staff marked the order completed, but nobody confirmed the parcel arrived yet.
+     */
+    protected function deliveryCheckBody(Order $order): string
+    {
+        $name = trim((string) ($order->customer_snapshot['name'] ?? $order->contact?->name));
+
+        return implode("\n", [
+            '📦 Hi'.($name !== '' ? ' '.$name : '').'! Has your order '.$order->number.' arrived?',
+            '',
+            'If yes, just tap "'.OrderReceiptReplyService::BUTTON_TITLE.'" or reply RECEIVED '.$order->number.'.',
+            'If it has not arrived yet, tell us here and we will check it for you.',
+        ]);
     }
 
     protected function skipped(Order $order, string $reason, bool $isFinal): bool

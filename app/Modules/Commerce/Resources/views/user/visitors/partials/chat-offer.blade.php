@@ -124,15 +124,19 @@
             <div class="grid grid-cols-2 gap-2" x-show="offer.discount">
                 <label class="live-sales-field" x-show="offer.discount === 'percentage' || offer.discount === 'fixed'">
                     <span x-text="offer.discount === 'fixed' ? @js(__('Amount off')) : @js(__('Percent off'))"></span>
-                    <input type="number" min="0" step="any" class="form-input" x-model="offer.discount_value" x-on:input="offerPrice = null">
+                    <input type="number" x-ref="offerAmount" min="0" step="any" class="form-input" x-model="offer.discount_value" x-on:input="offerChanged()">
                 </label>
                 <label class="live-sales-field">
                     <span>{{ __('Ends after') }}</span>
-                    <select class="form-input" x-model="offer.discount_minutes">
-                        @foreach ([15 => __('15 minutes'), 30 => __('30 minutes'), 60 => __('1 hour'), 180 => __('3 hours'), 1440 => __('24 hours'), 2880 => __('2 days')] as $minutes => $label)
+                    <select class="form-input" x-model="offer.discount_minutes" x-on:change="offerChanged()">
+                        @foreach ([15 => __('15 minutes'), 30 => __('30 minutes'), 60 => __('1 hour'), 180 => __('3 hours'), 1440 => __('24 hours'), 2880 => __('2 days'), 4320 => __('3 days'), 10080 => __('7 days'), 'other' => __('Other')] as $minutes => $label)
                             <option value="{{ $minutes }}">{{ $label }}</option>
                         @endforeach
                     </select>
+                </label>
+                <label class="live-sales-field" x-show="offer.discount_minutes === 'other'">
+                    <span>{{ __('Hours') }}</span>
+                    <input type="number" min="1" max="168" step="1" class="form-input" x-model="offer.discount_hours" x-on:input="offerChanged()">
                 </label>
             </div>
             <p class="text-xs text-body" x-show="offer.discount">{{ __('The customer sees a countdown. It works once, and your name is saved in the discount log.') }}</p>
@@ -142,8 +146,13 @@
             </label>
             <label class="live-sales-field">
                 <span>{{ __('Note to the customer') }} <em>{{ __('Optional') }}</em></span>
-                <textarea rows="2" maxlength="1000" class="form-input resize-none" placeholder="{{ __('A short message shown with the offer') }}" x-model="offer.note"></textarea>
+                <textarea x-ref="offerNote" maxlength="1000" class="form-input resize-y" :rows="offer.note.length > 80 ? 8 : 2" placeholder="{{ __('A short message shown with the offer') }}" x-model="offer.note" x-on:input="offerChanged()"></textarea>
             </label>
+            @include('commerce::user.visitors.partials.offer-words', ['box' => 'offerNote'])
+            <div class="rounded-lg border border-border-soft bg-section p-3 text-sm" x-show="offerPrice?.note" aria-live="polite">
+                <p class="mb-1 text-xs text-body">{{ __('The customer reads') }}</p>
+                <p class="whitespace-pre-line break-words text-title" x-text="offerPrice?.note"></p>
+            </div>
         </section>
 
         {{-- Delivery (order only) --}}

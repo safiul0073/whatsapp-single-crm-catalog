@@ -8,6 +8,8 @@ use App\Modules\Commerce\Models\ReceiverAccount;
 use App\Modules\Commerce\Models\ReceiverEntry;
 use App\Modules\Commerce\Models\ReceiverSettlement;
 use App\Modules\Commerce\Models\StoreOrderSetting;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +63,48 @@ class ReceiverLedgerService
             ->whereHas('receiver', fn ($q) => $q->where('active', true))->distinct()->pluck('receiver_id');
 
         return $receiverIds->count() === 1 ? PaymentReceiver::query()->find($receiverIds->first()) : null;
+    }
+
+    /**
+     * Customer payments, newest first.
+     *
+     * @param  array{receiver?: ?int, status?: ?string, from?: ?CarbonInterface, to?: ?CarbonInterface}  $filters
+     */
+    public function entries(int $workspaceId, array $filters): Builder
+    {
+        $status = $filters['status'] ?? null;
+
+        return ReceiverEntry::query()->where('workspace_id', $workspaceId)->with(['receiver:id,name', 'order:id,number,total'])
+            ->when($filters['receiver'] ?? null, fn (Builder $q, int $id) => $q->where('receiver_id', $id))
+            ->when($status === 'unassigned', fn (Builder $q) => $q->whereNull('receiver_id')->where('status', 'pending'))
+            ->when(in_array($status, ReceiverEntry::STATUSES, true), fn (Builder $q) => $q->where('status', $status))
+            ->when($filters['from'] ?? null, fn (Builder $q, CarbonInterface $day) => $q->where('created_at', '>=', $day->startOfDay()->utc()))
+            ->when($filters['to'] ?? null, fn (Builder $q, CarbonInterface $day) => $q->where('created_at', '<=', $day->endOfDay()->utc()))
+            ->latest('id');
+    }
+
+    /**
+     * An empty password keeps the old one. A new password, or switching the receiver off, signs them out everywhere.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateReceiver(PaymentReceiver $receiver, array $data): void
+    {
+        $hasNewPassword = filled($data['password'] ?? null);
+        if (! $hasNewPassword) {
+            unset($data['password']);
+        }
+        if ($hasNewPassword || ! $data['active']) {
+            $receiver->tokens()->delete();
+        }
+        $receiver->update($data);
+    }
+
+    public function removeReceiver(PaymentReceiver $receiver): void
+    {
+        abort_if($receiver->entries()->exists() || $receiver->settlements()->exists(), 422, __('This receiver has ledger history. Deactivate them instead.'));
+        $receiver->tokens()->delete();
+        $receiver->delete();
     }
 
     public function assign(ReceiverEntry $entry, PaymentReceiver $receiver): ReceiverEntry

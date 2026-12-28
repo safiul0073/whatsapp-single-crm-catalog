@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreOrderSettingsRequest extends FormRequest
 {
+    public const CURRENCIES = ['USD', 'BDT', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'KWD', 'BHD', 'OMR', 'CHF', 'SAR', 'AED', 'INR', 'SGD', 'NZD', 'CNY'];
+
     public function authorize(): bool
     {
         return $this->user()?->can('commerce.orders.settings') ?? false;
@@ -58,7 +60,7 @@ class StoreOrderSettingsRequest extends FormRequest
             'whatsapp_channel_id' => ['nullable', 'integer'],
             'whatsapp_template_id' => ['nullable', 'integer'],
             'owner_whatsapp_number' => ['nullable', 'string', 'max:32', 'regex:/^\+[0-9][0-9 ()\-]{6,30}$/'],
-            'currency' => ['required', 'in:USD,BDT,EUR,GBP,CAD,AUD,JPY,KWD,BHD,OMR,CHF,SAR,AED,INR,SGD,NZD,CNY'],
+            'currency' => ['required', 'in:'.implode(',', self::CURRENCIES)],
             'reservation_hours' => ['required', 'integer', 'min:1', 'max:168'],
             'payment_instructions' => ['nullable', 'string', 'max:4000'],
             'order_number_prefix' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9#\-_ ]+$/'],

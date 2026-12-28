@@ -18,7 +18,6 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\AddressAutocompleteService;
 use App\Modules\Commerce\Services\OrderDocumentPresenter;
-use App\Modules\Commerce\Services\OrderMoney;
 use App\Modules\Commerce\Services\PosCustomerAddressResolver;
 use App\Modules\Commerce\Services\PosService;
 use App\Modules\Commerce\Services\PostalCodeLookupService;
@@ -26,11 +25,9 @@ use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Services\UnifiedOrderService;
 use App\Modules\Contacts\Models\Contact;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
-use App\Modules\Workspaces\Models\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PosController extends Controller
@@ -133,16 +130,16 @@ class PosController extends Controller
     public function preview(PosCheckoutRequest $request, UnifiedOrderService $orders): JsonResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $data = $this->withDiscounts($request, $workspace, $request->validated(), $orders);
+        $data = $this->pos->withDiscounts($workspace, $request->validated(), $request->user());
         $data['source'] = 'pos';
 
         return response()->json(['data' => $orders->preview($workspace, $data)]);
     }
 
-    public function checkout(PosCheckoutRequest $request, UnifiedOrderService $orders): JsonResponse
+    public function checkout(PosCheckoutRequest $request): JsonResponse
     {
         $workspace = $this->workspaces->current($request->user());
-        $data = $this->withDiscounts($request, $workspace, $request->validated(), $orders);
+        $data = $this->pos->withDiscounts($workspace, $request->validated(), $request->user());
         $order = $this->pos->checkout($workspace, $data, $request->user());
 
         return response()->json(['data' => ['id' => $order->id, 'url' => route('user.commerce.orders.show', $order), 'receipt_url' => route('user.commerce.pos.receipt', $order)]], 201);
@@ -287,42 +284,5 @@ class PosController extends Controller
     private function addressPayload(ContactAddress $address): array
     {
         return $address->only(['id', 'name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country', 'is_default']);
-    }
-
-    /**
-     * Turns cashier line and order discounts into one order adjustment, computed from the
-     * server-side subtotal so the browser cannot discount below cost by tampering with prices.
-     */
-    private function withDiscounts(Request $request, Workspace $workspace, array $data, UnifiedOrderService $orders): array
-    {
-        $lineDiscounts = collect($data['groups'])->sum(fn (array $group): float => (float) ($group['line_discount'] ?? 0));
-        $orderDiscount = $data['discount'] ?? null;
-        foreach ($data['groups'] as $index => $group) {
-            unset($data['groups'][$index]['line_discount']);
-        }
-        unset($data['discount']);
-        if ($lineDiscounts <= 0 && (float) ($orderDiscount['value'] ?? 0) <= 0) {
-            return $data;
-        }
-        if (! $request->user()->can('commerce.orders.update')) {
-            throw ValidationException::withMessages(['discount' => 'You are not allowed to give discounts.']);
-        }
-        $quote = $orders->preview($workspace, [...$data, 'source' => 'pos']);
-        $precision = (int) $quote['precision'];
-        $subtotal = OrderMoney::minor($quote['subtotal'], $precision);
-        $lines = OrderMoney::minor(number_format($lineDiscounts, $precision, '.', ''), $precision);
-        $rest = max(0, $subtotal - $lines);
-        $order = match ($orderDiscount['type'] ?? null) {
-            'percent' => intdiv($rest * (int) round(min(100, (float) $orderDiscount['value']) * 100), 10000),
-            'amount' => OrderMoney::minor(number_format((float) $orderDiscount['value'], $precision, '.', ''), $precision),
-            default => 0,
-        };
-        $total = $lines + $order;
-        if ($total > $subtotal) {
-            throw ValidationException::withMessages(['discount' => 'Discounts cannot exceed the subtotal.']);
-        }
-        $data['adjustments'] = [['type' => 'pos_discount', 'amount' => OrderMoney::decimal($total, $precision), 'currency' => $quote['currency'], 'reference' => 'POS discount']];
-
-        return $data;
     }
 }

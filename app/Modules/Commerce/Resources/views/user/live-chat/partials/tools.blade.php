@@ -3,6 +3,7 @@
     <header class="live-chat-head">
         <h2 class="min-w-0 flex-1 px-1 text-sm font-semibold text-title">
             <span x-show="panel === 'products'">{{ __('Send products') }}</span>
+            <span x-show="panel === 'templates'">{{ __('Offer templates') }}</span>
             <span x-show="panel === 'replies'">{{ __('Quick replies') }}</span>
             <span x-show="panel === 'email'">{{ __('Write an email') }}</span>
         </h2>
@@ -25,6 +26,27 @@
             <input type="text" class="form-input" maxlength="80" required x-model="newReply.title" placeholder="{{ __('Short name, e.g. Delivery time') }}" aria-label="{{ __('Short name') }}">
             <textarea class="form-input resize-none" rows="3" maxlength="2000" required x-model="newReply.body" placeholder="{{ __('The message') }}" aria-label="{{ __('The message') }}"></textarea>
             <button type="submit" class="btn btn-sm btn-primary w-full" :disabled="panelBusy">{{ __('Save') }}</button>
+        </form>
+    </div>
+
+    <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" x-show="panel === 'templates'">
+        <p class="text-sm text-body">{{ __('Pick a message, then set the discount and time. Names and prices are filled in for you.') }}</p>
+        <ul class="space-y-2">
+            <template x-for="template in offerTemplates" :key="template.id ?? template.title">
+                <li class="flex items-center gap-1 rounded-lg border border-border-soft">
+                    <button type="button" class="min-w-0 flex-1 p-3 text-left" x-on:click="useTemplate(template)"><b class="block truncate text-sm font-semibold text-title" x-text="template.title"></b><span class="line-clamp-2 text-xs text-body" x-text="template.body"></span></button>
+                    <button type="button" class="live-chat-icon" x-on:click="editTemplate(template)" :aria-label="(template.id ? @js(__('Edit')) : @js(__('Make your own from'))) + ' ' + template.title"><i class="ph ph-pencil-simple"></i></button>
+                    <button type="button" class="live-chat-icon" x-show="template.id" x-on:click="deleteTemplate(template)" :aria-label="@js(__('Delete')) + ' ' + template.title"><i class="ph ph-trash"></i></button>
+                </li>
+            </template>
+        </ul>
+        <form class="live-sales-section" x-on:submit.prevent="saveTemplate()">
+            <h3 class="text-sm font-semibold text-title" x-text="newTemplate.id ? @js(__('Edit template')) : @js(__('New template'))"></h3>
+            <input type="text" x-ref="templateTitle" class="form-input" maxlength="80" required x-model="newTemplate.title" placeholder="{{ __('Short name, e.g. Eid offer') }}" aria-label="{{ __('Short name') }}">
+            <textarea x-ref="templateBody" class="form-input resize-y" rows="6" maxlength="1000" required x-model="newTemplate.body" placeholder="{{ __('The message') }}" aria-label="{{ __('The message') }}"></textarea>
+            @include('commerce::user.visitors.partials.offer-words', ['box' => 'templateBody'])
+            <button type="submit" class="btn btn-sm btn-primary w-full" :disabled="panelBusy">{{ __('Save') }}</button>
+            <button type="button" class="btn btn-sm btn-outline w-full" x-show="newTemplate.id" x-on:click="newTemplate = { id: null, title: '', body: '' }">{{ __('Cancel') }}</button>
         </form>
     </div>
 

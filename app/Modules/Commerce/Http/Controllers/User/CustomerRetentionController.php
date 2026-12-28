@@ -6,14 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Modules\Commerce\Http\Requests\CustomerPreferencesRequest;
 use App\Modules\Commerce\Http\Requests\CustomerRetentionRequest;
 use App\Modules\Commerce\Http\Requests\FollowUpSettingsRequest;
-use App\Modules\Commerce\Models\FollowUp;
 use App\Modules\Commerce\Models\FollowUpSetting;
 use App\Modules\Commerce\Services\CustomerRetentionService;
-use App\Modules\Commerce\Services\FollowUpService;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Contacts\Services\ContactConsentService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
-use App\Modules\MessageTemplates\Models\MessageTemplate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -52,24 +49,19 @@ class CustomerRetentionController extends Controller
     public function followUps(Request $request): View
     {
         $workspaceId = $this->workspaceId($request);
-        $templates = MessageTemplate::query()->where('workspace_id', $workspaceId)->where('provider', 'whatsapp')->where('category', 'marketing')->orderBy('name')->get();
 
         return view('commerce::user.retention.follow-ups', [
             'settings' => FollowUpSetting::forWorkspace($workspaceId),
-            'templates' => $templates->filter(fn (MessageTemplate $template): bool => FollowUpService::usableTemplate($template)),
-            'log' => FollowUp::query()->with(['order', 'contact'])->where('workspace_id', $workspaceId)->latest('id')->paginate(20),
+            'templates' => $this->retention->followUpTemplates($workspaceId),
+            'log' => $this->retention->followUpLog($workspaceId),
         ]);
     }
 
     public function updateFollowUps(FollowUpSettingsRequest $request): RedirectResponse
     {
-        $workspaceId = $this->workspaceId($request);
-        $data = $request->validated();
-        $templateId = $data['whatsapp_template_id'] ?? null;
-        abort_if($templateId && ! MessageTemplate::query()->where('workspace_id', $workspaceId)->whereKey($templateId)->exists(), 404);
-        FollowUpSetting::query()->updateOrCreate(['workspace_id' => $workspaceId], [...$data, 'whatsapp_template_id' => $templateId]);
+        $settings = $this->retention->saveFollowUps($this->workspaceId($request), $request->validated());
 
-        return back()->with('success', $data['enabled'] ? __('Saved. Follow-ups are on.') : __('Saved. Follow-ups are off.'));
+        return back()->with('success', $settings->enabled ? __('Saved. Follow-ups are on.') : __('Saved. Follow-ups are off.'));
     }
 
     public function updatePreferences(CustomerPreferencesRequest $request, int $customer, ContactConsentService $consent): RedirectResponse

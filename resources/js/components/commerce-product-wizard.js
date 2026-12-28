@@ -24,7 +24,7 @@ Alpine.data('commerceProductWizard', (config = {}) => ({
     const chart = config.sizeChart || {};
     const values = {};
     (chart.rows || []).forEach((row) => { values[row.size] = (row.values || []).map((v) => v ?? ''); });
-    return { unit: chart.unit === 'inch' ? 'inch' : 'cm', columns: [...(chart.columns || [])], note: chart.note || '', values };
+    return { unit: chart.unit === 'inch' ? 'inch' : 'cm', measured: chart.measured || '', columns: [...(chart.columns || [])], note: chart.note || '', values };
   })(),
   sizeChartPresets: ['Chest', 'Length', 'Shoulder', 'Sleeve', 'Waist', 'Hip', 'Inseam'],
   sizeChartCustom: '',
@@ -842,6 +842,47 @@ Alpine.data('commerceProductWizard', (config = {}) => ({
     const key = String(size || '');
     if (!this.sizeChart.values[key]) this.sizeChart.values[key] = [];
     return this.sizeChart.values[key];
+  },
+
+  // Positions of the sizes, smallest first: S before XL and 30 before 32, however the owner listed them.
+  sizeOrder() {
+    const letters = { SMALL: 0, S: 0, MEDIUM: 1, M: 1, LARGE: 2, L: 2 };
+    const rank = (value) => {
+      const text = String(value || '').trim().toUpperCase();
+      if (text in letters) return letters[text];
+      const many = text.match(/^(\d+)X([SL])$/) || text.match(/^(X+)([SL])$/);
+      if (!many) return null;
+      const count = Number(many[1]) || many[1].length;
+      return many[2] === 'S' ? -count : 2 + count;
+    };
+    const positions = this.sizes.map((_, index) => index);
+    const values = this.sizes.map((size) => String(size.value || '').trim());
+    const ranks = values.every((value) => rank(value) !== null) ? values.map(rank)
+      : values.every((value) => value !== '' && Number.isFinite(Number(value))) ? values.map(Number) : null;
+    return ranks ? positions.sort((a, b) => ranks[a] - ranks[b]) : positions;
+  },
+
+  // The first thing in a cell that would make a size suggestion wrong, or an empty string.
+  sizeChartProblem(sIdx, cIdx) {
+    const read = (index) => String(this.sizeChartRow(this.sizes[index]?.value)[cIdx] ?? '').trim();
+    const number = (text) => {
+      const parts = text.replace(',', '.').match(/\d+(\.\d+)?/g);
+      return parts ? parts.slice(0, 2).reduce((sum, part) => sum + Number(part), 0) / Math.min(parts.length, 2) : null;
+    };
+    const text = read(sIdx);
+    if (!text) return '';
+    const value = number(text);
+    if (value === null) return 'number';
+    const order = this.sizeOrder();
+    for (let i = order.indexOf(sIdx) - 1; i >= 0; i -= 1) {
+      const before = number(read(order[i]));
+      if (before !== null) return value < before ? 'smaller' : '';
+    }
+    return '';
+  },
+
+  sizeChartHas(problem) {
+    return this.sizes.some((_, sIdx) => this.sizeChart.columns.some((__, cIdx) => this.sizeChartProblem(sIdx, cIdx) === problem));
   },
 
   removeSize(index) {

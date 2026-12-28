@@ -8,6 +8,7 @@
         'answerCall' => $answerCall,
         'reverb' => $reverb,
         'quickReplies' => $quickReplies,
+        'offerTemplates' => $offerTemplates,
         'maxFileBytes' => $maxFileBytes,
         'draftPrefix' => 'live-chat-draft:'.$workspaceId.':'.auth()->id().':',
         'urls' => [
@@ -17,6 +18,7 @@
             'visitors' => route('user.commerce.visitors.index'),
             'products' => $canManage ? route('user.commerce.live-chat.products') : '',
             'quickReplies' => route('user.commerce.live-chat.index').'/quick-replies',
+            'offerTemplates' => route('user.commerce.live-chat.index').'/offer-templates',
             'note' => $canCrm ? route('user.crm.contacts.notes.store', ['contact' => '__ID__']) : '',
             'task' => $canCrm ? route('user.crm.tasks.store') : '',
             'completeTask' => $canCrm ? route('user.crm.tasks.complete', ['task' => '__ID__']) : '',

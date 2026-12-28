@@ -98,14 +98,6 @@ class FrontendPageService
             ->first();
     }
 
-    public function homePage(): ?Page
-    {
-        return Page::published()
-            ->where('is_home', true)
-            ->with(['sections', 'pageSections'])
-            ->first();
-    }
-
     public function pagePayload(array $data, ?Page $page = null): array
     {
         $status = $data['status'];

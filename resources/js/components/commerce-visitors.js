@@ -92,6 +92,7 @@ const emptyOffer = () => ({
     discount: '',
     discount_value: '',
     discount_minutes: '60',
+    discount_hours: '',
     note: '',
     shipping_address: { name: '', phone: '', address: '', city: '', postal_code: '', country: '' },
 });
@@ -185,6 +186,7 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     offer: emptyOffer(),
     offerError: '',
     offerPrice: null,
+    offerTimer: null,
     productSearch: '',
     productResults: [],
     pickProduct: null,
@@ -466,16 +468,43 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     setDiscount(choice) {
         this.offer.discount = this.offer.discount === choice ? '' : choice;
         this.offer.discount_value = '';
+        this.offerChanged();
+    },
+    // Prices the offer again, and fills its message, a moment after the last change.
+    offerChanged() {
+        'use strict';
         this.offerPrice = null;
+        this.offerError = '';
+        clearTimeout(this.offerTimer);
+        const chat = this.chat;
+        this.offerTimer = setTimeout(() => {
+            const { items, discount, discount_value: value, discount_minutes: minutes, discount_hours: hours } = this.offer;
+            const unfinished = (['percentage', 'fixed'].includes(discount) && !(Number(value) > 0)) || (discount && minutes === 'other' && !(Number(hours) > 0));
+            if (this.chat?.id === chat?.id && items.length && !unfinished) {
+                this.priceOffer();
+            }
+        }, 500);
+    },
+    // Puts a word like {name} where the cursor is in a message box.
+    putWord(box, word) {
+        'use strict';
+        if (box.value.length - (box.selectionEnd - box.selectionStart) + word.length > box.maxLength) {
+            return;
+        }
+        box.setRangeText(word, box.selectionStart, box.selectionEnd, 'end');
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.focus();
     },
     offerDiscount() {
         'use strict';
-        const { discount, discount_value: value, discount_minutes: minutes } = this.offer;
+        const { discount, discount_value: value, discount_minutes: choice, discount_hours: hours } = this.offer;
         if (!discount) {
             return {};
         }
+        // Hours that are not a number become 0, which the server refuses.
+        const minutes = choice === 'other' ? Math.round(Number(hours) * 60) || 0 : Number(choice);
         const typed = discount === 'percentage' || discount === 'fixed';
-        return { discount_type: discount === 'fixed' ? 'fixed' : 'percentage', discount_value: typed ? value : discount, discount_minutes: Number(minutes) };
+        return { discount_type: discount === 'fixed' ? 'fixed' : 'percentage', discount_value: typed ? value : discount, discount_minutes: minutes };
     },
     offerEnds(proposal) {
         return new Date(proposal.expires_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -504,16 +533,19 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     priceOffer() {
         'use strict';
         const id = this.chat.id;
+        const payload = this.offerPayload();
+        const asked = JSON.stringify(payload);
+        const isCurrent = () => this.chat?.id === id && JSON.stringify(this.offerPayload()) === asked;
         this.offerError = '';
-        this.post(this.visitorUrl('/proposals/preview'), this.offerPayload())
+        this.post(this.visitorUrl('/proposals/preview'), payload)
             .then((res) => (res.ok ? res.json() : this.readError(res)))
             .then((data) => {
-                if (this.chat?.id === id) {
+                if (isCurrent()) {
                     this.offerPrice = data.data;
                 }
             })
             .catch((e) => {
-                if (this.chat?.id === id) {
+                if (isCurrent()) {
                     this.offerPrice = null;
                     this.offerError = e.message;
                 }
@@ -585,6 +617,7 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     destroy() {
         clearInterval(this.timer);
         clearInterval(this.chatTimer);
+        clearTimeout(this.offerTimer);
         this.cleanupCall();
         this.unsubscribe?.();
         this.ringSocket?.();

@@ -45,7 +45,7 @@ test('frontend theme settings page hides internal theme contract details', funct
         ->assertDontSee('Layouts');
 });
 
-test('published home route renders the WaPro marketing homepage', function () {
+test('landing page content still renders as a regular page', function () {
     $this->seed([
         FrontendThemeSettingSeeder::class,
         FrontendSectionSeeder::class,
@@ -54,7 +54,7 @@ test('published home route renders the WaPro marketing homepage', function () {
         WaProLandingSeeder::class,
     ]);
 
-    $response = $this->get('/');
+    $response = $this->get(landingPageUrl());
 
     $response->assertOk();
     $response->assertSee('WhatsApp');

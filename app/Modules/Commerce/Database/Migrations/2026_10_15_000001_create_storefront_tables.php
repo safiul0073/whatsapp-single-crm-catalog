@@ -194,6 +194,9 @@ return new class extends Migration
             $t->foreignId('product_id')->constrained('commerce_products');
             $t->unsignedTinyInteger('rating');
             $t->text('body');
+            $t->string('fit_feedback', 20)->nullable();
+            $t->string('fit_size', 80)->nullable();
+            $t->timestamp('fit_feedback_at')->nullable();
             $t->string('status')->default('pending');
             $t->unique(['customer_id', 'product_id']);
             $t->timestamps();

@@ -41,13 +41,12 @@ class PaymentReceiverController extends Controller
             'perReceiver' => $this->ledger->perReceiver($workspaceId),
             'perService' => $this->ledger->perService($workspaceId),
             'canManage' => $request->user()->can('commerce.orders.payments.manage'),
-            'entries' => ReceiverEntry::query()->where('workspace_id', $workspaceId)->with(['receiver:id,name', 'order:id,number,total'])
-                ->when($receiverFilter, fn (Builder $q, int $id) => $q->where('receiver_id', $id))
-                ->when($request->query('status') === 'unassigned', fn (Builder $q) => $q->whereNull('receiver_id')->where('status', 'pending'))
-                ->when(in_array($request->query('status'), ReceiverEntry::STATUSES, true), fn (Builder $q) => $q->where('status', $request->query('status')))
-                ->when($request->date('from', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '>=', $d->startOfDay()->utc()))
-                ->when($request->date('to', null, display_timezone()), fn (Builder $q, $d) => $q->where('created_at', '<=', $d->endOfDay()->utc()))
-                ->latest('id')->paginate(25, ['*'], 'entries_page')->withQueryString(),
+            'entries' => $this->ledger->entries($workspaceId, [
+                'receiver' => $receiverFilter,
+                'status' => $request->string('status')->toString(),
+                'from' => $request->date('from', null, display_timezone()),
+                'to' => $request->date('to', null, display_timezone()),
+            ])->paginate(25, ['*'], 'entries_page')->withQueryString(),
             'settlements' => ReceiverSettlement::query()->where('workspace_id', $workspaceId)->with('receiver:id,name')
                 ->when($receiverFilter, fn (Builder $q, int $id) => $q->where('receiver_id', $id))
                 ->latest('id')->paginate(25, ['*'], 'settlements_page')->withQueryString(),
@@ -64,16 +63,7 @@ class PaymentReceiverController extends Controller
     public function update(PaymentReceiverRequest $request, PaymentReceiver $receiver): RedirectResponse
     {
         $this->assertWorkspace($request, $receiver->workspace_id);
-        $data = $request->validated();
-        if (blank($data['password'] ?? null)) {
-            unset($data['password']);
-        } else {
-            $receiver->tokens()->delete();
-        }
-        if (! $data['active']) {
-            $receiver->tokens()->delete();
-        }
-        $receiver->update($data);
+        $this->ledger->updateReceiver($receiver, $request->validated());
 
         return $this->back('receivers', __('Receiver updated.'));
     }
@@ -82,9 +72,7 @@ class PaymentReceiverController extends Controller
     {
         abort_unless($request->user()->can('commerce.orders.payments.manage'), 403);
         $this->assertWorkspace($request, $receiver->workspace_id);
-        abort_if($receiver->entries()->exists() || $receiver->settlements()->exists(), 422, __('This receiver has ledger history. Deactivate them instead.'));
-        $receiver->tokens()->delete();
-        $receiver->delete();
+        $this->ledger->removeReceiver($receiver);
 
         return $this->back('receivers', __('Receiver removed.'));
     }

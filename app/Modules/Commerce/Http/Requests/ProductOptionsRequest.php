@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Http\Requests;
 
+use App\Modules\Commerce\Storefront\Services\SmartFitService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -143,6 +144,7 @@ class ProductOptionsRequest extends FormRequest
             'colors.*.swatch_media_id' => ['nullable', 'integer', Rule::exists('media', 'id')->where('uploaded_by', $this->user()?->id)->where('type', 'image')],
             'size_chart' => ['nullable', 'array'],
             'size_chart.unit' => ['nullable', 'in:cm,inch'],
+            'size_chart.measured' => ['nullable', Rule::in(SmartFitService::MEASURED)],
             'size_chart.columns' => ['nullable', 'array', 'max:8'],
             'size_chart.columns.*' => ['nullable', 'string', 'max:30'],
             'size_chart.rows' => ['nullable', 'array', 'max:30'],
@@ -150,6 +152,13 @@ class ProductOptionsRequest extends FormRequest
             'size_chart.rows.*.values' => ['nullable', 'array', 'max:8'],
             'size_chart.rows.*.values.*' => ['nullable', 'string', 'max:10'],
             'size_chart.note' => ['nullable', 'string', 'max:300'],
+            'smart_fit' => ['nullable', 'array'],
+            'smart_fit.enabled' => ['required_with:smart_fit', 'boolean'],
+            'smart_fit.group' => ['nullable', Rule::in(SmartFitService::GROUPS)],
+            'smart_fit.fit' => ['required_with:smart_fit', Rule::in(SmartFitService::FITS)],
+            'smart_fit.stretch' => ['required_with:smart_fit', Rule::in(SmartFitService::STRETCH)],
+            'smart_fit.elastic_waist' => ['required_with:smart_fit', 'boolean'],
+            'smart_fit.shift' => ['required_with:smart_fit', 'numeric', 'between:-'.SmartFitService::MAX_SHIFT.','.SmartFitService::MAX_SHIFT, 'multiple_of:0.5'],
             'next_step' => ['sometimes', 'integer', 'between:1,9'],
         ];
     }

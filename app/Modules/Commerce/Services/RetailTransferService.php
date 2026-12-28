@@ -139,7 +139,7 @@ class RetailTransferService
                 'sku' => $this->uniqueSku($copy->workspace_id, $from->sku.'-R'),
                 'stock_quantity' => 0,
             ]);
-            $variant->meta_retailer_id = $variant->sku;
+            $variant->meta_retailer_id = ProductVariant::metaRetailerId($variant->sku);
         }
         $variant->fill(['price' => $size['price'], 'weight_kg' => $size['weight_kg'], 'status' => 'active'])->save();
 

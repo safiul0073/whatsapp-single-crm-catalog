@@ -50,6 +50,36 @@ class RewardWalletService
     }
 
     /**
+     * Change a customer's wallet by hand: add to it, deduct from it, or set it to an exact amount.
+     * $expected is the balance the owner saw; an exact amount is refused when the balance has moved since.
+     *
+     * @throws ValidationException when the change is not possible
+     */
+    public function adjust(int $workspace, int $customer, string $direction, int $amount, string $note, ?int $by = null, ?int $expected = null): RewardLedgerEntry
+    {
+        return DB::transaction(function () use ($workspace, $customer, $direction, $amount, $note, $by, $expected): RewardLedgerEntry {
+            Customer::query()->where('workspace_id', $workspace)->lockForUpdate()->findOrFail($customer);
+            $balance = $this->balance($workspace, $customer);
+            if ($direction === 'set' && $expected !== null && $expected !== $balance) {
+                throw ValidationException::withMessages(['amount' => __('This balance changed while you were editing it. Check the new balance and try again.')]);
+            }
+            $change = match ($direction) {
+                'set' => $amount - $balance,
+                'debit' => -$amount,
+                default => $amount,
+            };
+            if ($change === 0) {
+                throw ValidationException::withMessages(['amount' => __('This amount does not change the balance.')]);
+            }
+            if ($balance + $change < 0) {
+                throw ValidationException::withMessages(['amount' => __('You cannot deduct more than the current balance.')]);
+            }
+
+            return $this->post($workspace, $customer, $change, 'adjustment', null, null, $note, $by);
+        });
+    }
+
+    /**
      * The wallet amount that may pay for an order of the given payable amount.
      */
     public function redeemable(int $workspace, int $customer, int $payableMinor, int $precision): int

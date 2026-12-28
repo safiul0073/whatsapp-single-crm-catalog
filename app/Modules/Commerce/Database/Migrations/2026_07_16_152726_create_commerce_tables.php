@@ -76,6 +76,7 @@ return new class extends Migration
             $table->json('features')->nullable();
             $table->json('feature_highlights')->nullable();
             $table->json('size_chart')->nullable();
+            $table->json('smart_fit')->nullable();
             $table->json('shipping_countries')->nullable();
             $table->json('specifications')->nullable();
             $table->string('fit')->nullable()->default('USA True-to-Size');

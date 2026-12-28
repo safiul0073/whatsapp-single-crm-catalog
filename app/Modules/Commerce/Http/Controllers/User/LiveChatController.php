@@ -8,12 +8,14 @@ use App\Modules\Commerce\Http\Requests\LiveChatCategoryRequest;
 use App\Modules\Commerce\Http\Requests\LiveChatContactRequest;
 use App\Modules\Commerce\Http\Requests\LiveChatEmailRequest;
 use App\Modules\Commerce\Http\Requests\LiveChatInboxRequest;
+use App\Modules\Commerce\Http\Requests\LiveChatOfferTemplateRequest;
 use App\Modules\Commerce\Http\Requests\LiveChatProductsRequest;
 use App\Modules\Commerce\Http\Requests\LiveChatQuickReplyRequest;
 use App\Modules\Commerce\Mail\LiveChatMail;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Storefront\Events\LiveSalesRingEvent;
 use App\Modules\Commerce\Storefront\Models\LiveSalesMessage;
+use App\Modules\Commerce\Storefront\Models\LiveSalesOfferTemplate;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
 use App\Modules\Commerce\Storefront\Models\LiveSalesQuickReply;
 use App\Modules\Commerce\Storefront\Models\StorefrontVisitor;
@@ -21,6 +23,7 @@ use App\Modules\Commerce\Storefront\Services\LiveChatCatalogService;
 use App\Modules\Commerce\Storefront\Services\LiveChatInboxService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesAttachmentService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesCallService;
+use App\Modules\Commerce\Storefront\Services\LiveSalesOfferTemplateService;
 use App\Modules\Commerce\Storefront\Services\LiveSalesService;
 use App\Modules\Commerce\Storefront\Services\LiveStreamService;
 use App\Modules\Contacts\Models\ContactTag;
@@ -40,7 +43,7 @@ class LiveChatController extends Controller
 {
     public function __construct(protected WorkspaceResolver $workspaces, protected LiveChatInboxService $inbox) {}
 
-    public function index(Request $request, LiveStreamService $live, ContactService $contacts): View
+    public function index(Request $request, LiveStreamService $live, ContactService $contacts, LiveSalesOfferTemplateService $templates): View
     {
         $workspaceId = $this->workspaceId($request);
 
@@ -53,6 +56,7 @@ class LiveChatController extends Controller
             'categoryNames' => $this->inbox->categoryNames($workspaceId),
             'categoryFilters' => ContactTag::query()->where('workspace_id', $workspaceId)->orderBy('name')->get(['id', 'name']),
             'quickReplies' => LiveSalesQuickReply::query()->where('workspace_id', $workspaceId)->orderBy('title')->get(['id', 'title', 'body']),
+            'offerTemplates' => $templates->all($workspaceId),
             'maxFileBytes' => LiveSalesAttachmentService::maxBytes(),
             'countries' => collect($contacts->countryOptions())->map(fn (array $option): string => $option['name']),
         ]);
@@ -152,6 +156,31 @@ class LiveChatController extends Controller
     {
         abort_unless($quickReply->workspace_id === $this->workspaceId($request), 404);
         $quickReply->delete();
+
+        return response()->json(['data' => ['deleted' => true]]);
+    }
+
+    public function saveOfferTemplate(LiveChatOfferTemplateRequest $request, LiveSalesOfferTemplateService $templates): JsonResponse
+    {
+        $workspaceId = $this->workspaceId($request);
+        abort_if(LiveSalesOfferTemplate::query()->where('workspace_id', $workspaceId)->count() >= LiveSalesOfferTemplateService::LIMIT, 422, __('You can save up to 100 offer templates.'));
+        $template = LiveSalesOfferTemplate::query()->create(['workspace_id' => $workspaceId, 'user_id' => $request->user()->id, ...$request->validated()]);
+
+        return response()->json(['data' => $templates->present($template)], 201);
+    }
+
+    public function updateOfferTemplate(LiveChatOfferTemplateRequest $request, LiveSalesOfferTemplate $offerTemplate, LiveSalesOfferTemplateService $templates): JsonResponse
+    {
+        abort_unless($offerTemplate->workspace_id === $this->workspaceId($request), 404);
+        $offerTemplate->update($request->validated());
+
+        return response()->json(['data' => $templates->present($offerTemplate)]);
+    }
+
+    public function deleteOfferTemplate(Request $request, LiveSalesOfferTemplate $offerTemplate): JsonResponse
+    {
+        abort_unless($offerTemplate->workspace_id === $this->workspaceId($request), 404);
+        $offerTemplate->delete();
 
         return response()->json(['data' => ['deleted' => true]]);
     }

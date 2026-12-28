@@ -8,13 +8,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-test('the homepage renders the WaPro WhatsApp marketing template without cms content', function () {
+test('the landing page renders the WaPro WhatsApp marketing template without cms content', function () {
     $this->seed(FrontendThemeSettingSeeder::class);
     $this->seed(FrontendSectionSeeder::class);
     $this->seed(FrontendPageSeeder::class);
     $this->seed(WaProLandingSeeder::class);
 
-    $response = $this->get('/');
+    $response = $this->get(landingPageUrl());
 
     $response->assertOk();
     $response->assertSee('WaPro');

@@ -12,6 +12,25 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+it('sends home page visitors to the user login page', function (): void {
+    $this->seed(FrontendThemeSettingSeeder::class);
+    $this->seed(FrontendSectionSeeder::class);
+    $this->seed(FrontendPageSeeder::class);
+    $this->seed(WaProLandingSeeder::class);
+
+    $this->get(route('home'))->assertRedirect(route('login'));
+    $this->get(route('frontend.page', 'home'))->assertRedirect(route('login'));
+    $this->get(route('login'))->assertOk()->assertDontSee('Back to site');
+    $this->get(route('frontend.page', 'privacy-policy'))->assertOk();
+});
+
+it('sends signed in home page visitors on to their dashboard', function (): void {
+    $this->actingAs(User::factory()->create(), 'web');
+
+    $this->get(route('home'))->assertRedirect(route('login'));
+    $this->get(route('login'))->assertRedirect(route('user.dashboard'));
+});
+
 it('renders the WaPro marketing feature pricing faq and contact pages', function (): void {
     $this->seed(FrontendThemeSettingSeeder::class);
     $this->seed(FrontendSectionSeeder::class);
@@ -64,7 +83,7 @@ it('renders dynamic legal footer pages from frontend sections', function (): voi
             ->assertDontSee('<strong>', false);
     }
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee('/privacy-policy', false)
         ->assertSee('/terms-and-conditions', false)
@@ -80,7 +99,7 @@ it('shows the cookie consent popup on frontend pages when enabled', function ():
     $this->seed(FrontendPageSeeder::class);
     $this->seed(WaProLandingSeeder::class);
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee('data-cookie-consent', false)
         ->assertSee('We use cookies')
@@ -97,7 +116,7 @@ it('renders validator-safe classic frontend markup for common public pages', fun
     $this->seed(FrontendPageSeeder::class);
     $this->seed(WaProLandingSeeder::class);
 
-    $homeHtml = $this->get(route('home'))
+    $homeHtml = $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee(route('frontend.theme-css', ['theme' => 'classic']), false)
         ->assertSee('href="tel:+14065550120"', false)
@@ -133,7 +152,7 @@ it('renders dynamic use case mockups from section data', function (): void {
     $this->seed(FrontendPageSeeder::class);
     $this->seed(WaProLandingSeeder::class);
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee('Campaign · Spring Sale')
         ->assertSee('Auto-reply bot')
@@ -202,7 +221,7 @@ it('renders use case mockups from admin editable flat section data', function ()
             ],
         ]);
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee('Campaign · Admin Sale')
         ->assertSee('Admin reply bot')
@@ -254,7 +273,7 @@ it('renders spotlight stats from admin editable flat section data', function ():
             ],
         ]);
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee('222.2k')
         ->assertSee('+93%')
@@ -274,7 +293,7 @@ it('does not show the cookie consent popup when disabled', function (): void {
     );
     app(SettingsService::class)->clearCache();
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertDontSee('data-cookie-consent', false)
         ->assertSee('/cookie-policy', false);
@@ -286,14 +305,14 @@ it('shows dashboard instead of auth links on the landing page for signed in user
     $this->seed(FrontendPageSeeder::class);
     $this->seed(WaProLandingSeeder::class);
 
-    $this->get(route('home'))
+    $this->get(landingPageUrl())
         ->assertOk()
         ->assertSee(route('login'), false)
         ->assertSee(route('register'), false)
         ->assertSee('data-auth-nav-link', false);
 
     $this->actingAs(User::factory()->create(), 'web')
-        ->get(route('home'))
+        ->get(landingPageUrl())
         ->assertOk()
         ->assertSee(route('user.dashboard'), false)
         ->assertSee('Open Workspace')

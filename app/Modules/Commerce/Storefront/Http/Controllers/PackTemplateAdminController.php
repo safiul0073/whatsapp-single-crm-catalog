@@ -7,7 +7,6 @@ use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\Commerce\Storefront\Http\Requests\PackTemplateRequest;
 use App\Modules\Commerce\Storefront\Http\Requests\SmartBoxSettingsRequest;
-use App\Modules\Commerce\Storefront\Jobs\RevalidateStorefront;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Services\SmartBoxJourneyService;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
@@ -67,17 +66,7 @@ class PackTemplateAdminController extends Controller
     public function saveSmartBox(SmartBoxSettingsRequest $r): RedirectResponse
     {
         $this->workspace($r);
-        $workspace = $this->workspaces->current($r->user());
-        $settings = $workspace->settings ?? [];
-        $settings['commerce']['smartbox'] = [
-            'enabled' => $r->boolean('enabled'),
-            'headline' => trim((string) $r->validated('headline')),
-            'subline' => trim((string) $r->validated('subline')),
-            'messages' => array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $r->validated('messages')) ?: []))),
-            'video_url' => trim((string) $r->validated('video_url')),
-        ];
-        $workspace->forceFill(['settings' => $settings])->save();
-        RevalidateStorefront::dispatch($workspace->id, ['pack-templates']);
+        $this->smartBox->saveSettings($this->workspaces->current($r->user()), $r->validated());
 
         return redirect()->route('user.commerce.pack-templates.index')->with('success', __('SmartBox settings saved.'));
     }

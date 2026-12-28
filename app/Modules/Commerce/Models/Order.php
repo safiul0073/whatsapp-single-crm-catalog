@@ -24,6 +24,8 @@ class Order extends Model
     /** Confirmed or delivered orders whose buyers may rate the products. */
     public const REVIEWABLE_STATUSES = ['paid', 'processing', 'packed', 'shipped', 'completed'];
 
+    public const DELIVERY_CONFIRMED_EVENT = 'delivery_confirmed';
+
     public const EDITABLE_STATUSES = ['draft', 'needs_details', 'requested', 'quoted', 'awaiting_payment', 'paid', 'processing', 'packed'];
 
     protected $fillable = ['fulfillment_type', 'shipping_method_id', 'customer_snapshot', 'source', 'submission_reference', 'payload_hash', 'customer_reference', 'tracking_code', 'payment_state', 'payment_instructions', 'payment_evidence', 'discount_amount', 'adjustments', 'shipping_quote_required', 'packed_at', 'delivered_at', 'workspace_id', 'contact_id', 'conversation_id', 'channel_account_id', 'catalog_id', 'number', 'provider_message_id', 'provider_catalog_id', 'status', 'currency', 'subtotal', 'shipping_amount', 'total', 'shipping_address', 'delivery_method', 'delivery_notes', 'duties_disclosure', 'payment_url', 'tracking_number', 'tracking_url', 'inventory_adjusted_at', 'inventory_restored_at', 'paid_at', 'shipped_at', 'issues', 'provider_payload', 'invoice_number', 'invoice_token', 'invoice_sent_at', 'review_request_sent_at', 'refunded_amount', 'refunded_at'];
@@ -77,6 +79,26 @@ class Order extends Model
     public function packingSlipUrl(bool $download = false): string
     {
         return URL::temporarySignedRoute('commerce.packing-slips.show', now()->addDays(30), ['order' => $this->id] + ($download ? ['download' => 1] : []));
+    }
+
+    /**
+     * Whether the customer or the courier confirmed the parcel arrived. Staff marking the order
+     * completed is not enough; pickup orders were handed over at the counter.
+     */
+    public function deliveryConfirmed(): bool
+    {
+        return $this->fulfillment_type === 'pickup' || $this->events()->where('key', self::DELIVERY_CONFIRMED_EVENT)->exists();
+    }
+
+    /**
+     * Records who confirmed the delivery (customer or courier) without sending another notification.
+     */
+    public function confirmDelivery(string $source): void
+    {
+        $this->events()->firstOrCreate(['key' => self::DELIVERY_CONFIRMED_EVENT], [
+            'label' => 'Delivery confirmed', 'note' => $source, 'occurred_at' => now(),
+            'staff_notified_at' => now(), 'customer_notified_at' => now(), 'whatsapp_notified_at' => now(), 'owner_whatsapp_notified_at' => now(),
+        ]);
     }
 
     public function moneyPrecision(): int

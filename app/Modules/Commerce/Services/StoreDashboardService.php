@@ -257,8 +257,14 @@ class StoreDashboardService
             unset($series['sales'], $series['previous']);
         }
 
+        $count = (int) $current->sum('orders');
+        $sales = (int) $current->sum('minor');
+
         return [
-            'count' => (int) $current->sum('orders'),
+            'count' => $count,
+            'count_trend' => $this->trend($count, (int) $previous->sum('orders')),
+            'sales' => $can['money'] ? $this->money($sales) : null,
+            'sales_trend' => $can['money'] ? $this->trend($sales, (int) $previous->sum('minor')) : null,
             'series' => $series,
             'statuses' => $this->breakdown($current->groupBy('status')->map(fn (Collection $rows): int => (int) $rows->sum('orders')), fn (string $status): string => $this->statusLabel($status)),
             'sources' => $this->breakdown(

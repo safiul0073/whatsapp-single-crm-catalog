@@ -22,7 +22,7 @@ use RuntimeException;
 
 /**
  * Asks the customer of a completed order to rate the products they received,
- * by WhatsApp, app notification and email. The link opens the order page on the
+ * by WhatsApp, app notification and email, once the customer or courier confirmed the delivery. The link opens the order page on the
  * storefront, where the existing "Rate your products" panel is shown.
  */
 class OrderReviewRequestService
@@ -32,6 +32,8 @@ class OrderReviewRequestService
     public const SKIPPED_DISABLED = 'disabled';
 
     public const SKIPPED_NOT_COMPLETED = 'not_completed';
+
+    public const SKIPPED_NOT_CONFIRMED = 'delivery_not_confirmed';
 
     public const SKIPPED_ALREADY_SENT = 'already_sent';
 
@@ -52,6 +54,9 @@ class OrderReviewRequestService
         }
         if ($order->status !== 'completed') {
             return self::SKIPPED_NOT_COMPLETED;
+        }
+        if (! $order->deliveryConfirmed()) {
+            return self::SKIPPED_NOT_CONFIRMED;
         }
         $settings = StoreOrderSetting::forWorkspace($order->workspace_id);
         if (! $settings->review_request_enabled) {

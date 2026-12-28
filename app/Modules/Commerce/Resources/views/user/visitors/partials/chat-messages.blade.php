@@ -16,6 +16,7 @@
                 <div class="mb-1">
                     <p class="font-semibold" x-text="(m.proposal.kind === 'order' ? @js(__('Order summary')) : @js(__('Cart offer'))) + ' · ' + m.proposal.currency + ' ' + m.proposal.total"></p>
                     <p class="text-xs opacity-80" x-text="m.proposal.items.length + ' ' + @js(__('items')) + ' · ' + (statusLabels[m.proposal.status] || m.proposal.status)"></p>
+                    <p class="mt-1 whitespace-pre-line break-words" x-show="m.proposal.note" x-text="m.proposal.note"></p>
                 </div>
             </template>
             <template x-if="m.kind === 'help' && m.meta">

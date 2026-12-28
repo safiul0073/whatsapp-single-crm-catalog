@@ -29,6 +29,33 @@ class CustomerBadgeService
     }
 
     /**
+     * Every badge of the store, on or off, with `holders_count`.
+     *
+     * @return Collection<int, CustomerBadge>
+     */
+    public function withHolders(int $workspace): Collection
+    {
+        return CustomerBadge::query()->where('workspace_id', $workspace)
+            ->withCount(['awards as holders_count' => fn (Builder $q) => $q->where('current', true)])
+            ->orderBy('rank')->get();
+    }
+
+    /** Only one active badge may have no targets: it is the badge every customer starts with. */
+    public function startingTaken(CustomerBadge $badge): bool
+    {
+        return $badge->isStarting() && CustomerBadge::query()->where('workspace_id', $badge->workspace_id)->whereKeyNot($badge->id)->where('active', true)
+            ->whereNull('min_orders')->whereNull('min_spend')->whereNull('min_referrals')->exists();
+    }
+
+    /**
+     * @param  Collection<int, CustomerBadge>  $badges
+     */
+    public function unusedIcon(Collection $badges): string
+    {
+        return collect(CustomerBadge::ICONS)->diff($badges->pluck('icon'))->first() ?? CustomerBadge::ICONS[0];
+    }
+
+    /**
      * @return array{orders: int, spend_minor: int, referrals: int}
      */
     public function metrics(Customer $customer): array

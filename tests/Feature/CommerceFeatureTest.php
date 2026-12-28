@@ -12,6 +12,7 @@ use App\Modules\Commerce\Models\CommerceMessageAttempt;
 use App\Modules\Commerce\Models\InventoryMovement;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\Product;
+use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\VariantPreset;
 use App\Modules\Commerce\Services\CatalogDiagnosticsService;
 use App\Modules\Commerce\Services\CatalogFeedService;
@@ -1170,7 +1171,7 @@ it('upserts existing local products with complete supported variant details and 
     $sync->run($run->fresh());
     expect($run->fresh()->status)->toBe('completed')->and($catalog->fresh()->last_item_count)->toBe(2);
     $sync->run($run->fresh());
-    expect(collect(Http::recorded())->filter(fn ($pair): bool => str_ends_with($pair[0]->url(), '/batch')))->toHaveCount(2);
+    expect(collect(Http::recorded())->filter(fn ($pair): bool => str_ends_with($pair[0]->url(), '/batch')))->toHaveCount(1);
 });
 
 it('checks a pending batch without resubmitting and surfaces provider item errors', function (): void {
@@ -1256,6 +1257,183 @@ it('releases the catalog job while Meta is processing without reporting success'
     app()->call([$job, 'handle']);
     $job->assertReleased(delay: 30)->assertNotFailed();
     expect($run->fresh()->status)->toBe('running')->and($catalog->fresh()->last_successful_at)->toBeNull();
+});
+
+it('sends many catalog items in one batch and checks their shared handle once', function (): void {
+    Queue::fake();
+    Http::fake([
+        'graph.facebook.com/*/batch' => Http::response(['handles' => ['shared-handle']]),
+        'graph.facebook.com/*/check_batch_request_status*' => Http::response(['data' => [['status' => 'finished', 'errors_total_count' => 0]]]),
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $context = commerceContext();
+    $catalog = readyApiCatalog($context);
+    $run = app(CatalogSyncService::class)->queue($catalog);
+    foreach (range(1, 4) as $ignored) {
+        commerceProduct($context['workspace']->id);
+    }
+    app(CatalogSyncService::class)->run($run);
+    app(CatalogSyncService::class)->run($run->fresh());
+
+    $urls = collect(Http::recorded())->map(fn ($pair): string => $pair[0]->url());
+    expect($run->fresh()->status)->toBe('completed')
+        ->and($run->fresh()->successful_items)->toBe(5)
+        ->and($urls->filter(fn (string $url): bool => str_ends_with($url, '/batch')))->toHaveCount(1)
+        ->and($urls->filter(fn (string $url): bool => str_contains($url, 'check_batch_request_status')))->toHaveCount(1);
+});
+
+it('fails the catalog run when Meta ends the batch without finishing it', function (string $status): void {
+    Queue::fake();
+    Http::fake([
+        'graph.facebook.com/*/batch' => Http::response(['handles' => ['handle-1']]),
+        'graph.facebook.com/*/check_batch_request_status*' => Http::response(['data' => [['status' => $status, 'errors' => [['message' => 'Batch stopped by Meta']]]]]),
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $catalog = readyApiCatalog(commerceContext());
+    $sync = app(CatalogSyncService::class);
+    $run = $sync->queue($catalog);
+    $sync->run($run);
+
+    expect(fn () => $sync->run($run->fresh()))->toThrow(RuntimeException::class, 'Batch stopped by Meta');
+    expect($run->fresh()->status)->toBe('failed');
+})->with(['error', 'canceled']);
+
+it('fails only the catalog item Meta names in a finished batch', function (): void {
+    Queue::fake();
+    $badId = null;
+    Http::fake([
+        'graph.facebook.com/*/batch' => Http::response(['handles' => ['handle-1']]),
+        'graph.facebook.com/*/check_batch_request_status*' => function () use (&$badId) {
+            return Http::response(['data' => [['status' => 'finished', 'errors_total_count' => 1, 'errors' => [['id' => $badId, 'message' => 'Invalid product image']]]]]);
+        },
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $context = commerceContext();
+    $catalog = readyApiCatalog($context);
+    $sync = app(CatalogSyncService::class);
+    $run = $sync->queue($catalog);
+    $badId = commerceProduct($context['workspace']->id)->variants()->first()->meta_retailer_id;
+    $sync->run($run);
+
+    expect(fn () => $sync->run($run->fresh()))->toThrow(RuntimeException::class, 'Invalid product image');
+    expect($catalog->itemSyncs()->where('status', 'synced')->count())->toBe(1)
+        ->and($catalog->itemSyncs()->where('status', 'failed')->pluck('retailer_id')->all())->toBe([$badId]);
+});
+
+it('splits a refused catalog batch so one invalid item does not block the rest', function (): void {
+    Queue::fake();
+    $badId = null;
+    Http::fake([
+        'graph.facebook.com/*/batch' => function ($request) use (&$badId) {
+            return collect($request['requests'])->contains('retailer_id', $badId)
+                ? Http::response(['error' => ['code' => 100, 'message' => 'Invalid parameter']], 400)
+                : Http::response(['handles' => ['handle-1']]);
+        },
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $context = commerceContext();
+    $catalog = readyApiCatalog($context);
+    $sync = app(CatalogSyncService::class);
+    $run = $sync->queue($catalog);
+    $badId = commerceProduct($context['workspace']->id)->variants()->first()->meta_retailer_id;
+    commerceProduct($context['workspace']->id);
+    $sync->run($run);
+
+    expect($run->fresh()->status)->toBe('running')
+        ->and($catalog->itemSyncs()->where('status', 'processing')->count())->toBe(2)
+        ->and($catalog->itemSyncs()->where('status', 'failed')->pluck('retailer_id')->all())->toBe([$badId]);
+});
+
+it('fails a catalog item Meta never finishes processing', function (): void {
+    Queue::fake();
+    Http::fake([
+        'graph.facebook.com/*/batch' => Http::response(['handles' => ['handle-1']]),
+        'graph.facebook.com/*/check_batch_request_status*' => Http::response(['data' => [['status' => 'started']]]),
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $catalog = readyApiCatalog(commerceContext());
+    $sync = app(CatalogSyncService::class);
+    $run = $sync->queue($catalog);
+    $sync->run($run);
+    $this->travel(29)->minutes();
+    $sync->run($run->fresh());
+    expect($run->fresh()->status)->toBe('running');
+    $this->travel(2)->minutes();
+
+    expect(fn () => $sync->run($run->fresh()))->toThrow(RuntimeException::class, 'did not finish processing');
+});
+
+it('waits longer instead of failing items when Meta throttles the catalog', function (): void {
+    Queue::fake();
+    Http::fake([
+        'graph.facebook.com/*/batch' => Http::response(['error' => ['code' => 80014, 'message' => 'Too many calls']], 400),
+        'graph.facebook.com/*' => Http::response(['id' => 'catalog-access']),
+    ]);
+    $catalog = readyApiCatalog(commerceContext());
+    $run = app(CatalogSyncService::class)->queue($catalog);
+    $job = (new SyncMetaCatalogJob($run->id))->withFakeQueueInteractions();
+    app()->call([$job, 'handle']);
+
+    $job->assertReleased(delay: 90)->assertNotFailed();
+    expect($run->fresh()->status)->toBe('running')
+        ->and($run->fresh()->failed_items)->toBe(0)
+        ->and($catalog->itemSyncs()->where('status', 'failed')->count())->toBe(0);
+});
+
+it('does not reconcile a catalog that already has an active full sync', function (): void {
+    Queue::fake();
+    Http::fake(['graph.facebook.com/*' => Http::response(['id' => 'catalog-access'])]);
+    $catalog = readyApiCatalog(commerceContext());
+    $run = app(CatalogSyncService::class)->queue($catalog);
+    $run->update(['status' => 'running']);
+
+    app()->call([new ReconcileMetaCatalogsJob, 'handle']);
+    Queue::assertPushed(SyncMetaCatalogJob::class, 1);
+
+    $this->travel(5)->hours();
+    app()->call([new ReconcileMetaCatalogsJob, 'handle']);
+    Queue::assertPushed(SyncMetaCatalogJob::class, 2);
+});
+
+it('reuses a waiting catalog run but not a running one', function (): void {
+    Queue::fake();
+    Http::fake(['graph.facebook.com/*' => Http::response(['id' => 'catalog-access'])]);
+    $catalog = readyApiCatalog(commerceContext());
+    $sync = app(CatalogSyncService::class);
+    $run = $sync->queue($catalog);
+
+    expect($sync->queue($catalog)->id)->toBe($run->id);
+    $run->update(['status' => 'running']);
+    expect($sync->queue($catalog)->id)->not->toBe($run->id);
+    Queue::assertPushed(SyncMetaCatalogJob::class, 2);
+});
+
+it('limits catalog sync retries by time instead of attempts', function (): void {
+    $this->freezeTime();
+    $job = new SyncMetaCatalogJob(1);
+
+    expect($job->retryUntil()->getTimestamp())->toBe(now()->addHours(4)->getTimestamp())
+        ->and(property_exists($job, 'tries'))->toBeFalse()
+        ->and($job->maxExceptions)->toBe(4);
+});
+
+it('keeps Meta item IDs within the Meta limit and unique for long product SKUs', function (): void {
+    $context = commerceContext();
+    $product = commerceProduct($context['workspace']->id);
+    $prefix = str_repeat('TRACKSUIT-COPY-', 7);
+    $first = $product->variants()->firstOrFail();
+    $first->update(['sku' => $prefix.'S-BLACK', 'meta_retailer_id' => ProductVariant::metaRetailerId($prefix.'S-BLACK')]);
+    $first->replicate()->fill(['sku' => $prefix.'M-BLACK', 'meta_retailer_id' => ProductVariant::metaRetailerId($prefix.'M-BLACK')])->save();
+
+    $copy = app(ProductService::class)->duplicate($product->fresh());
+    $ids = ProductVariant::query()->whereIn('product_id', [$product->id, $copy->id])->pluck('meta_retailer_id');
+
+    expect($ids)->toHaveCount(4)
+        ->and($ids->unique())->toHaveCount(4)
+        ->and($ids->every(fn (string $id): bool => strlen($id) <= 100))->toBeTrue()
+        ->and($first->fresh()->sku)->toBe($prefix.'S-BLACK')
+        ->and(ProductVariant::metaRetailerId('SHORT-SKU'))->toBe('SHORT-SKU')
+        ->and(strlen(ProductVariant::metaRetailerId(str_repeat('A', 101))))->toBe(100);
 });
 
 it('can recover a stale catalog containing only out of stock published variants', function (): void {

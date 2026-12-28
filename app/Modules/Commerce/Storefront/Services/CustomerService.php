@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Storefront\Services;
 
+use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerAddress;
 use App\Modules\Contacts\Models\Contact;
@@ -19,11 +20,9 @@ class CustomerService
                 ['workspace_id' => $contact->workspace_id, 'contact_id' => $contact->id],
                 ['source' => $channel]
             );
-            $updates = [
-                'last_login_at' => now(),
-                'last_login_channel' => $channel,
-            ];
+            // An order also enrolls its contact, so only a verified sign-in counts as a login here.
             if ($verified) {
+                $updates = ['last_login_at' => now(), 'last_login_channel' => $channel];
                 Customer::query()
                     ->where('workspace_id', $contact->workspace_id)
                     ->where('verified_phone', $contact->phone)
@@ -33,11 +32,20 @@ class CustomerService
                 $updates['verified_phone'] = $contact->phone;
                 $updates['verified_at'] = now();
                 $updates['registered_at'] = $customer->registered_at ?? now();
+                $customer->update($updates);
             }
-            $customer->update($updates);
 
             return $customer;
         });
+    }
+
+    /**
+     * Customers who joined with Facebook have no verified number and must add one before ordering.
+     * Stores that cannot send WhatsApp codes are left out, or their customers could never order.
+     */
+    public function mustVerifyPhone(Customer $customer): bool
+    {
+        return ! $customer->hasVerifiedPhone() && app(WhatsAppCustomerAuthService::class)->available($customer->workspace_id);
     }
 
     public function profile(Customer $customer): array
@@ -61,7 +69,8 @@ class CustomerService
             'name' => $customer->contact->name,
             'phone' => $customer->contact->phone,
             'email' => $customer->contact->email,
-            'verified' => (bool) $customer->verified_at,
+            'verified' => $customer->hasVerifiedPhone(),
+            'must_verify_phone' => $this->mustVerifyPhone($customer),
             'address' => $address,
             'preferences' => app(ContactConsentService::class)->marketing($customer->contact),
             'badge' => app(CustomerBadgeService::class)->summary(app(CustomerBadgeService::class)->current($customer)),

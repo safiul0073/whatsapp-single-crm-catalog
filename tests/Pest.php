@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Admin;
+use App\Modules\Frontend\Models\Page;
 use Tests\TestCase;
 
 /*
@@ -47,6 +48,16 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+/**
+ * The home page redirects to login, so section tests open the seeded landing page as a regular page.
+ */
+function landingPageUrl(): string
+{
+    Page::query()->where('slug', 'home')->update(['is_home' => false]);
+
+    return route('frontend.page', 'home');
 }
 
 function createAdminUser(): Admin

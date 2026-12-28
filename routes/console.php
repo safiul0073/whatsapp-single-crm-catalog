@@ -43,7 +43,7 @@ Schedule::call(function (): void {
         ->whereBetween('delivered_at', [now()->subDays(7), now()->subHours(1)])
         ->eachById(function (Order $order): void {
             $settings = StoreOrderSetting::forWorkspace($order->workspace_id);
-            if ($settings->review_request_enabled && $order->delivered_at->lte(now()->subHours((int) $settings->review_request_delay_hours))) {
+            if ($settings->review_request_enabled && $order->delivered_at->lte(now()->subHours((int) $settings->review_request_delay_hours)) && $order->deliveryConfirmed()) {
                 SendOrderReviewRequest::dispatch($order->id);
             }
         });

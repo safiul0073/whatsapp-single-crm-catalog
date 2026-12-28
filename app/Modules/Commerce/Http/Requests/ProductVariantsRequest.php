@@ -2,6 +2,7 @@
 
 namespace App\Modules\Commerce\Http\Requests;
 
+use App\Modules\Commerce\Models\ProductVariant;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,7 +23,7 @@ class ProductVariantsRequest extends FormRequest
             'variants.*.color_id' => ['nullable', 'integer', Rule::exists('commerce_product_colors', 'id')->where('product_id', $product?->id)],
             'variants.*.size' => ['nullable', 'string', 'max:50'],
             'variants.*.sku' => ['required', 'string', 'max:120', 'distinct', Rule::unique('commerce_product_variants', 'sku')->where('workspace_id', $product?->workspace_id)->whereNotIn('id', collect($this->input('variants'))->pluck('id')->filter()->all())],
-            'variants.*.meta_retailer_id' => ['required', 'string', 'max:120', 'distinct'],
+            'variants.*.meta_retailer_id' => ['required', 'string', 'max:'.ProductVariant::META_RETAILER_ID_LIMIT, 'distinct'],
             'variants.*.attributes' => ['required', 'array'],
             'variants.*.attributes_json' => ['sometimes', 'json'],
             'variants.*.media_id' => ['nullable', 'integer', Rule::exists('commerce_product_media', 'media_id')->where('product_id', $product?->id)->where('media_type', 'image')],

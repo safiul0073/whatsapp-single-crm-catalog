@@ -10,9 +10,9 @@ use App\Modules\Commerce\Models\Category;
 use App\Modules\Commerce\Models\Product;
 use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Services\InventoryService;
+use App\Modules\Commerce\Services\ProductListService;
 use App\Modules\Commerce\Services\ProductService;
 use App\Modules\Commerce\Services\RetailTransferService;
-use App\Modules\Commerce\Services\StoreFeatures;
 use App\Modules\MarketingChannels\Services\WorkspaceResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,53 +20,27 @@ use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
-    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory, protected ProductService $products, protected RetailTransferService $retail) {}
+    public function __construct(protected WorkspaceResolver $workspaces, protected InventoryService $inventory, protected ProductService $products, protected RetailTransferService $retail, protected ProductListService $lists) {}
 
     public function index(Request $request): View
     {
         $workspaceId = $this->workspaces->current($request->user())->id;
-        $threshold = $this->inventory->threshold($workspaceId);
         $status = in_array($request->query('status'), ['low', 'out', 'in'], true) ? $request->query('status') : 'all';
         $search = trim((string) $request->query('q', ''));
         $categoryId = $request->integer('category_id') ?: null;
-
-        $kindCounts = Product::query()->where('workspace_id', $workspaceId)
-            ->whereHas('variants', fn ($query) => $query->where('status', '!=', 'archived'))
-            ->toBase()->selectRaw('selling_mode, COUNT(*) as aggregate')->groupBy('selling_mode')
-            ->pluck('aggregate', 'selling_mode')->map(fn ($count): int => (int) $count)->all();
-        $kindTabs = array_values(array_filter([
-            StoreFeatures::wholesaleEnabled($workspaceId) || ($kindCounts['wholesale'] ?? 0) > 0 ? 'wholesale' : null,
-            StoreFeatures::retailEnabled($workspaceId) || ($kindCounts['retail'] ?? 0) > 0 ? 'retail' : null,
-            ($kindCounts['both'] ?? 0) > 0 ? 'both' : null,
-        ]));
         $mode = $this->sellingMode($request);
-
-        $variantFilter = function ($query) use ($workspaceId, $status, $threshold) {
-            $query->where('workspace_id', $workspaceId)->where('status', '!=', 'archived');
-            $this->inventory->whereStatus($query, $status, $threshold);
-        };
-        $products = Product::query()
-            ->where('workspace_id', $workspaceId)
-            ->when($mode, fn ($query) => $query->where('selling_mode', $mode))
-            ->whereHas('variants', $variantFilter)
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query->where('name', 'like', "%{$search}%")
-                ->orWhereHas('variants', fn ($variant) => $variant->where('status', '!=', 'archived')->where('sku', 'like', "%{$search}%"))))
-            ->when($categoryId, fn ($query) => $query->where('category_id', $categoryId))
-            ->with(['primaryMedia', 'colors', 'options.values', 'variants' => fn ($query) => $query->where('status', '!=', 'archived')->select(['id', 'product_id', 'color_id', 'size', 'attributes', 'status', 'stock_quantity'])->orderBy('id')])
-            ->orderBy('name')->orderBy('id')
-            ->paginate(24)->withQueryString();
-
-        $reserved = ProductVariant::reservedQuantities($products->getCollection()->flatMap(fn (Product $product) => $product->variants->modelKeys()));
+        $tabs = $this->lists->inventoryTabs($workspaceId);
+        $list = $this->lists->inventory($workspaceId, ['mode' => $mode, 'status' => $status, 'q' => $search, 'category_id' => $categoryId]);
 
         return view('commerce::user.inventory.index', [
-            'packStock' => $products->getCollection()->mapWithKeys(fn (Product $product): array => [$product->id => $this->inventory->packStock($product, $reserved)])->all(),
-            'kindTabs' => $kindTabs,
-            'kindCounts' => $kindCounts,
-            'products' => $products,
+            'packStock' => $list['packs'],
+            'kindTabs' => $tabs['tabs'],
+            'kindCounts' => $tabs['counts'],
+            'products' => $list['products'],
             'summary' => $this->inventory->summary($workspaceId, $mode),
             'categories' => Category::query()->where('workspace_id', $workspaceId)->orderBy('name')->get(['id', 'name', 'image']),
             'filters' => ['mode' => $mode, 'status' => $status, 'q' => $search, 'category_id' => $categoryId],
-            'threshold' => $threshold,
+            'threshold' => $this->inventory->threshold($workspaceId),
         ]);
     }
 

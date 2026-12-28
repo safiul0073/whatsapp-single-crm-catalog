@@ -48,7 +48,7 @@ class ProfileController extends Controller
 
     /**
      * Deletes the customer's account (App Store requirement): sign-in, saved
-     * addresses, carts and devices are removed. Orders and invoices stay with
+     * addresses, body measurements, carts and devices are removed. Orders and invoices stay with
      * the store's contact record as business records.
      */
     public function destroy(Request $r): JsonResponse
@@ -58,6 +58,7 @@ class ProfileController extends Controller
             MobileCustomerDevice::query()->where('customer_reference', 'storefront:'.$customer->id)->delete();
             $customer->tokens()->delete();
             $customer->addresses()->delete();
+            $customer->bodyProfile()->delete();
             $customer->forceFill([
                 'password' => null,
                 'verified_phone' => null,

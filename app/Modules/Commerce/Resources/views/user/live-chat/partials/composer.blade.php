@@ -17,6 +17,7 @@
     <label class="lg:hidden!"><i class="ph ph-camera"></i> {{ __('Camera') }}<input type="file" class="sr-only" accept="image/*" capture="environment" x-on:change="attach($event)"></label>
     <label><i class="ph ph-file-text"></i> {{ __('Document') }}<input type="file" class="sr-only" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" x-on:change="attach($event)"></label>
     <button type="button" x-on:click="openPanel('products')"><i class="ph ph-t-shirt"></i> {{ __('Products') }}</button>
+    <button type="button" x-on:click="openPanel('templates')"><i class="ph ph-seal-percent"></i> {{ __('Offer templates') }}</button>
     <button type="button" x-on:click="openPanel('replies')"><i class="ph ph-lightning"></i> {{ __('Quick replies') }}</button>
     <button type="button" x-on:click="openPanel('email')"><i class="ph ph-envelope-simple"></i> {{ __('Email') }}</button>
 </div>

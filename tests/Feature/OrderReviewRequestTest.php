@@ -55,6 +55,7 @@ beforeEach(function (): void {
         'customer_snapshot' => ['name' => 'Test Customer', 'phone' => '+8801876150613'],
     ]);
     $this->order->items()->create(['workspace_id' => $this->store->id, 'variant_id' => $this->variant->id, 'retailer_id' => 'shirt-m', 'sku' => 'shirt-m', 'product_name' => 'Shirt', 'quantity' => 1, 'unit_price' => 20, 'line_total' => 20]);
+    $this->order->confirmDelivery('customer');
 });
 afterEach(function (): void {
     DB::disconnect('sqlite');
@@ -111,6 +112,36 @@ it('sends the rating link on WhatsApp inside the 24 hour window and only once', 
     expect($first)->toBe(OrderReviewRequestService::SENT)
         ->and($second)->toBe(OrderReviewRequestService::SKIPPED_ALREADY_SENT)
         ->and($this->order->fresh()->review_request_sent_at)->not->toBeNull();
+});
+
+it('does not ask for a rating on any channel until the delivery is confirmed', function (): void {
+    reviewRequestWhatsApp($this, now()->addHours(5));
+    $this->order->events()->delete();
+    $this->order->update(['customer_snapshot' => ['name' => 'Test Customer', 'phone' => '+8801876150613', 'email' => 'buyer@example.test']]);
+    MobileCustomerDevice::query()->create(['workspace_id' => $this->store->id, 'customer_reference' => 'storefront:1', 'token' => 'tok', 'platform' => 'android']);
+    $this->mock(ChannelManager::class, fn ($mock) => $mock->shouldNotReceive('sendMessage'));
+
+    $result = app(OrderReviewRequestService::class)->send($this->order->fresh());
+
+    expect($result)->toBe(OrderReviewRequestService::SKIPPED_NOT_CONFIRMED)
+        ->and($this->order->fresh()->review_request_sent_at)->toBeNull();
+    Mail::assertNothingQueued();
+    Notification::assertNothingSent();
+});
+
+it('does not queue a rating request when staff complete an order nobody confirmed', function (): void {
+    $this->order->events()->delete();
+
+    app()->call([new NotifyOrderEvent(reviewRequestEvent($this)->id), 'handle']);
+
+    Queue::assertNotPushed(SendOrderReviewRequest::class);
+});
+
+it('treats an order collected at the counter as delivered', function (): void {
+    $this->order->events()->delete();
+    $this->order->update(['fulfillment_type' => 'pickup']);
+
+    expect($this->order->fresh()->deliveryConfirmed())->toBeTrue();
 });
 
 it('does not message customers who opted out on WhatsApp', function (): void {

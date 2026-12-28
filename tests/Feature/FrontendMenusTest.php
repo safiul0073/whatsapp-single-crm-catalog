@@ -179,7 +179,7 @@ test('homepage renders the static WaPro faq section', function () {
         'published_at' => null,
     ]);
 
-    $response = $this->get('/');
+    $response = $this->get(landingPageUrl());
 
     $response->assertSuccessful();
     $response->assertSee('Do I need a WhatsApp Business API account to start?');

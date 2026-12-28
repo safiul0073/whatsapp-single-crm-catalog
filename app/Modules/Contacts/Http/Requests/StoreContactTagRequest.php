@@ -22,7 +22,7 @@ class StoreContactTagRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('contact_tags')->where(function ($query) use ($workspace): void {
+                Rule::unique('contact_tags')->ignore($this->route('tag'))->where(function ($query) use ($workspace): void {
                     $query->where('workspace_id', $workspace->id);
                 }),
             ],

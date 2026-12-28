@@ -162,8 +162,7 @@ class CustomInvoiceController extends Controller
         if (! $customInvoice->isDraft()) {
             return back()->with('warning', __('Issued invoices cannot be deleted. Cancel them instead.'));
         }
-        $customInvoice->request?->update(['status' => InvoiceRequest::PENDING, 'resolved_at' => null]);
-        $customInvoice->delete();
+        $this->service->deleteDraft($customInvoice);
 
         return redirect()->route('user.commerce.custom-invoices.index')->with('success', __('Draft deleted.'));
     }

@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Modules\AuditLog\Models\AuditLog;
+use App\Modules\Commerce\Services\WhatsAppCustomerAuthService;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
 use App\Modules\Contacts\Models\Contact;
@@ -10,6 +11,7 @@ use App\Modules\Workspaces\Models\Workspace;
 use App\Modules\Workspaces\Models\WorkspaceRole;
 use App\Modules\Workspaces\Models\WorkspaceRolePermission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -75,6 +77,19 @@ it('signs staff in as the customer once, for a short time, and records it', func
 
     $this->travel(61)->minutes();
     staffLoginApi($this, 'GET', 'me', [], $session->json('data.token'))->assertUnauthorized();
+});
+
+it('does not ask staff to verify the phone of the customer they order for', function (): void {
+    $this->mock(WhatsAppCustomerAuthService::class)->shouldReceive('available')->andReturn(true);
+    $staff = staffLoginApi($this, 'POST', 'auth/staff/login', ['code' => staffLoginCode($this)])->json('data.token');
+    $this->customer->update(['facebook_id' => 'fb-1']);
+    $own = $this->customer->createToken('storefront', ['storefront'], now()->addDay())->plainTextToken;
+    $order = fn (string $token): TestResponse => $this->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/storefront/v1/checkout/orders', ['address_id' => 1, 'payment_method_id' => 'missing'], ['X-Storefront-Secret' => str_repeat('p', 40), 'X-Store-Host' => 'one.localhost', 'Authorization' => 'Bearer '.$token]);
+
+    $order($own)->assertForbidden();
+    // Past the phone check: the staff session is stopped only by the unknown payment method.
+    $order($staff)->assertStatus(422)->assertJsonPath('message', 'Choose an available manual payment method.');
 });
 
 it('rejects expired codes, other stores and the public mobile api', function (): void {

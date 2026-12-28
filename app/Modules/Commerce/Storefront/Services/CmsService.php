@@ -143,6 +143,9 @@ class CmsService
             $bot['script_url'] = $widget ? route('widgets.chatbot.loader', $widget->public_token) : '';
         }
 
+        // Only the switch: the store's sizing rules are its own business.
+        $settings['smart_fit'] = ['enabled' => (bool) data_get($rawConfig, 'smart_fit.enabled', true)];
+
         $liveRaw = (array) ($rawConfig['live'] ?? []);
         unset($settings['live']);
         try {
