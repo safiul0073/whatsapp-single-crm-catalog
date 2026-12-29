@@ -509,6 +509,26 @@ export const visitorLive = (liveUrl, journeyUrl, initialCount = 0, labels = {}, 
     offerEnds(proposal) {
         return new Date(proposal.expires_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     },
+    // "$625" for whole amounts, "$12.75" when there are cents, as in the offer message.
+    offerMoney(amount, currency) {
+        'use strict';
+        if (!currency) {
+            return '';
+        }
+        const whole = Number.isInteger(Number(amount));
+        return new Intl.NumberFormat('en', { style: 'currency', currency, ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }).format(Number(amount));
+    },
+    // Names how long a discount lasts; empty for an offer without one.
+    offerTitle(minutes, titles) {
+        'use strict';
+        if (!minutes) {
+            return '';
+        }
+        if (minutes >= 2880 && minutes % 1440 === 0) {
+            return titles.days.replace(':count', minutes / 1440);
+        }
+        return minutes % 60 === 0 ? titles.hours.replace(':count', minutes / 60) : titles.minutes.replace(':count', minutes);
+    },
     offerPayload() {
         return {
             kind: this.offer.kind,

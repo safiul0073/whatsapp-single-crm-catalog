@@ -14,9 +14,9 @@
         <div class="live-sales-bubble" :data-sender="m.sender">
             <template x-if="m.kind === 'proposal' && m.proposal">
                 <div class="mb-1">
-                    <p class="font-semibold" x-text="(m.proposal.kind === 'order' ? @js(__('Order summary')) : @js(__('Cart offer'))) + ' · ' + m.proposal.currency + ' ' + m.proposal.total"></p>
-                    <p class="text-xs opacity-80" x-text="m.proposal.items.length + ' ' + @js(__('items')) + ' · ' + (statusLabels[m.proposal.status] || m.proposal.status)"></p>
-                    <p class="mt-1 whitespace-pre-line break-words" x-show="m.proposal.note" x-text="m.proposal.note"></p>
+                    @include('commerce::user.visitors.partials.offer-price', ['offer' => 'm.proposal', 'kind' => 'm.proposal.kind'])
+                    <p class="mt-2 whitespace-pre-line break-words" x-show="m.proposal.note" x-text="m.proposal.note"></p>
+                    <p class="mt-2 text-xs opacity-80" x-text="m.proposal.items.length + ' ' + @js(__('items')) + ' · ' + (statusLabels[m.proposal.status] || m.proposal.status)"></p>
                 </div>
             </template>
             <template x-if="m.kind === 'help' && m.meta">

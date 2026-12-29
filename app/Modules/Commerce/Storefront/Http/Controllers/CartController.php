@@ -24,7 +24,7 @@ class CartController extends Controller
     {
         [$cart,$token] = $this->carts->create($r->attributes->get('store_workspace')->id, $r->attributes->get('store_customer')?->id);
 
-        return response()->json(['data' => [...$this->carts->summary($cart), 'cart_token' => $token]], 201);
+        return response()->json(['data' => [...$this->carts->shopperSummary($r, $cart), 'cart_token' => $token]], 201);
     }
 
     public function show(Request $r): JsonResponse
@@ -32,7 +32,7 @@ class CartController extends Controller
         $cart = $this->carts->resolve($r);
         $notices = $this->carts->refreshStalePacks($cart);
 
-        return response()->json(['data' => [...$this->carts->summary($cart), 'notices' => $notices]]);
+        return response()->json(['data' => [...$this->carts->shopperSummary($r, $cart), 'notices' => $notices]]);
     }
 
     public function add(CartRequest $r): JsonResponse
@@ -40,7 +40,7 @@ class CartController extends Controller
         return DB::transaction(function () use ($r): JsonResponse {
             $cart = $this->carts->resolve($r, true);
             $item = $this->carts->addRetail($cart, $r->integer('variant_id'), $r->integer('quantity'));
-            $summary = $this->carts->summary($cart);
+            $summary = $this->carts->shopperSummary($r, $cart);
             $line = collect($summary['items'])->first(fn (array $i): bool => (int) $i['variant_id'] === $item->variant_id && (int) $i['group_id'] === $item->group_id);
             if ($line) {
                 $this->conversions->queueAddToCart($r, $summary, [array_merge($line, ['quantity' => $r->integer('quantity')])]);
@@ -69,7 +69,7 @@ class CartController extends Controller
             foreach ($items as $i) {
                 $this->carts->addRetail($cart, $i['variant_id'], $i['quantity']);
             }
-            $summary = $this->carts->summary($cart);
+            $summary = $this->carts->shopperSummary($r, $cart);
             $quantities = $items->pluck('quantity', 'variant_id');
             $lines = collect($summary['items'])
                 ->filter(fn (array $l): bool => $quantities->has((int) $l['variant_id']) && ($l['mode'] ?? null) !== 'wholesale')
@@ -91,7 +91,7 @@ class CartController extends Controller
             $cart = $this->carts->resolve($r, true);
             $this->carts->setRetailQuantity($cart, $id, $r->integer('quantity'));
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
         });
     }
 
@@ -110,7 +110,7 @@ class CartController extends Controller
             $item->update(['group_id' => $group->id]);
             $group->update(['selection' => ['type' => 'retail', 'variant_id' => $item->variant_id, 'quantity' => $item->quantity]]);
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
         });
     }
 
@@ -120,7 +120,7 @@ class CartController extends Controller
             $cart = $this->carts->resolve($r, true);
             $this->carts->removeLine($cart, $id);
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
         });
     }
 
@@ -130,7 +130,7 @@ class CartController extends Controller
             $cart = $this->carts->resolve($r, true);
             $this->carts->clear($cart);
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
         });
     }
 
@@ -139,7 +139,7 @@ class CartController extends Controller
         return DB::transaction(function () use ($r): JsonResponse {
             $cart = $this->carts->resolve($r, true);
             $cart->update(['coupon_code' => strtoupper($r->validated('code'))]);
-            $summary = $this->carts->summary($cart);
+            $summary = $this->carts->shopperSummary($r, $cart);
             abort_if($summary['coupon_code'] === null, 422, 'Coupon is unavailable.');
 
             return response()->json(['data' => $summary]);
@@ -151,7 +151,7 @@ class CartController extends Controller
         $cart = $this->carts->resolve($r);
         $cart->update(['coupon_code' => null]);
 
-        return response()->json(['data' => $this->carts->summary($cart)]);
+        return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
     }
 
     public function merge(Request $r): JsonResponse
@@ -176,7 +176,7 @@ class CartController extends Controller
             $token = Str::random(64);
             $target->update(['customer_id' => $customer->id, 'token_hash' => hash('sha256', $token), 'expires_at' => now()->addDays(30)]);
 
-            return response()->json(['data' => [...$this->carts->summary($target), 'cart_token' => $token]]);
+            return response()->json(['data' => [...$this->carts->shopperSummary($r, $target), 'cart_token' => $token]]);
         });
     }
 }

@@ -287,6 +287,21 @@
 .live-sales-bubble[data-sender='agent'] {
     @apply bg-primary text-white;
 }
+.live-sales-offer-price {
+    @apply rounded-xl border border-border-soft bg-bg-elevated px-3 py-2.5 text-title;
+}
+.live-sales-offer-amounts {
+    @apply my-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums;
+}
+.live-sales-offer-amounts b {
+    @apply text-2xl font-bold;
+}
+.live-sales-offer-amounts s {
+    @apply text-sm text-body;
+}
+.live-sales-offer-amounts span {
+    @apply rounded-md bg-success/15 px-1.5 py-0.5 text-xs font-semibold uppercase text-success;
+}
 .live-sales-drawer {
     @apply max-w-lg;
 }

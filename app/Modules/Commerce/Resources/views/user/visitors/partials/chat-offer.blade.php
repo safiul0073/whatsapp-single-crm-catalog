@@ -149,9 +149,10 @@
                 <textarea x-ref="offerNote" maxlength="1000" class="form-input resize-y" :rows="offer.note.length > 80 ? 8 : 2" placeholder="{{ __('A short message shown with the offer') }}" x-model="offer.note" x-on:input="offerChanged()"></textarea>
             </label>
             @include('commerce::user.visitors.partials.offer-words', ['box' => 'offerNote'])
-            <div class="rounded-lg border border-border-soft bg-section p-3 text-sm" x-show="offerPrice?.note" aria-live="polite">
+            <div class="rounded-lg border border-border-soft bg-section p-3 text-sm" x-show="offerPrice" aria-live="polite">
                 <p class="mb-1 text-xs text-body">{{ __('The customer reads') }}</p>
-                <p class="whitespace-pre-line break-words text-title" x-text="offerPrice?.note"></p>
+                @include('commerce::user.visitors.partials.offer-price', ['offer' => 'offerPrice', 'kind' => 'offer.kind'])
+                <p x-show="offerPrice?.note" class="mt-2 whitespace-pre-line break-words text-title" x-text="offerPrice?.note"></p>
             </div>
         </section>
 

@@ -177,12 +177,14 @@ class UnifiedOrderService
         }
         $subtotal = 0;
         $items = [];
+        $sectionLines = [];
         foreach ($groups as &$group) {
             foreach ($group['items'] as &$item) {
                 $line = $item['line_minor'] ?? OrderMoney::minor($item['unit_price'], $precision) * $item['quantity'];
                 unset($item['line_minor']);
                 $item['line_total'] = OrderMoney::decimal($line, $precision);
                 $subtotal += $line;
+                $sectionLines[] = ['mode' => $group['mode'], 'quantity' => (int) $item['quantity'], 'minor' => $line];
                 // Wholesale prices include shipping, so only retail lines are weighed for the shipping quote.
                 if ($group['mode'] === 'retail') {
                     $items[] = ['product_id' => $group['product_id'], 'variant_id' => $item['variant_id'], 'quantity' => $item['quantity']];
@@ -220,7 +222,9 @@ class UnifiedOrderService
         }
 
         if ((($data['source'] ?? null) === 'pos' && ($data['fulfillment_type'] ?? 'delivery') === 'pickup') || $items === []) {
-            return ['shipping_required' => false, 'weight' => [], 'chargeable_weight_kg' => null, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => null, 'delivery_method' => 'Pickup', 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => OrderMoney::decimal(0, $precision), 'shipping_quote_required' => false, 'total' => OrderMoney::decimal($subtotal - $discount, $precision), 'shipping_options' => []];
+            $pickup = $items !== [];
+
+            return ['breakdown' => $pickup ? null : OrderSectionTotals::build($sectionLines, $precision, 0), 'shipping_required' => false, 'weight' => [], 'chargeable_weight_kg' => null, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => null, 'delivery_method' => 'Pickup', 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => OrderMoney::decimal(0, $precision), 'shipping_quote_required' => false, 'total' => OrderMoney::decimal($subtotal - $discount, $precision), 'shipping_options' => []];
         }
         $country = $data['shipping_address']['country'];
         $quote = $this->shipping->getQuote($workspace, $items, $country, $data['shipping_method_id'] ?? null);
@@ -232,7 +236,7 @@ class UnifiedOrderService
         $freeShipping = Order::adjustmentsWaiveShipping($data['adjustments'] ?? []);
         $shipping = $selected && ! $freeShipping ? $this->shippingAmount($selected, $precision) : 0;
 
-        return ['shipping_required' => true, 'weight' => $quote['weight_data'] ?? [], 'chargeable_weight_kg' => $selected?->chargeable_weight_kg, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => $selected?->shipping_method_id, 'delivery_method' => $selected?->method?->name, 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => $selected ? OrderMoney::decimal($shipping, $precision) : null, 'shipping_quote_required' => ! $selected, 'total' => $selected ? OrderMoney::decimal($subtotal + $shipping - $discount, $precision) : null, 'shipping_options' => $rates->map(fn ($rate) => ['id' => $rate->shipping_method_id, 'code' => $rate->method?->code, 'name' => $rate->method?->name ?? 'Shipping', 'currency' => $rate->currency, 'price' => OrderMoney::decimal($freeShipping ? 0 : $this->shippingAmount($rate, $precision), $precision), 'original_price' => OrderMoney::decimal($this->shippingAmount($rate, $precision), $precision)])->values()->all(), 'free_shipping' => $freeShipping];
+        return ['breakdown' => OrderSectionTotals::build($sectionLines, $precision, $selected ? $shipping : null, $selected?->chargeable_weight_kg, $freeShipping), 'shipping_required' => true, 'weight' => $quote['weight_data'] ?? [], 'chargeable_weight_kg' => $selected?->chargeable_weight_kg, 'charges' => [], 'availability' => $availability, 'currency' => $settings->currency, 'precision' => $precision, 'shipping_method_id' => $selected?->shipping_method_id, 'delivery_method' => $selected?->method?->name, 'groups' => $groups, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'discount_amount' => OrderMoney::decimal($discount, $precision), 'shipping_amount' => $selected ? OrderMoney::decimal($shipping, $precision) : null, 'shipping_quote_required' => ! $selected, 'total' => $selected ? OrderMoney::decimal($subtotal + $shipping - $discount, $precision) : null, 'shipping_options' => $rates->map(fn ($rate) => ['id' => $rate->shipping_method_id, 'code' => $rate->method?->code, 'name' => $rate->method?->name ?? 'Shipping', 'currency' => $rate->currency, 'price' => OrderMoney::decimal($freeShipping ? 0 : $this->shippingAmount($rate, $precision), $precision), 'original_price' => OrderMoney::decimal($this->shippingAmount($rate, $precision), $precision)])->values()->all(), 'free_shipping' => $freeShipping];
     }
 
     public function create(Workspace $workspace, array $data): Order
@@ -622,6 +626,7 @@ class UnifiedOrderService
         $payload['precision'] = $precision;
         $payload['chargeable_weight_kg'] = $order->provider_payload['checkout_quote']['chargeable_weight_kg'] ?? null;
         $payload['charges'] = [];
+        $payload['breakdown'] = OrderSectionTotals::forOrder($order);
 
         return $payload;
     }

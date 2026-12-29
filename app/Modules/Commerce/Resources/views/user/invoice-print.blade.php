@@ -79,9 +79,15 @@
             @endif
         </div>
         <dl class="w-full space-y-0.5 sm:ml-auto sm:max-w-xs">
-            <div class="flex justify-between text-body"><dt>{{ __('Subtotal') }}</dt><dd class="tabular-nums">{{ $money($order->subtotal) }}</dd></div>
+            @if($sections)
+                @include('commerce::user.partials.order.section-totals')
+            @else
+                <div class="flex justify-between text-body"><dt>{{ __('Subtotal') }}</dt><dd class="tabular-nums">{{ $money($order->subtotal) }}</dd></div>
+            @endif
             @if((float) $order->discount_amount > 0)<div class="flex justify-between text-body"><dt>{{ __('Discount') }}</dt><dd class="tabular-nums">− {{ $money($order->discount_amount) }}</dd></div>@endif
-            @if($order->fulfillment_type === 'delivery' || (float) $order->shipping_amount > 0)<div class="flex justify-between text-body"><dt>{{ __('Shipping') }}</dt><dd class="tabular-nums">{{ $order->shipping_quote_required ? __('Awaiting quote') : $money($order->shipping_amount) }}</dd></div>@endif
+            @unless($sections)
+                @if($order->fulfillment_type === 'delivery' || (float) $order->shipping_amount > 0)<div class="flex justify-between text-body"><dt>{{ __('Shipping') }}</dt><dd class="tabular-nums">{{ $order->shipping_quote_required ? __('Awaiting quote') : $money($order->shipping_amount) }}</dd></div>@endif
+            @endunless
             <div class="flex justify-between border-t border-border-default pt-1 text-sm font-semibold"><dt>{{ __('Total') }}</dt><dd class="tabular-nums">{{ $order->total === null ? __('Awaiting quote') : $money($order->total) }}</dd></div>
             <div class="flex justify-between text-body"><dt>{{ __('Paid') }}</dt><dd class="tabular-nums">{{ $money($order->paidAmount()) }}</dd></div>
             <div class="flex justify-between font-medium"><dt>{{ __('Balance due') }}</dt><dd class="tabular-nums">{{ $order->balanceDue() === null ? __('Awaiting quote') : $money($order->balanceDue()) }}</dd></div>

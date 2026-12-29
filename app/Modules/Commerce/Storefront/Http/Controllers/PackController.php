@@ -83,7 +83,7 @@ class PackController extends Controller
                 $existing = CartGroup::query()->where('cart_id', $cart->id)->where('request_key', $key)->first();
                 if ($existing) {
                     abort_unless(hash_equals($existing->request_hash, $hash), 409, 'This idempotency key has different contents.');
-                    $summary = $this->carts->summary($cart);
+                    $summary = $this->carts->shopperSummary($r, $cart);
                     $connection->commit();
 
                     return response()->json(['data' => $summary]);
@@ -112,7 +112,7 @@ class PackController extends Controller
             foreach ($expanded['rows'] as $row) {
                 CartItem::query()->create(['workspace_id' => $cart->workspace_id, 'cart_id' => $cart->id, 'group_id' => $group->id, ...collect($row)->except('mode')->all()]);
             }
-            $summary = $this->carts->summary($cart);
+            $summary = $this->carts->shopperSummary($r, $cart);
             $newIds = CartItem::query()->where('group_id', $group->id)->pluck('id')->all();
             $errors = collect($summary['warnings'])->filter(fn ($w) => ($w['item_id'] ?? null) === 'cart' || ($w['group_id'] ?? null) === $group->id || in_array($w['item_id'], $newIds, true))->pluck('message')->all();
             if ($errors) {
@@ -298,7 +298,7 @@ class PackController extends Controller
             $cart = $this->carts->resolve($r, true);
             $this->carts->removeGroup($cart, $id);
 
-            return response()->json(['data' => $this->carts->summary($cart)]);
+            return response()->json(['data' => $this->carts->shopperSummary($r, $cart)]);
         });
     }
 }

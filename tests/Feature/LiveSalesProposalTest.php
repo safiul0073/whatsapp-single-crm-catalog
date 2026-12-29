@@ -103,6 +103,22 @@ it('sends an offer the customer accepts into their cart, keeping the server pric
     $this->postJson("/api/storefront/v1/live-sales/proposals/{$proposalToken}/decline", [], $cartHeaders)->assertStatus(410);
 });
 
+it('gives the price before the discount and how long it lasts', function (): void {
+    $this->actingAs($this->agent);
+    $url = "/dashboard/commerce/visitors/{$this->visitor->id}/proposals";
+    $offer = ['kind' => 'cart', 'items' => [['variant_id' => $this->l->id, 'quantity' => 2]], 'discount_type' => 'fixed', 'discount_value' => 5, 'discount_minutes' => 1440];
+
+    foreach (["{$url}/preview" => 200, $url => 201] as $path => $status) {
+        $this->postJson($path, $offer)->assertStatus($status)
+            ->assertJsonPath('data.total', '35.00')
+            ->assertJsonPath('data.original_total', '40.00')
+            ->assertJsonPath('data.offer_minutes', 1440);
+    }
+    $this->postJson($url, ['kind' => 'cart', 'items' => $offer['items']])->assertCreated()
+        ->assertJsonPath('data.original_total', '40.00')
+        ->assertJsonPath('data.offer_minutes', null);
+});
+
 it('opens a payment link without a cart, creates one and credits the order', function (): void {
     $this->actingAs($this->agent);
     $proposalToken = $this->postJson("/dashboard/commerce/visitors/{$this->visitor->id}/proposals", [

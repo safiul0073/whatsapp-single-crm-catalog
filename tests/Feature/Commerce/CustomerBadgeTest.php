@@ -168,7 +168,13 @@ it('applies a capped percent badge discount before the coupon and waives shippin
         ->assertJsonPath('data.badge_discount', '3.00')
         ->assertJsonPath('data.discount', '3.70')
         ->assertJsonPath('data.free_shipping', true)
-        ->assertJsonPath('data.total', '33.30');
+        ->assertJsonPath('data.total', '33.30')
+        ->assertJsonPath('data.breakdown.open_deals.subtotal', '40.00');
+
+    $this->getJson('/api/storefront/v1/cart', [...$headers, 'X-Store-Country' => 'BD'])->assertOk()
+        ->assertJsonPath('data.breakdown.open_deals.free_shipping', true)
+        ->assertJsonPath('data.breakdown.open_deals.shipping', '0.00')
+        ->assertJsonPath('data.estimated_total', '33.30');
 
     $this->postJson('/api/storefront/v1/checkout/preview', $data, $headers)->assertOk()
         ->assertJsonPath('data.discount_amount', '6.70')
