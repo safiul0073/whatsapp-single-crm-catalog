@@ -10,12 +10,15 @@ use App\Modules\Commerce\Models\OrderItem;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\OrderDocumentPresenter;
 use App\Modules\Commerce\Services\OrderMoney;
+use App\Modules\Commerce\Services\OrderSectionTotals;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
 use App\Modules\Workspaces\Models\Workspace;
 use Closure;
 
 class InvoiceService
 {
+    private const MAX_TOTAL_ROWS = 6;
+
     public function pdf(Order $order): string
     {
         $order->loadMissing([
@@ -55,9 +58,8 @@ class InvoiceService
             'notes_label' => 'PAYMENT INSTRUCTIONS',
             'notes' => trim((string) $order->payment_instructions),
             'totals' => [
-                ['Subtotal:', $fmt($order->subtotal), 'F2', [0.07, 0.09, 0.15]],
+                ...$this->sectionRows($order, $fmt),
                 ['Discount:', ($hasDiscount ? '-' : '').$fmt($order->discount_amount), 'F1', $hasDiscount ? [0.10, 0.50, 0.30] : [0.07, 0.09, 0.15]],
-                ['Shipping:', $fmt($order->shipping_amount), 'F1', [0.07, 0.09, 0.15]],
             ],
             'total' => $fmt($order->total),
             'after_total' => [
@@ -66,6 +68,35 @@ class InvoiceService
             ],
             'url' => $order->invoiceUrl(),
         ], $this->buildInvoiceRows($order, $precision, $currency));
+    }
+
+    /**
+     * What the wholesale packs and the Open Deals items cost, each with its own shipping; one subtotal and one
+     * shipping line for orders that cannot be split.
+     *
+     * @return list<array{0: string, 1: string, 2: string, 3: array{0: float, 1: float, 2: float}}>
+     */
+    private function sectionRows(Order $order, Closure $fmt): array
+    {
+        $dark = [0.07, 0.09, 0.15];
+        $sections = OrderSectionTotals::forOrder($order);
+        if ($sections === null) {
+            return [['Subtotal:', $fmt($order->subtotal), 'F2', $dark], ['Shipping:', $fmt($order->shipping_amount), 'F1', $dark]];
+        }
+        $rows = [];
+        if ($sections['wholesale']) {
+            $rows[] = ['Wholesale packs:', $fmt($sections['wholesale']['total']), 'F2', $dark];
+            $rows[] = ['Shipping:', 'Included', 'F1', $dark];
+        }
+        if ($deals = $sections['open_deals']) {
+            $rows[] = ['Open Deals:', $fmt($deals['subtotal']), 'F2', $dark];
+            $rows[] = [$deals['weight_kg'] === null ? 'Shipping:' : 'Shipping ('.$deals['weight_kg'].' kg):', $deals['shipping'] === null ? 'Awaiting quote' : ($deals['free_shipping'] ? 'Free' : $fmt($deals['shipping'])), 'F1', $dark];
+            if ($deals['total'] !== null) {
+                $rows[] = ['Open Deals total:', $fmt($deals['total']), 'F2', $dark];
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -295,7 +326,7 @@ class InvoiceService
      */
     private function render(int $workspaceId, array $document, array $rows): string
     {
-        return $this->assemble($workspaceId, $rows, $this->paginateRows($rows), fn (array $store, ?array $logo, array $pageRows, int $pageIndex, int $totalPages, array $imageUrlToName): string => $this->renderPageStream(
+        return $this->assemble($workspaceId, $rows, $this->paginateRows($rows, count($document['totals'])), fn (array $store, ?array $logo, array $pageRows, int $pageIndex, int $totalPages, array $imageUrlToName): string => $this->renderPageStream(
             document: $document,
             store: $store,
             logo: $logo,
@@ -409,19 +440,16 @@ class InvoiceService
     }
 
     /**
+     * A full page leaves room for four total lines; with more of them the last row moves to a new page.
+     *
      * @param  array<int, mixed>  $rows
      * @return array<int, array<int, mixed>>
      */
-    private function paginateRows(array $rows): array
+    private function paginateRows(array $rows, int $totalLines): array
     {
         $totalRows = count($rows);
         if ($totalRows === 0) {
             return [[]];
-        }
-
-        $singlePageMaxRows = 5;
-        if ($totalRows <= $singlePageMaxRows) {
-            return [$rows];
         }
 
         $page1MaxRows = 5;
@@ -435,6 +463,11 @@ class InvoiceService
             $chunk = array_slice($remaining, 0, $otherPageMaxRows);
             $pages[] = $chunk;
             $remaining = array_slice($remaining, count($chunk));
+        }
+
+        $last = array_key_last($pages);
+        if ($totalLines > 4 && count($pages[$last]) === ($last === 0 ? $page1MaxRows : $otherPageMaxRows)) {
+            $pages[] = [array_pop($pages[$last])];
         }
 
         return $pages;
@@ -952,7 +985,7 @@ class InvoiceService
                 }
             }
 
-            $totals = array_slice($document['totals'], 0, 4);
+            $totals = array_slice($document['totals'], 0, self::MAX_TOTAL_ROWS);
             $boxHeight = 16 * count($totals) + 76;
             $boxBottom = $boxTop - $boxHeight;
             $ops[] = '0.97 0.98 0.99 rg 0.85 0.88 0.92 RG 0.7 w 335 '.$boxBottom.' 220 '.$boxHeight.' re B';

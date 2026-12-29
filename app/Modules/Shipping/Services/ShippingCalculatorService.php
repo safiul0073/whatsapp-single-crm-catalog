@@ -34,6 +34,8 @@ class ShippingCalculatorService
         $totalVolumetricAir = 0.0;
         $totalVolumetricSea = 0.0;
         $processedItems = [];
+        $products = Product::query()->where('workspace_id', $workspace->id)->whereIn('id', array_filter(array_column($items, 'product_id')))->get()->keyBy('id');
+        $variants = ProductVariant::query()->where('workspace_id', $workspace->id)->whereIn('id', array_filter(array_column($items, 'variant_id')))->get()->keyBy('id');
 
         foreach ($items as $item) {
             $productId = $item['product_id'] ?? null;
@@ -44,10 +46,7 @@ class ShippingCalculatorService
                 continue;
             }
 
-            $product = Product::query()
-                ->where('workspace_id', $workspace->id)
-                ->whereKey($productId)
-                ->first();
+            $product = $products->get($productId);
 
             if (! $product) {
                 continue;
@@ -57,13 +56,9 @@ class ShippingCalculatorService
             $dimensions = $product->default_package_dimensions ?? [];
 
             if ($variantId) {
-                $variant = ProductVariant::query()
-                    ->where('workspace_id', $workspace->id)
-                    ->where('product_id', $product->id)
-                    ->whereKey($variantId)
-                    ->first();
+                $variant = $variants->get($variantId);
 
-                if ($variant) {
+                if ($variant && $variant->product_id === $product->id) {
                     if ($variant->weight_kg !== null) {
                         $unitWeight = (float) $variant->weight_kg;
                     }

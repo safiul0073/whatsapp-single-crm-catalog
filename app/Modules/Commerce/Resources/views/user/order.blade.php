@@ -11,6 +11,7 @@
         $currentStepIndex = array_search($order->status, $progressSteps, true);
         $packedPieces = $order->boxes->flatMap->contents->sum('quantity');
         $orderedPieces = $order->items->sum('quantity');
+        $sections = \App\Modules\Commerce\Services\OrderSectionTotals::forOrder($order);
         $packedQuantities = $order->boxes->flatMap->contents->groupBy('order_item_id')->map(fn ($contents) => $contents->sum('quantity'));
         $unpackedItems = $order->items->filter(fn ($item) => $item->quantity > ($packedQuantities[$item->id] ?? 0));
         $productKey = fn ($item) => ($item->variant?->product_id ?? 'snapshot').'|'.$item->product_name;

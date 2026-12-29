@@ -22,7 +22,7 @@ class OrderDocumentPresenter
     }
 
     /**
-     * @return array{brand: array<string, string>, customer: array<string, ?string>, shipTo: Collection<int, string>, groups: Collection, money: Closure, order: Order}
+     * @return array{brand: array<string, string>, customer: array<string, ?string>, shipTo: Collection<int, string>, groups: Collection, sections: ?array<string, mixed>, money: Closure, order: Order}
      */
     public function present(Order $order): array
     {
@@ -32,6 +32,7 @@ class OrderDocumentPresenter
             'customer' => $this->customer($order),
             'shipTo' => $this->shipTo($order),
             'groups' => $this->lineGroups($order),
+            'sections' => OrderSectionTotals::forOrder($order),
             'money' => fn ($amount): string => $order->currency.' '.number_format((float) $amount, $order->moneyPrecision()),
         ];
     }

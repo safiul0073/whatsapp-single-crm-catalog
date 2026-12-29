@@ -4,7 +4,9 @@ use App\Models\User;
 use App\Modules\Commerce\Models\Order;
 use App\Modules\Commerce\Models\PriceCountry;
 use App\Modules\Commerce\Models\Product;
+use App\Modules\Commerce\Services\OrderSectionTotals;
 use App\Modules\Commerce\Services\OrderWorkflowService;
+use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\PackTemplate;
 use App\Modules\Commerce\Storefront\Models\StoreDomain;
 use App\Modules\Commerce\Storefront\Models\StorefrontSetting;
@@ -132,3 +134,95 @@ it('charges the USA rate where a country has no real rate, once the store turns 
         ->assertJsonPath('data.shipping_estimate.price', '12.00')->assertJsonPath('data.shipping_estimate.country', $country)
         ->assertJsonPath('data.rates_are_sample', false)->assertJsonPath('data.boxes.0.journey.current.shipping', '12.00');
 })->with(['no zone' => 'DE', 'only a sample rate' => 'CA']);
+
+/**
+ * A guest cart in Germany: 3 jacket packs at 300.00 each, and 8 hoodies at 8.00 weighing 5 kg, shipped at 200 + 50 per kg.
+ *
+ * @return array<string, string>
+ */
+function wholesaleAndDealsCart($test, bool $wholesale = true, bool $deals = true): array
+{
+    $test->jacket->update(['wholesale_price' => 100]);
+    $test->hoodie->update(['single_piece_price' => 8, 'default_unit_weight_kg' => 0.625]);
+    $zone = ShippingZone::query()->create(['workspace_id' => $test->store->id, 'name' => 'DE', 'code' => 'DE', 'is_active' => true]);
+    $zone->countries()->create(['workspace_id' => $test->store->id, 'country_code' => 'DE']);
+    ShippingRate::query()->create(['workspace_id' => $test->store->id, 'shipping_zone_id' => $zone->id, 'shipping_method_id' => $test->method->id, 'min_weight_kg' => 0, 'max_weight_kg' => 100, 'price' => 200, 'price_per_kg' => 50, 'currency' => 'USD', 'is_active' => true]);
+
+    $headers = ($test->headersFor)('DE');
+    $headers['X-Cart-Token'] = $test->postJson('/api/storefront/v1/cart', [], $headers)->assertCreated()->json('data.cart_token');
+    if ($wholesale) {
+        $test->postJson('/api/storefront/v1/cart/groups', ['selection' => ['type' => 'standard_wholesale', 'product_id' => $test->jacket->id, 'colors' => [['color_id' => $test->jacket->colors()->value('id'), 'box_count' => 3]]]], [...$headers, 'Idempotency-Key' => (string) Str::uuid()])->assertOk();
+    }
+    if ($deals) {
+        $test->postJson('/api/storefront/v1/cart/items', ['variant_id' => $test->hoodie->variants()->value('id'), 'quantity' => 8], $headers)->assertOk();
+    }
+
+    return $headers;
+}
+
+it('shows wholesale packs with shipping included and Open Deals with their own shipping, adding up to one payable total', function (): void {
+    $headers = wholesaleAndDealsCart($this);
+    $breakdown = [
+        'wholesale' => ['pieces' => 9, 'total' => '900.00'],
+        'open_deals' => ['pieces' => 8, 'subtotal' => '64.00', 'weight_kg' => 5, 'shipping' => '450.00', 'free_shipping' => false, 'total' => '514.00'],
+    ];
+
+    $cart = $this->getJson('/api/storefront/v1/cart', $headers)->assertOk()
+        ->assertJsonPath('data.total', '964.00')->assertJsonPath('data.estimated_total', '1414.00')
+        ->assertJsonPath('data.shipping_estimate.price', '450.00')->assertJsonPath('data.shipping_estimate.country', 'DE');
+    expect($cart->json('data.breakdown'))->toEqual($breakdown);
+
+    $checkout = [...($this->address)('DE'), 'shipping_method_id' => $this->method->id];
+    $preview = $this->postJson('/api/storefront/v1/checkout/guest/preview', $checkout, $headers)->assertOk()->assertJsonPath('data.total', '1414.00');
+    expect($preview->json('data.breakdown'))->toEqual($breakdown);
+
+    $placed = $this->postJson('/api/storefront/v1/checkout/guest/orders', $checkout, [...$headers, 'Idempotency-Key' => (string) Str::uuid()])->assertCreated()->assertJsonPath('data.total', '1414.00');
+    expect($placed->json('data.breakdown'))->toEqual($breakdown);
+
+    $order = Order::query()->findOrFail($placed->json('data.id'));
+    $this->actingAs($this->owner);
+    foreach (['user.commerce.orders.show', 'user.commerce.orders.invoice.print'] as $page) {
+        $this->get(route($page, $order))->assertOk()->assertSeeInOrder(['Wholesale packs', 'USD 900.00', 'Included', 'Open Deals', 'USD 64.00', '(5 kg)', 'USD 450.00', 'Open Deals total', 'USD 514.00', 'USD 1,414.00']);
+    }
+    expect($this->get(route('user.commerce.orders.invoice', $order))->assertOk()->getContent())
+        ->toContain('(Wholesale packs:)')->toContain('(Included)')->toContain('(Shipping \\(5 kg\\):)')->toContain('(Open Deals total:)')->toContain('514.00')->toContain('(Balance due:)');
+});
+
+it('leaves out the part the customer did not buy', function (): void {
+    $wholesale = $this->getJson('/api/storefront/v1/cart', wholesaleAndDealsCart($this, deals: false))->assertOk()->assertJsonPath('data.estimated_total', '900.00');
+    expect($wholesale->json('data.breakdown'))->toEqual(['wholesale' => ['pieces' => 9, 'total' => '900.00'], 'open_deals' => null]);
+});
+
+it('shows Open Deals alone when there are no packs', function (): void {
+    $this->getJson('/api/storefront/v1/cart', wholesaleAndDealsCart($this, wholesale: false))->assertOk()
+        ->assertJsonPath('data.breakdown.wholesale', null)->assertJsonPath('data.breakdown.open_deals.total', '514.00')->assertJsonPath('data.estimated_total', '514.00');
+});
+
+it('takes discounts off after both parts', function (): void {
+    $headers = wholesaleAndDealsCart($this);
+    Coupon::query()->create(['workspace_id' => $this->store->id, 'code' => 'TENOFF', 'type' => 'fixed', 'value' => 10, 'min_order' => 0, 'active' => true]);
+
+    $this->postJson('/api/storefront/v1/cart/coupon', ['code' => 'TENOFF'], $headers)->assertOk()
+        ->assertJsonPath('data.breakdown.wholesale.total', '900.00')->assertJsonPath('data.breakdown.open_deals.total', '514.00')
+        ->assertJsonPath('data.discount', '10.00')->assertJsonPath('data.estimated_total', '1404.00');
+    $this->postJson('/api/storefront/v1/checkout/guest/preview', ($this->address)('DE'), $headers)->assertOk()
+        ->assertJsonPath('data.breakdown.open_deals.total', '514.00')->assertJsonPath('data.total', '1404.00');
+});
+
+it('gives no shipping estimate without a real rate for a known country', function (?string $country): void {
+    $headers = wholesaleAndDealsCart($this);
+    unset($headers['X-Store-Country']);
+
+    $this->getJson('/api/storefront/v1/cart', [...$headers, ...($country ? ['X-Store-Country' => $country] : [])])->assertOk()
+        ->assertJsonPath('data.breakdown.open_deals.subtotal', '64.00')->assertJsonPath('data.breakdown.open_deals.shipping', null)
+        ->assertJsonPath('data.breakdown.open_deals.total', null)->assertJsonPath('data.shipping_estimate', null)
+        ->assertJsonPath('data.estimated_total', null)->assertJsonPath('data.total', '964.00');
+})->with(['unknown country' => null, 'only a sample rate' => 'CA', 'no zone' => 'FR']);
+
+it('keeps one subtotal for orders whose lines cannot be split', function (): void {
+    $order = Order::query()->create(['workspace_id' => $this->store->id, 'number' => 'OLD-1', 'status' => 'completed', 'currency' => 'USD', 'subtotal' => 20, 'shipping_amount' => 5, 'total' => 25]);
+    $order->items()->create(['workspace_id' => $this->store->id, 'product_name' => 'Old shirt', 'retailer_id' => 'OLD-SHIRT', 'quantity' => 2, 'unit_price' => 10, 'line_total' => 20]);
+
+    expect(OrderSectionTotals::forOrder($order->fresh()))->toBeNull();
+    $this->actingAs($this->owner)->get(route('user.commerce.orders.show', $order))->assertOk()->assertSee('Subtotal')->assertDontSee('Open Deals total');
+});

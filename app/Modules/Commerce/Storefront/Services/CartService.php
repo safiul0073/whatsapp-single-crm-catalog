@@ -7,6 +7,7 @@ use App\Modules\Commerce\Models\ProductVariant;
 use App\Modules\Commerce\Models\StoreOrderSetting;
 use App\Modules\Commerce\Services\CountryPricingService;
 use App\Modules\Commerce\Services\OrderMoney;
+use App\Modules\Commerce\Services\OrderSectionTotals;
 use App\Modules\Commerce\Storefront\Models\Cart;
 use App\Modules\Commerce\Storefront\Models\CartGroup;
 use App\Modules\Commerce\Storefront\Models\CartItem;
@@ -14,6 +15,8 @@ use App\Modules\Commerce\Storefront\Models\Coupon;
 use App\Modules\Commerce\Storefront\Models\Customer;
 use App\Modules\Commerce\Storefront\Models\CustomerBadge;
 use App\Modules\Commerce\Storefront\Models\LiveSalesProposal;
+use App\Modules\Shipping\Models\ShippingRate;
+use App\Modules\Shipping\Services\ShippingCalculatorService;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -363,6 +366,38 @@ class CartService
         unset($group);
 
         return ['groups' => $groups, 'checkout_allowed' => count($items) > 0 && ! $warnings, 'id' => $cart->id, 'items' => $items, 'currency' => $settings->currency, 'precision' => $precision, 'coupon_code' => $couponCode, 'discount_ends_at' => $discountEndsAt, 'subtotal' => OrderMoney::decimal($subtotal, $precision), 'badge' => $badges->summary($badge), 'badge_discount' => OrderMoney::decimal($badgeDiscount, $precision), 'free_shipping' => $freeShipping, 'discount' => OrderMoney::decimal($discount, $precision), 'shipping_estimate' => null, 'shipping_required' => collect($items)->contains(fn (array $item): bool => $item['mode'] !== 'wholesale'), 'total' => OrderMoney::decimal($subtotal - $badgeDiscount - $discount, $precision), 'warnings' => $warnings];
+    }
+
+    /**
+     * The summary a shopper sees: what the wholesale packs cost and what the Open Deals items cost with shipping to
+     * the shopper's country. Checkout charges the same cheapest rate for a delivery address in that country.
+     * `total` stays without shipping; `estimated_total` adds it, and is null while no rate is known.
+     *
+     * @return array<string, mixed>
+     */
+    public function shopperSummary(Request $r, Cart $cart): array
+    {
+        $summary = $this->summary($cart);
+        $precision = $summary['precision'];
+        $weighed = array_values(array_filter($summary['items'], fn (array $item): bool => $item['mode'] !== 'wholesale'));
+        $shipping = $summary['free_shipping'] ? 0 : null;
+        $rate = null;
+        if ($weighed !== []) {
+            $country = app(CountryPricingService::class)->country() ?? app(StorefrontRegionService::class)->detect($r);
+            $calculator = app(ShippingCalculatorService::class);
+            $rate = $country === null ? null : $calculator->getQuote($r->attributes->get('store_workspace'), $weighed, $country)['available_rates']
+                ->filter(fn (ShippingRate $rate): bool => $rate->currency === $summary['currency'])
+                ->sortBy(fn (ShippingRate $rate): int => $calculator->rateMinor($rate, $precision))->first();
+            if ($rate) {
+                $shipping ??= $calculator->rateMinor($rate, $precision);
+                $summary['shipping_estimate'] = ['price' => OrderMoney::decimal($shipping, $precision), 'currency' => $summary['currency'], 'country' => $country, 'method' => $rate->method?->name, 'chargeable_kg' => round((float) $rate->chargeable_weight_kg, 3)];
+            }
+        }
+        $lines = array_map(fn (array $item): array => ['mode' => $item['mode'], 'quantity' => (int) $item['quantity'], 'minor' => $item['minor_total']], $summary['items']);
+        $summary['breakdown'] = OrderSectionTotals::build($lines, $precision, $shipping, $rate?->chargeable_weight_kg, $summary['free_shipping']);
+        $summary['estimated_total'] = $weighed !== [] && $shipping === null ? null : OrderMoney::decimal(OrderMoney::minor($summary['total'], $precision) + (int) $shipping, $precision);
+
+        return $summary;
     }
 
     /**

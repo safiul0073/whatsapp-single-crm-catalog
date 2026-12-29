@@ -96,7 +96,7 @@ class LiveSalesProposalService
      * What an offer would cost, and its message with the prices filled in.
      *
      * @param  array<string, mixed>  $data
-     * @return array{currency: string, subtotal: string, discount: string, total: string, warnings: list<string>, note: string|null}
+     * @return array{currency: string, subtotal: string, discount: string, total: string, original_total: string, offer_minutes: int|null, warnings: list<string>, note: string|null}
      */
     public function preview(StorefrontVisitor $visitor, array $data): array
     {
@@ -105,9 +105,19 @@ class LiveSalesProposalService
 
         return [
             ...Arr::only($summary, ['currency', 'subtotal', 'discount', 'total']),
+            'original_total' => $this->originalTotal($summary['total'], $summary['discount'], $summary['precision']),
+            'offer_minutes' => $discount ? self::minutes($data, $discount) : null,
             'warnings' => collect($summary['warnings'])->pluck('message')->filter()->unique()->values()->all(),
             'note' => filled($data['note'] ?? null) ? $this->templates->fill($data['note'], $visitor, $summary, self::minutes($data, $discount)) : null,
         ];
+    }
+
+    /**
+     * The price just before the discount, the same one the offer message names.
+     */
+    private function originalTotal(string $total, string $discount, int $precision): string
+    {
+        return OrderMoney::decimal(OrderMoney::minor($total, $precision) + OrderMoney::minor($discount, $precision), $precision);
     }
 
     /**
@@ -388,6 +398,8 @@ class LiveSalesProposalService
             'subtotal' => $money($p->subtotal),
             'discount' => $money($p->discount),
             'total' => $money($p->total),
+            'original_total' => $this->originalTotal((string) $p->total, (string) $p->discount, $precision),
+            'offer_minutes' => $p->discount_type ? (int) round($p->created_at->diffInMinutes($p->expires_at)) : null,
             'expires_at' => $p->expires_at->toIso8601String(),
         ] + ($forAgent ? [
             'link' => $this->link($p),

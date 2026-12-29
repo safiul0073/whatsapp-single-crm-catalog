@@ -50,8 +50,10 @@ it('shows compact packs without codes prices or sku size fallbacks', function ()
     $order = ($this->createOrder)([$this->wholesale]);
     $order->items()->first()->update(['attributes' => ['color' => 'Red']]);
     $response = $this->get(route('user.commerce.orders.show', $order))->assertOk();
-    $response->assertDontSee('Pack 1 of 1')->assertDontSee('Wholesale')->assertSee('No image')->assertDontSee('BOX-1')
+    $response->assertDontSee('Pack 1 of 1')->assertSee('No image')->assertDontSee('BOX-1')
         ->assertDontSee('shirt-S')->assertDontSee('Ordered items')->assertSee('USD 18.00');
+    // Only the order summary names the wholesale part, never the product cards.
+    expect(str_replace('Wholesale packs', '', $response->getContent()))->not->toContain('Wholesale');
     $document = new DOMDocument;
     $previousErrors = libxml_use_internal_errors(true);
     $document->loadHTML($response->getContent());
@@ -148,7 +150,9 @@ it('shows the product heading once for repeated packs and retail variants', func
         ->and($xpath->query('//*[@data-pack-card]'))->toHaveCount(2)
         ->and($xpath->query('//*[@data-individual-product-group]/h3'))->toHaveCount(1)
         ->and($xpath->query('//*[@data-order-item]'))->toHaveCount(2);
-    $response->assertDontSee('Pack 1 of')->assertDontSee('Wholesale');
+    $response->assertDontSee('Pack 1 of');
+    // Only the order summary names the wholesale part, never the product cards.
+    expect(str_replace('Wholesale packs', '', $response->getContent()))->not->toContain('Wholesale');
 });
 
 it('keeps product names visible inside mixed product packs', function () {
